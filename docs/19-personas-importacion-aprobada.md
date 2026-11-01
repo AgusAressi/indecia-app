@@ -30,8 +30,8 @@ npm ci
 npm run db:up
 npm run db:generate
 npm run db:migrate
-npm run people:import -- "$HOME\Downloads\personas.txt" --dry-run
-npm run people:import -- "$HOME\Downloads\personas.txt" --apply
+npm run people:preview -- "$HOME\Downloads\personas.txt"
+npm run people:apply -- "$HOME\Downloads\personas.txt"
 npm run dev
 ```
 
@@ -44,3 +44,5 @@ Ingresar como Agustín o la dueña y abrir Personas: listado de285, búsqueda, f
 Typecheck y compilación de ambos proyectos pasan. Quince pruebas (13 API y2 cliente) cubren autenticación, permisos de Personas, validación de email y parser/selección de duplicados. La importación real en MySQL de desarrollo reconcilió285 personas/232clientes/139proveedores,290 referencias y5 alias. Segunda aplicación no duplicó datos. No se crearon movimientos ni saldos ni usuarios de acceso.
 
 Integración real y Chromium confirmaron listado de285/232según rol, filtro proveedores139, búsqueda, edición/borrado de email y vista móvil sin desbordamiento. Reimportar no pisó un email editado. Los cambios de prueba y cuentas temporales se revirtieron; las personas aprobadas se conservaron. La revisión operativa en tu computadora queda pendiente; Productos continúa después de revisar Personas.
+
+En PowerShell algunos wrappers npm pueden consumir --apply y ejecutar solo dry-run. Los comandos people:preview/people:apply incluyen el modo dentro del script y solo reciben la ruta. Confirmar mode=applied o already-applied; dry-run no inserta datos. Alternativa directa desde raíz: node --env-file=apps/api/.env --import tsx apps/api/src/imports/personas-cli.ts RUTA --apply.
