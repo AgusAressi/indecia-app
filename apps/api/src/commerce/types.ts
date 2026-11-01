@@ -1,0 +1,24 @@
+import type { FastifyRequest } from 'fastify';
+import type { RoleCode } from '../auth/policy.js';
+export type Actor = { id: bigint; role: { code: RoleCode } };
+export type ComponentInput = { method: 'CASH'|'TRANSFER'|'DEBIT'|'CREDIT'|'QR'; accountId: string; amount: string; reference?: string; installments?: number };
+export type LineInput = { skuId: string; quantity: string; manualDiscountPercent?: string };
+export type SaleInput = { customerId?: string; lines: LineInput[]; payments: ComponentInput[] };
+export type ConfirmSaleInput = SaleInput & { shiftId: string; idempotencyKey: string; quoteHash: string };
+export type PaymentInput = { customerId?: string; shiftId: string; idempotencyKey: string; components: ComponentInput[]; allocations: { collectibleId: string; amount: string }[] };
+export interface QuoteLine { skuId:string; name:string; unit:'UNIT'|'KG'; quantity:string;unitPrice:string;discountPercent:string;discountAmount:string;netAmount:string;stockAvailable:string;stockAfter:string;negativeStock:boolean; discountSource:'CUSTOMER_LIST'|'MANUAL'|'CASH_POLICY'|'NONE'; }
+export interface Quote { quoteHash:string;subtotal:string;roundingAdjustment:string;total:string;paid:string;pending:string;overpaid:string;lines:QuoteLine[];cashDiscountEligible:boolean; }
+export interface CommerceStore {
+ quote(input:SaleInput,actor:Actor):Promise<Quote>;
+ confirm(input:ConfirmSaleInput,actor:Actor):Promise<unknown>;
+ collect(input:PaymentInput,actor:Actor):Promise<unknown>;
+ sales(query:{page:number;pageSize:number},actor:Actor):Promise<unknown>;
+ sale(id:string,actor:Actor):Promise<unknown>;
+ collections(query:{customerId?:string;number?:string;afterId?:string},actor:Actor):Promise<unknown>;
+ payments(query:{page:number;pageSize:number},actor:Actor):Promise<unknown>;
+ customers(q:string,actor:Actor):Promise<unknown>;
+ options(actor:Actor):Promise<unknown>;
+ policy(actor:Actor):Promise<{cashDiscountPercent:string}>;
+ setPolicy(value:string,reason:string,actor:Actor):Promise<{cashDiscountPercent:string}>;
+}
+export interface CommerceOptions {store:CommerceStore;currentUser:(request:FastifyRequest)=>{id:bigint;role:{code:string}}|undefined;}

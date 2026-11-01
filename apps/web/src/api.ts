@@ -4,7 +4,7 @@ export type Session = { user: User; permissions: string[]; csrfToken: string };
 export type ManagedUser = User & { active: boolean };
 
 export class ApiError extends Error {
-  constructor(public status: number) { super('Request failed'); }
+  constructor(public status: number, public code?: string) { super('Request failed'); }
 }
 
 export async function request<T>(path: string, options: { method?: string; body?: unknown; csrfToken?: string; signal?: AbortSignal } = {}): Promise<T> {
@@ -21,16 +21,51 @@ export async function request<T>(path: string, options: { method?: string; body?
     response = await fetch(`/api${path}`, { method: options.method ?? 'GET', headers, credentials: 'same-origin', cache: 'no-store', body: options.body === undefined ? undefined : JSON.stringify(options.body), signal: controller.signal });
   } catch { throw new ApiError(0); }
   finally { clearTimeout(timeout); options.signal?.removeEventListener('abort', abort); }
-  if (!response.ok) throw new ApiError(response.status);
+  if (!response.ok) {
+    let code: string | undefined;
+    try { const body = await response.json() as { code?: unknown }; if (typeof body.code === 'string' && /^[A-Z][A-Z0-9_]{1,60}$/.test(body.code)) code = body.code; } catch { /* No untrusted response text is exposed. */ }
+    throw new ApiError(response.status, code);
+  }
   if (response.status === 204) return undefined as T;
   try { return await response.json() as T; } catch { throw new ApiError(0); }
 }
 
 export function errorMessage(error: unknown, login = false): string {
   const status = error instanceof ApiError ? error.status : 0;
+  const messages: Record<string, string> = {
+    OPENING_REQUIRED: 'Primero registrá el saldo inicial de esa cuenta.',
+    OPENING_CASH_MISMATCH: 'El fondo contado no coincide con el saldo de caja. Pedile a administración que revise los movimientos.',
+    SHIFT_ALREADY_OPEN: 'Ya hay un turno abierto en esta caja o para este usuario.',
+    OPEN_SHIFT_REQUIRED: 'Abrí tu turno de caja antes de registrar esta operación.',
+    SHIFT_CLOSED: 'Ese turno ya está cerrado. Abrí un nuevo turno para continuar.',
+    SHIFT_NOT_OWNED: 'Solo podés operar sobre tu propio turno.',
+    INSUFFICIENT_FUNDS: 'El saldo disponible no alcanza para ese traslado.',
+    QUOTE_CHANGED: 'Cambió el precio o descuento. Volvé a calcular y revisá el total antes de confirmar.',
+    OVERPAYMENT: 'El cobro supera el saldo. Ajustá los importes; todavía no se admiten anticipos ni sobrantes.',
+    PAYMENT_NOT_ALLOCATED: 'El total de los medios de pago debe coincidir con lo aplicado a las ventas.',
+    COLLECTIBLE_UNAVAILABLE: 'Una venta ya fue cobrada o su saldo cambió. Actualizá los pendientes.',
+    CREDIT_NOT_ENABLED: 'Ese cliente no tiene cuenta corriente habilitada; completá el pago.',
+    CUSTOMER_REQUIRED: 'Seleccioná un cliente habilitado para dejar un saldo pendiente.',
+    PRODUCT_UNIT_PENDING: 'El producto tiene pendiente la clasificación unidad/granel.',
+    STOCK_NOT_INITIALIZED: 'Falta registrar una base de inventario para ese producto.',
+    ZERO_PRICE: 'Revisá el precio del producto antes de venderlo.',
+    INVALID_QUANTITY: 'Usá cantidades enteras para unidades y hasta tres decimales para kg.',
+    IDEMPOTENCY_CONFLICT: 'Ese intento ya se usó con otros datos. Revisá la operación antes de generar una nueva.',
+    REASON_REQUIRED: 'Ingresá un motivo de al menos tres caracteres.',
+    INVALID_RETAINED_CASH: 'Revisá el fondo que queda: no puede superar el efectivo contado.',
+    TRANSFER_DESTINATION_REQUIRED: 'Elegí la caja mayor para registrar el retiro explícitamente.',
+    ACCOUNT_CODE_USED: 'Ya existe una cuenta con ese código.',
+    ACCOUNT_ALREADY_STARTED: 'La cuenta ya tiene saldo inicial o movimientos registrados.',
+    FUTURE_CUTOFF: 'La fecha de saldo inicial no puede estar en el futuro.',
+    CASH_ACCOUNT_MISMATCH: 'El efectivo debe ingresar en la caja de tu turno abierto.',
+    PROCESSOR_ACCOUNT_MISMATCH: 'Débito, crédito y QR deben registrarse en pendientes del procesador.',
+    TRANSFER_ACCOUNT_MISMATCH: 'Seleccioná una cuenta bancaria para la transferencia.',
+    SURCHARGE_NOT_CONFIGURED: 'Esta lista tiene un recargo que aún necesita configuración. Revisalo con administración.',
+  };
+  if (error instanceof ApiError && error.code && messages[error.code]) return messages[error.code]!;
   if (status === 401) return login ? 'El usuario o la contraseña no son correctos.' : 'Tu sesión terminó. Volvé a ingresar.';
   if (status === 403) return 'No tenés permiso para esta acción. Actualizá tu sesión e intentá nuevamente.';
-  if (status === 409) return 'No se pudo guardar: revisá que el usuario no exista y que el cambio esté permitido.';
+  if (status === 409) return 'La operación no pudo confirmarse. Actualizá los datos y revisá que el cambio esté permitido.';
   if (status === 429) return 'Hubo demasiados intentos. Esperá unos minutos antes de volver a probar.';
   if (status === 400) return 'Revisá los datos ingresados y volvé a intentar.';
   return 'No pudimos comunicarnos con Indecia. Revisá tu conexión y volvé a intentar.';

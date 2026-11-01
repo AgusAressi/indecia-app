@@ -1,5 +1,9 @@
 # Indecia App
 
+**Archivo principal:** [plan de implementación y estado de todas las tareas](PLAN_IMPLEMENTACION.md).
+
+[Guía de cuentas, turnos, ventas y cobros](23-cuentas-turnos-ventas-cobros.md).
+
 Documentación inicial del 31/10/2026. Objetivo de uso en el local: 01/12/2026, sujeto a validación operativa y conciliación. Requisitos confirmados separados de propuestas pendientes de aprobar. Ya existe una base técnica inicial; ver estado actualizado más abajo.
 
 - [Alcance y permisos](01-alcance.md)
@@ -8,7 +12,7 @@ Documentación inicial del 31/10/2026. Objetivo de uso en el local: 01/12/2026, 
 - [Migración y archivos](04-migracion.md)
 - [Plan de entrega y decisiones pendientes](05-plan.md)
 
-No incorporar exportaciones originales, datos personales, contraseñas ni respaldos de producción al repositorio. El análisis local y los archivos recibidos permanecen fuera del checkout. Todavía no se realizó ninguna importación.
+No incorporar exportaciones originales, datos personales, contraseñas ni respaldos de producción al repositorio. El análisis local y los archivos recibidos permanecen fuera del checkout. Las importaciones aprobadas de personas y productos se documentan en las entregas posteriores; los saldos e históricos financieros reales siguen pendientes.
 
 - [Decisiones actualizadas y análisis de tesorería](06-decisiones-actualizadas.md): actualiza reglas, prioridades y capacidad; prevalece sobre propuestas anteriores.
 

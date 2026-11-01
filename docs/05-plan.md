@@ -1,5 +1,7 @@
 # Plan propuesto hasta el 1 de diciembre de 2026
 
+> Calendario inicial histórico. Para estados, prioridades y tareas vigentes usar el [plan maestro](PLAN_IMPLEMENTACION.md).
+
 Actualización posterior: ver [reglas vigentes de cajas, precios y capacidad](09-precios-cajas-reglas.md). Las 12 horas son estimativas; EFECTIVO es caja mayor y las cuentas activas son MP/BICA.
 Actualización: dedicación confirmada de 12 h/semana. Este calendario debe reestimarse con unas 48–53 horas totales; no es un compromiso validado. Sueldos completos pospuestos; promociones avanzadas solicitadas, pendientes de definición. Ver [decisiones actualizadas](06-decisiones-actualizadas.md).
 

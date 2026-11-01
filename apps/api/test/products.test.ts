@@ -102,3 +102,16 @@ test('seller ORM selection excludes sourceCost instead of merely hiding it in JS
   await store.list({ page: 1, pageSize: 25 }, { id: 2n, role: { code: 'ADMIN' } });
   assert.equal('sourceCost' in selects[0]!, false); assert.equal(selects[1]!.sourceCost, true);
 });
+
+test('current inventory adds operational movements without changing precise imported stock', async () => {
+  const row = { id: 1n, code: 'SYNTHETIC', unit: 'KG', sourceStock: { toString: () => '10.0005' }, product: { name: 'Synthetic stock', brandName: null, category: null }, barcode_sku: [], basePrice_sku: [{ amount: { toString: () => '100' } }] };
+  const database = {
+    sku: { findMany: async () => [row], count: async () => 1 },
+    stockMovement: { groupBy: async () => [{ skuId: 1n, _sum: { quantity: { toString: () => '-0.125' } } }] },
+    $transaction: (promises: Promise<unknown>[]) => Promise.all(promises),
+  } as unknown as PrismaClient;
+  const result = await prismaProductsStore(database).list({ page: 1, pageSize: 25 }, { id: 1n, role: { code: 'SELLER' } });
+  assert.equal(result.products[0]?.sourceStock, '10.0005');
+  assert.equal(result.products[0]?.stockAvailable, '9.8755');
+  assert.equal('cost' in result.products[0]!, false);
+});

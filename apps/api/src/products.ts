@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isRole, type RoleCode } from './auth/policy.js';
 
@@ -6,7 +6,7 @@ export interface ProductsActor { id: bigint; role: { code: RoleCode }; }
 export interface ProductSummary {
   id: string; code: string; name: string; barcodes: string[];
   brandName: string | null; category: string | null; unit: 'PENDING' | 'UNIT' | 'KG';
-  sourceStock: string | null; price: string | null; cost?: string | null;
+  sourceStock: string | null; stockAvailable?: string | null; price: string | null; cost?: string | null;
 }
 export interface ProductsQuery { page: number; pageSize: number; q?: string; }
 export type BarcodeResult = { kind: 'updated'; product: ProductSummary } | { kind: 'not-found' } | { kind: 'conflict' } | { kind: 'forbidden' };
@@ -38,7 +38,7 @@ function summary(row: ReadRow, actor: ProductsActor): ProductSummary {
 /** Allowlist the output again, so an accidentally widened store result cannot leak cost to a seller. */
 export function productDto(row: ProductSummary, actor: ProductsActor): ProductSummary {
   return { id: row.id, code: row.code, name: row.name, barcodes: [...row.barcodes], brandName: row.brandName,
-    category: row.category, unit: row.unit, sourceStock: row.sourceStock, price: row.price,
+    category: row.category, unit: row.unit, sourceStock: row.sourceStock, ...(row.stockAvailable !== undefined ? { stockAvailable: row.stockAvailable } : {}), price: row.price,
     ...(actor.role.code !== 'SELLER' ? { cost: row.cost ?? null } : {}) };
 }
 export function prismaProductsStore(db: PrismaClient): ProductsStore {
@@ -57,7 +57,10 @@ export function prismaProductsStore(db: PrismaClient): ProductsStore {
           orderBy: [{ product: { name: 'asc' } }, { id: 'asc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
         db.sku.count({ where }),
       ]);
-      return { products: rows.map(row => summary(row, actor)), total };
+      const totals = rows.length ? await db.stockMovement.groupBy({ by: ['skuId'], where: { skuId: { in: rows.map(row => row.id) } }, _sum: { quantity: true } }) : [];
+      const movements = new Map(totals.map(row => [String(row.skuId), row._sum.quantity]));
+      const Exact = Prisma.Decimal.clone({ precision: 50 });
+      return { products: rows.map(row => ({ ...summary(row, actor), stockAvailable: row.sourceStock === null ? null : new Exact(row.sourceStock.toString()).plus(movements.get(String(row.id))?.toString() ?? '0').toString() })), total };
     },
     async replaceBarcode(id, barcode, actor) {
       try {

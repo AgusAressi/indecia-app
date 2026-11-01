@@ -58,6 +58,7 @@ model User {
   roleId BigInt @db.UnsignedBigInt
   role Role @relation("User_role", fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([roleId])
+  operationRequests OperationRequest[]
   personId BigInt? @unique @db.UnsignedBigInt
   person Person? @relation("User_person", fields: [personId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   shift_user Shift[] @relation("Shift_user")
@@ -739,4 +740,22 @@ model ExternalProductReference {
   @@unique([sourceSystem,sourceId])
   @@index([skuId])
   @@index([batchId])
+}
+
+model OperationRequest {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  actorId BigInt @db.UnsignedBigInt
+  actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  action String @db.VarChar(100)
+  requestKey String @db.VarChar(120)
+  requestHash String @db.Char(64)
+  result Json?
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  completedAt DateTime? @db.DateTime(6)
+  @@unique([actorId,action,requestKey])
+}
+model CommercePolicy {
+  id String @id @db.VarChar(40)
+  cashDiscountPercent Decimal @default(0) @db.Decimal(9,6)
+  updatedAt DateTime @updatedAt @db.DateTime(6)
 }

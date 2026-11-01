@@ -4,7 +4,11 @@ Repositorio: [AgusAressi/Indecia_front](https://github.com/AgusAressi/Indecia_fr
 
 Base de desarrollo del nuevo CRM de Indecia: React + TypeScript + Vite, API Node.js + Fastify y MySQL 8.4 con Prisma. Monorepositorio npm con `apps/web`, `apps/api` y [documentación](docs/README.md).
 
-Ya permite iniciar/cerrar sesión, cambiar contraseña y gestionar usuarios según rol. Los módulos comerciales todavía no están implementados. No tiene datos reales ni usuarios predeterminados. No exponer los servidores de desarrollo como producción.
+Incluye acceso por roles, personas y productos importables, cuentas, turnos de caja, ventas y cobros en primera versión. La interfaz es provisional; quedan módulos y validación operativa antes del uso en producción. Cada instalación conserva sus propios datos; no se crean usuarios ni saldos reales automáticamente.
+
+**Seguimiento:** [plan completo de implementación](docs/PLAN_IMPLEMENTACION.md).
+
+**Nueva entrega:** [cuentas, turnos, ventas y cobros: actualización y prueba local](docs/23-cuentas-turnos-ventas-cobros.md).
 
 Guía para tu computadora: [instalación y primer acceso](docs/17-instalacion-local.md).
 

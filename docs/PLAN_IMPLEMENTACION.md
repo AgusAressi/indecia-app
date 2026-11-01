@@ -1,0 +1,326 @@
+# Plan de implementación de Indecia App
+
+**Archivo principal de seguimiento. Actualizado: 01/11/2026.** Este plan reúne alcance, estado, dependencias y condiciones para empezar a trabajar en el local. Los documentos numerados conservan el detalle y la historia de cada decisión; si contienen preguntas antiguas, prevalecen las decisiones confirmadas aquí o una actualización posterior explícita.
+
+Objetivo de puesta en marcha: **1 de diciembre de 2026**, sujeto a las pruebas y conciliaciones de este plan. Una sucursal y un depósito en Morteros, Córdoba; ARS; tres personas concurrentes, computadora y celular; aplicación online. Presupuesto recurrente máximo: **tope mensual definido por la dueña**. Las 12 horas semanales de Agustín son una estimación flexible, no una capacidad fija ni garantía de fecha.
+
+## Cómo usar y actualizar este archivo
+
+- **Terminado:** implementado y con evidencia de verificación. No equivale a estar desplegado en producción ni reemplaza aprobación operativa.
+- **Parcial:** hay una base, importación o parte del circuito; falta trabajo indicado.
+- **En curso:** es el bloque de construcción actual; no debe presentarse como terminado.
+- **Pendiente:** todavía no está implementado o verificado.
+- **Pospuesto:** se decidió dejarlo para después de la primera versión, conservándolo en el plan.
+- **Fuera de alcance inicial:** exclusión solicitada; cualquier incorporación requiere revisar alcance.
+
+Prioridades: **P0** indispensable para reemplazar Loguisoft con seguridad; **P1** alcance requerido que debe planificarse para el lanzamiento o acordarse explícitamente si cambia; **P2** mejora posterior. No desplazar silenciosamente un requisito por falta de tiempo. Cada entrega debe actualizar su estado, evidencia, decisiones pendientes y la próxima acción. Mantener los IDs aunque cambie el orden.
+
+Responsables: Agustín desarrolla y verifica; la dueña valida el circuito del negocio y aprueba saldos/datos; la vendedora participa en pruebas del turno y de permisos de vendedor. El trabajo multiagente se divide por archivos y contratos, con integración y pruebas completas antes de cerrar una etapa.
+
+## Estado actual
+
+| Área | Estado | Evidencia y límite |
+|---|---|---|
+| Base React/TypeScript, Node/Fastify, Prisma/MySQL | Terminado | Compila, entorno de desarrollo e instalación local verificados. No hay despliegue de producción. |
+| Login, sesiones, cambio de contraseña, tres roles y gestión de usuarios | Terminado | Pruebas y navegador; el usuario creó sus tres cuentas en su computadora. Recuperación de contraseña y MFA aún pendientes. |
+| Personas | Parcial | 285 personas importadas y confirmadas por el usuario; consulta, búsqueda y email funcionan. CRUD completo y funciones comerciales ampliadas pendientes. |
+| Perfiles de personas | Terminado | 232 clientes, 139 proveedores, 86 con ambos; cinco alias de origen conservados. Ninguna persona importada crea un usuario de acceso. |
+| Catálogo | Parcial | 2.044 productos/SKU importados. Consulta y edición manual de barras disponibles; faltan administración integral, etiquetas y conciliación física de stock. |
+| Clasificación unidad/granel | Terminado | 192 Granel (kg), 1.852 Unidad; coincidencia por ID/código y cantidades intactas. |
+| Barras del catálogo inicial | Terminado | Se conservaron 1.415 códigos; los diez productos con códigos compartidos quedaron vacíos. Los duplicados de descripción permanecen separados. |
+| Inventario operativo | Parcial | Las ventas descuentan stock mediante movimientos; el saldo provisional suma **stock de origen** y movimientos. La importación no creó movimientos de apertura. Quedan 177 productos Unidad con saldo fraccionado, 221 saldos negativos y 245 cantidades con más de tres decimales. |
+| Cuentas, turnos, ventas y cobros | Parcial | Primera versión implementada y probada con MySQL y Chromium; falta validación local de la dueña, consultas históricas en pantalla y correcciones auditadas. Ver [guía](23-cuentas-turnos-ventas-cobros.md). |
+| Saldos, deuda, histórico y liquidaciones reales | Pendiente | Se analizaron muestras; no se migraron saldos ni historial financiero. |
+| Identidad visual definitiva | Pendiente | El usuario pidió un plan aparte con logo, tipografía, colores y referencias de otros CRM. La interfaz actual es provisional. |
+
+Los datos y procesos de la computadora de Agustín son independientes de los de la nube. Subir código a GitHub no importa datos ni publica la aplicación en Internet. Los archivos originales, datos personales, costos por producto, liquidaciones, credenciales y respaldos deben permanecer fuera de Git.
+
+## Orden de ejecución
+
+1. **Ahora:** probar localmente cuentas → turnos de caja → venta y cobros; completar observaciones operativas de esta primera versión.
+2. **Después:** compras/recepciones/proveedores y gastos/pagos, para completar el circuito de dinero y mercadería.
+3. **Luego:** listas y promociones configurables, vencimientos, etiquetas e informes; pueden desarrollarse en paralelo donde sus contratos ya estén estables.
+4. **En paralelo, con plan propio:** identidad visual y experiencia de uso; infraestructura y respaldo; preparación/ensayo de migración.
+5. **Antes del corte:** pruebas del negocio, conciliación de saldos y stock, restauración y ensayo de puesta en marcha.
+6. **Después del lanzamiento:** funciones pospuestas y mejoras aprobadas, sin perder trazabilidad histórica.
+
+Las promociones avanzadas **siguen solicitadas**: no se consideran pospuestas. Las campañas concretas se crearán desde la aplicación; no hace falta definirlas ahora para construir el módulo.
+
+## 1. Base, acceso y configuración de empresa
+
+Dependencia para todos los módulos. Cierre: acceso individual, permisos comprobados en servidor y configuración de empresa consistente.
+
+| ID | Trabajo | Prioridad | Estado |
+|---|---|---|---|
+| BASE-01 | Entorno reproducible, migraciones, instalación local y código versionado | P0 | Terminado |
+| BASE-02 | Autenticación, logout, cambio inicial/voluntario de contraseña y revocación | P0 | Terminado |
+| BASE-03 | Superadmin configura; administrador accede a gestión financiera; vendedor limitado | P0 | Terminado en los módulos existentes; ampliar pruebas en cada módulo nuevo |
+| BASE-04 | Administración de cuentas de usuario, activación, roles y protección del superadmin | P0 | Terminado |
+| BASE-05 | Datos de empresa, zona horaria comercial, moneda y configuración global auditada | P0 | Parcial: ARS/zona en diseño; interfaz/configuración pendientes |
+| BASE-06 | Recuperación segura de contraseña y procedimiento de pérdida de acceso | P1 | Pendiente |
+| BASE-07 | Evaluar MFA para privilegiados y administración de sesiones abiertas | P2 | Pendiente |
+| BASE-08 | Revisar auditoría, mensajes de error, límites de intentos y registros sin secretos | P0 | Parcial: autenticación lista; ampliar a dinero y mercadería |
+
+## 2. Personas y relaciones comerciales
+
+Depende de acceso. Cierre: una identidad de persona puede tener varios perfiles, sin mezclar contacto con usuario de acceso ni cliente con proveedor en sus saldos.
+
+| ID | Trabajo | Prioridad | Estado |
+|---|---|---|---|
+| PER-01 | Importación aprobada, correspondencias externas, cinco duplicados resueltos e idempotencia | P0 | Terminado |
+| PER-02 | Listado, búsqueda, perfiles y edición de email | P0 | Terminado |
+| PER-03 | Crear/editar persona y contactos completos; documentos y datos fiscales con revisión | P1 | Parcial: base/API de contacto; CRUD completo e interfaz pendientes |
+| PER-04 | Alta/baja operativa y autorización individual de cuenta corriente | P0 | Parcial: dato/importación existente; interfaz y validación en venta pendientes |
+| PER-05 | Asignar lista de precios a cliente | P1 | Pendiente; importados sin lista confirmada |
+| PER-06 | Cuenta corriente de cliente: movimientos, deuda, cobros y saldo a fecha | P0 | Parcial; ventas/deudas/cobros por API y cobros en pantalla; falta estado de cuenta completo |
+| PER-07 | Cuenta corriente de proveedor, vencimientos y pagos | P0 | Pendiente; depende de compras/pagos |
+| PER-08 | Email marketing: preferencias, campañas, bajas y evaluación de integración | P2 | Pendiente; solo email de contacto disponible, sin suscripciones automáticas |
+
+## 3. Catálogo, inventario y etiquetas
+
+Depende de maestros. Cierre: el stock operativo puede explicarse desde apertura y movimientos, sin volver a descontar ventas históricas importadas.
+
+| ID | Trabajo | Prioridad | Estado |
+|---|---|---|---|
+| PROD-01 | Catálogo, rubros/subrubros por ruta, marcas y referencias originales | P0 | Terminado en importación/consulta |
+| PROD-02 | Clasificación por archivo aprobado: 192 kg y 1.852 unidades | P0 | Terminado |
+| PROD-03 | Consulta y edición manual de barras con unicidad, sin sobrescribir en reimportación | P0 | Terminado |
+| PROD-04 | Crear/editar producto, variantes, rubros/subrubros, marca, precios y estado | P1 | Parcial: catálogo/barras; administración integral pendiente |
+| PROD-05 | Generar códigos internos con control de colisión y probar lector | P1 | Pendiente; no presentarlos como certificación GS1 |
+| INV-01 | Conciliar saldos heredados: negativos, unidades fraccionadas y precisión de kg | P0 | Pendiente; no redondear ni convertir sin regla aprobada |
+| INV-02 | Definir y crear apertura de inventario operativo con fecha/corte y aprobación | P0 | Pendiente; se usa saldo de origen provisional; apertura conciliada deberá reemplazar esa base, nunca sumarla dos veces |
+| INV-03 | Movimientos por venta, recepción y ajuste, con idempotencia y concurrencia | P0 | Parcial; venta idempotente y concurrente implementada; recepción y ajustes pendientes |
+| INV-04 | Mantener política inicial que permite stock negativo; activar bloqueo cuando se concilie | P0 | Confirmado en negocio; implementación pendiente |
+| INV-05 | Lotes, fecha de vencimiento y cantidad por lote en recepciones | P1 | Pendiente |
+| INV-06 | Existencias actuales sin vencimiento: estado desconocido y carga manual progresiva | P1 | Pendiente; no fabricar fechas |
+| INV-07 | Consulta/alertas de próximos vencimientos y base para promociones | P1 | Pendiente |
+| INV-08 | Definir selección física de lote, propuesta FEFO y reglas de vencido/desconocido | P1 | Pendiente de definición e implementación |
+| ETQ-01 | Obtener/revisar artefacto actual de etiquetas A4 y formatos de hoja | P1 | Pendiente |
+| ETQ-02 | Impresión A4, barras, precio por 100 g para granel y pruebas de tamaño/lector | P1 | Pendiente; precio del sistema por kg |
+
+## 4. Bloque actual: cuentas y turnos de caja
+
+Depende de acceso. Precede a ventas/cobros. Cierre: cada saldo y movimiento tiene origen y autor; el vendedor opera su turno sin recibir saldos de bancos, caja mayor o pendientes globales.
+
+| ID | Trabajo | Prioridad | Estado |
+|---|---|---|---|
+| CTA-01 | Configurar caja menor, caja mayor, MP, BICA y pendientes Payway | P0 | Terminado; configuración explícita por superadmin; no crea cuentas reales automáticamente |
+| CTA-02 | Registrar aperturas/saldos con fecha y conciliación; no inventar saldos reales | P0 | Parcial; apertura explícita con fecha implementada; conciliación y carga real pendientes |
+| CTA-03 | Transferencias entre cajas y bancos como dos efectos vinculados, sin venta/gasto ficticio | P0 | Terminado; dos movimientos vinculados, permisos y reintentos probados |
+| CTA-04 | Consultar cuentas/movimientos y limitar información sensible por rol | P0 | Parcial; saldos protegidos y opciones sin saldos para vendedor; consulta detallada de movimientos pendiente |
+| TUR-01 | Abrir turno con responsable y fondo real; impedir aperturas incompatibles | P0 | Terminado; caja y responsable únicos por turno abierto |
+| TUR-02 | Movimientos de efectivo del turno y efectivo esperado | P0 | Terminado; efectivo esperado incluye cobros, transferencias y diferencias |
+| TUR-03 | Cerrar contando solo efectivo, registrar diferencias con motivo y conservar fondo variable | P0 | Terminado; diferencias con motivo permitidas a ambas en su turno |
+| TUR-04 | Traspaso manual a caja mayor y entrega/recepción de fondo entre turnos | P0 | Terminado; cierre con retiro explícito solo administración/superadmin y apertura siguiente por fondo retenido |
+| TUR-05 | Confirmación inmutable para vendedor; correcciones privilegiadas auditadas | P0 | Parcial; cierre inmutable implementado; correcciones posteriores pendientes |
+| TUR-06 | Reintentos/doble clic, concurrencia de cierre/cobro y comprobante/resumen de turno | P0 | Parcial; reintentos y concurrencia probados, resumen actual disponible; comprobante imprimible pendiente |
+
+Reglas confirmadas: la dueña y la vendedora comparten la misma caja física. Ambas pueden registrar diferencias con motivo al cerrar su propio turno. Los retiros a caja mayor corresponden a la dueña/administración y al superadmin, no al vendedor. EFECTIVO de la hoja representa **caja mayor**; no es fondo de caja menor. Cuentas activas: **MP y BICA**; BNA se conserva histórica, no se activa por defecto. MP recibe transferencias. Payway recibe débito/crédito/QR y acredita en BICA. Abrir un turno no genera un ingreso comercial nuevo.
+
+Aceptación del bloque: abrir → registrar movimientos → contar → explicar diferencia autorizada → transferir excedente → retener fondo → confirmar. Después, vendedor no edita el turno; una transferencia se registra una sola vez aunque se reintente. La dueña aprueba un turno realista de mañana y otro de tarde antes de considerar listo el circuito.
+
+## 5. Bloque actual: venta y cobros
+
+Depende de cuentas/turnos, catálogo clasificado y criterio de inventario. Cierre: venta, stock y cobro se confirman de forma consistente y cada deuda pendiente puede explicarse.
+
+| ID | Trabajo | Prioridad | Estado |
+|---|---|---|---|
+| VTA-01 | Carrito por búsqueda/lector, unidades enteras y kg manual con tres decimales | P0 | Parcial; búsqueda, carrito, unidad entera y kg con tres decimales implementados; prueba de lector físico pendiente |
+| VTA-02 | Precio calculado en servidor, instantáneas históricas y total a pesos enteros | P0 | Terminado; precio de servidor y redondeo HALF_UP una vez |
+| VTA-03 | Cliente o consumidor final; impedir deuda si cuenta corriente no habilitada | P0 | Terminado; deuda solo para cliente habilitado |
+| VTA-04 | Confirmar venta y movimientos de stock una sola vez, tolerando reintentos | P0 | Terminado; transacción e idempotencia probadas con MySQL |
+| VTA-05 | Ventas del día del vendedor y ventas completas para administrador/superadmin | P0 | Parcial; API limita vendedor a sus ventas del día; pantalla de consulta histórica pendiente |
+| VTA-06 | Recuperar venta anterior únicamente para cobrar con datos mínimos autorizados | P0 | Terminado; búsqueda mínima de deuda para cobro, sin abrir historial sensible |
+| COB-01 | Cobro inmediato/parcial y varios cobros por venta | P0 | Terminado; cobros parciales y múltiples probados |
+| COB-02 | Efectivo, transferencia, débito, crédito y QR; combinación de medios | P0 | Terminado; medios combinados, tarjetas/QR a pendiente Payway |
+| COB-03 | Un cobro aplicado a varias ventas del mismo cliente, sin duplicar ingreso | P0 | Terminado; aplicaciones a varias deudas del mismo cliente |
+| COB-04 | Control de aplicaciones concurrentes, saldos y sobreaplicación | P0 | Terminado; carrera concurrente y sobreaplicación verificadas |
+| COB-05 | Anticipos/sobrantes y saldos a favor | P2 | Pospuesto: primera versión sin anticipos/sobrantes; rechazar sobreaplicaciones, no descartar dinero implícitamente |
+| COB-06 | Referencias y estados de verificación de pagos externos | P0 | Parcial; referencia y pendiente Payway registrados; verificación externa/conciliación pendiente |
+| VTA-07 | Corrección mínima de errores de venta/cobro mediante operaciones auditadas | P0 | Pendiente de definición; no equivale a devoluciones comerciales completas |
+
+Aceptación: probar venta por unidad y granel, descuento elegible, pago mixto, deuda habilitada, cobro parcial y cancelación de varias ventas; desconectar/reintentar sin duplicados; cobrar una venta anterior sin editar su turno cerrado; tres sesiones concurrentes sin perder movimientos. Si falla una escritura, no dejar venta/cobro/stock parcialmente confirmados.
+
+## 6. Listas de precios, descuentos y promociones
+
+Depende de catálogo/clientes y motor de cálculo de venta. **Alcance solicitado para la aplicación, no pospuesto.**
+
+| ID | Trabajo | Prioridad | Estado |
+|---|---|---|---|
+| PRE-01 | Listas con descuento/recargo, vigencia, asignación a clientes y estados activos | P1 | Pendiente; captura analizada, sin asignaciones importadas |
+| PRE-02 | Mayor descuento elegible por renglón, sin acumulación | P0 | Parcial; mayor de lista/manual/efectivo implementado por renglón; integrar promociones avanzadas |
+| PRE-03 | Descuento especial/manual por venta y permisos/límites auditados | P1 | Parcial; descuento manual por renglón disponible; límites y reglas finas pendientes |
+| PRE-04 | Promociones configurables por días, vigencia y productos/categorías | P1 | Pendiente; campañas se cargarán desde la app |
+| PRE-05 | Resolver superposición, empates, recargos y descuento por medio en pago mixto | P0 | Parcial; regla efectivo/transferencia implementada, porcentaje configurable por administración (inicial 0%); resto de reglas finas pendiente |
+| PRE-06 | Vista previa del precio final y explicación del ajuste aplicado | P1 | Parcial; vista previa y origen de descuento disponibles; ampliar a promociones avanzadas |
+
+Aceptación: una regla fuera de alcance no compite aunque su porcentaje sea mayor; no se acumulan descuentos; cambios de reglas no alteran ventas anteriores; un recargo al cliente no se confunde con comisión Payway.
+
+## 7. Compras, proveedores, gastos y pagos
+
+Depende de personas, inventario y cuentas. **Siguiente bloque después de cuentas/turnos/venta/cobros.**
+
+| ID | Trabajo | Prioridad | Estado |
+|---|---|---|---|
+| COMP-01 | Registrar documento/deuda de proveedor con monto y vencimiento | P0 | Pendiente |
+| COMP-02 | Agenda de pagos y consulta de cuenta corriente proveedor | P0 | Pendiente |
+| COMP-03 | Recepción manual por productos, cantidades, costos, lote y vencimiento | P0 | Pendiente |
+| COMP-04 | Vincular recepción y documento sin duplicar ingreso de stock o deuda | P0 | Pendiente |
+| COMP-05 | Pagos parciales/combinados y aplicación a obligaciones de proveedor | P0 | Pendiente |
+| GAS-01 | Rubros/subrubros de gastos y registro de gasto | P1 | Pendiente |
+| GAS-02 | Pago de gasto, vencimiento, cuenta de origen y comprobante/referencia | P1 | Pendiente |
+| GAS-03 | Distinguir gasto, compra, pago, transferencia y retiro de efectivo | P0 | Pendiente |
+| GAS-04 | Correcciones auditadas y permisos sobre obligaciones/pagos | P0 | Pendiente |
+
+Aceptación: una compra puede generar deuda y una recepción física vinculada; recibir no vuelve a crear deuda y pagar no vuelve a crear gasto. Los totales pendientes se concilian por proveedor/documento. El retiro de banco a caja no aumenta ventas ni gastos.
+
+## 8. Tarjetas, QR y conciliación bancaria
+
+Depende de cuentas/cobros. Se prepara el mecanismo ahora; los pendientes reales de apertura se migran el día anterior al uso en el local.
+
+| ID | Trabajo | Prioridad | Estado |
+|---|---|---|---|
+| PAY-01 | Comisiones y plazos con vigencia por Payway: débito, crédito/cuotas y QR | P0 | Pendiente; no generalizar las dos muestras recibidas |
+| PAY-02 | Separar bruto, arancel, IVA/retenciones/otros conceptos y neto | P0 | Pendiente |
+| PAY-03 | Liquidaciones y acreditación en BICA que cancela pendiente, sin nueva venta/cobro | P0 | Pendiente |
+| PAY-04 | Importación/registro repetible y conciliación con detalle y extracto bancario | P0 | Pendiente |
+| PAY-05 | Apertura de pendientes heredados sin ventas ficticias | P0 | Pendiente de implementación/ensayo; datos reales en víspera |
+| PAY-06 | Incidencias de diferencias, acreditaciones parciales y referencias faltantes | P1 | Pendiente |
+
+Aceptación: bruto = neto + deducciones con ajustes explícitos; conservar centavos bancarios; no deduplicar solo por fecha/importe. Extracto confirma acreditación real. No considerar autorizado un descuento o una tasa porque apareció una sola vez en una muestra.
+
+## 9. Dashboards, objetivos y exportación
+
+Depende de datos transaccionales confiables. Primero definir métricas y fecha comercial; no construir gráficos con saldos duplicados o confundir cobros con ventas.
+
+| ID | Trabajo | Prioridad | Estado |
+|---|---|---|---|
+| REP-01 | Ventas del mes, comparación mes anterior y avance/faltante de objetivo | P1 | Pendiente |
+| REP-02 | Gastos del mes, comparación y objetivo/presupuesto | P1 | Pendiente |
+| REP-03 | Productos: stock, movimiento, rotación y vencimientos según datos disponibles | P1 | Pendiente |
+| REP-04 | Definir períodos comparables, devoluciones/correcciones y objetivo mensual editable | P1 | Pendiente |
+| REP-05 | Reportes/exportaciones con los mismos permisos que la API | P0 | Pendiente |
+| REP-06 | Proyección y recomendaciones para el mes siguiente | P2 | Pendiente; decidir método/evidencia antes de presentarlas como predicción |
+
+Aceptación: cada cifra puede rastrearse a sus operaciones y compararse contra reporte de control. El vendedor no obtiene costos, saldos o historial general mediante gráficos/exportaciones.
+
+## 10. Identidad visual y experiencia de uso (plan aparte)
+
+Puede avanzar con prototipos mientras se estabilizan los contratos funcionales. No cambiar reglas financieras por decisiones de diseño.
+
+| ID | Trabajo | Prioridad | Estado |
+|---|---|---|---|
+| UX-01 | Reunir logo, tipografías, colores y CRM de referencia | P1 | Pendiente |
+| UX-02 | Definir navegación por rol, componentes y estados de pantalla | P1 | Parcial: base provisional disponible |
+| UX-03 | Prototipar y validar mostrador: rapidez, búsqueda/lector, teclado y pagos | P0 | Pendiente de prueba operativa |
+| UX-04 | Diseño definitivo responsive, accesibilidad y mensajes útiles | P1 | Pendiente |
+| UX-05 | Validación con la dueña y la vendedora en computadora/celular | P0 | Parcial: pruebas técnicas; aprobación de circuitos nuevos pendiente |
+
+## 11. Migración, integridad y conservación del histórico
+
+La regla de trabajo se mantiene: analizar fuente → propuesta/mapeo → aprobación → dry-run → importación → conciliación. No subir originales a Git ni inferir identidades por nombre.
+
+| ID | Trabajo | Prioridad | Estado |
+|---|---|---|---|
+| MIG-01 | Maestros de personas/productos y correspondencias de origen | P0 | Terminado para archivos aprobados |
+| MIG-02 | Inventario de exportaciones de casi dos años, cobertura y formatos | P0 | Parcial; muestras no demuestran histórico completo |
+| MIG-03 | Resolver seis códigos vendidos ausentes del catálogo y referencias de perfiles descartados | P0 | Pendiente antes del histórico afectado |
+| MIG-04 | Mapear e importar ventas/cobros, compras/pagos y relaciones, sin doble contabilización | P0 | Pendiente |
+| MIG-05 | Google Sheets: analizar estructura, clasificar entradas/salidas y relacionar acreditaciones | P0 | Parcial: XLSX analizado; integración/importador y conciliación pendientes |
+| MIG-06 | Decidir conexión Google Sheets/Drive o exportación final; evitar copiar credenciales | P1 | Pendiente; herramientas de conexión no disponibles en las sesiones anteriores |
+| MIG-07 | Conciliar aperturas de clientes, proveedores, cuentas, stock y Payway por separado | P0 | Pendiente; no se migraron esos saldos todavía |
+| MIG-08 | Ensayar importación completa, repetición y reporte de rechazos/incidencias | P0 | Parcial: maestros repetibles; transacciones pendientes |
+| MIG-09 | Definir acceso/retención de Loguisoft tras baja y conservar originales recuperables | P0 | Pendiente |
+| MIG-10 | Corte, delta posterior y plan de vuelta sin pérdida/doble escritura | P0 | Pendiente |
+
+Objetivo: conservar toda la información útil para operación e informes. El histórico puede cargarse en fases solo si se acuerda expresamente y se preservan cobertura y referencias. Las ventas históricas para reportes no vuelven a descontar stock ni generar cobros sobre aperturas.
+
+**Pendientes Payway:** fecha objetivo de exportación/importación real **30/11/2026**, el día anterior al inicio previsto. No pedir el archivo real ahora como condición para diseñar. Ensayar antes con datos de prueba y coordinar hora de corte; operaciones posteriores requieren delta. Si cambia la puesta en marcha, cambia esta fecha.
+
+## 12. Infraestructura, seguridad operativa y lanzamiento
+
+Se puede preparar en paralelo. Tener GitHub, una PC funcionando o un entorno publicado no equivale a tener producción respaldada.
+
+| ID | Trabajo | Prioridad | Estado |
+|---|---|---|---|
+| OPS-01 | Elegir hosting/dominio, base y presupuesto total con impuestos y respaldos | P0 | Pendiente; máximo tope mensual definido por la dueña, sin proveedor elegido |
+| OPS-02 | Evaluar PC vieja frente a hosting: recursos, energía, internet y mantenimiento | P1 | Pendiente; no seleccionada como producción |
+| OPS-03 | Producción y pruebas separadas; secretos privados; HTTPS y TLS verificado a DB remota | P0 | Pendiente |
+| OPS-04 | Despliegue repetible, migraciones controladas y verificación de salud | P0 | Parcial: CI/base local; despliegue pendiente |
+| OPS-05 | Copias cifradas fuera del servidor, retención y responsables | P0 | Pendiente |
+| OPS-06 | Restauración ensayada, tiempo de recuperación y pérdida tolerable definidos | P0 | Pendiente; copia sin restauración no cumple |
+| OPS-07 | Monitoreo/alertas, errores sin datos sensibles y procedimiento de incidente | P0 | Parcial: logs/redacción; operación pendiente |
+| OPS-08 | Actualización de dependencias y política de acceso de producción | P1 | Parcial: auditorías puntuales; mantenimiento por definir |
+| QA-01 | Pruebas de transacciones, concurrencia, reintentos, exactitud decimal y permisos | P0 | Parcial: base/maestros; ampliar a dinero/stock |
+| QA-02 | Tres usuarios simultáneos, caída/reintento de red, móvil, lector e impresión | P0 | Parcial: maestros/móvil; circuitos completos pendientes |
+| QA-03 | Jornada simulada: compra/recepción → venta → cobro → cierre → acreditación → reportes | P0 | Pendiente |
+| QA-04 | Manual corto, capacitación y aprobación operativa por la dueña | P0 | Parcial: instalación/documentación; operación pendiente |
+| GO-01 | Ensayo de corte, conciliación aprobada y decisión de puesta en marcha | P0 | Pendiente |
+| GO-02 | Seguimiento de primeros turnos y resolución de incidencias | P0 | Pendiente |
+
+## 13. Funciones pospuestas y exclusiones explícitas
+
+| ID | Función | Estado y tratamiento |
+|---|---|---|
+| EMP-01 | Legajo básico y vínculos de empleado | Pendiente; no crear empleados a partir de personas por su nombre |
+| EMP-02 | Asistencia, ingreso/egreso y horas extra | Pendiente de prioridad/alcance; no está funcionando por tener una entidad en el modelo |
+| EMP-03 | Liquidación completa por sueldo mensual/horas y registro de pagos | Pospuesto por acuerdo para después de asegurar operación inicial |
+| FUT-01 | Campañas de email marketing | Pendiente de plan posterior; email de contacto no implica autorización ni campaña activa |
+| FUT-02 | Automatizaciones analíticas/predictivas y otras mejoras | Pendiente de objetivos y aprobación |
+| EXC-01 | Facturación fiscal integrada | Fuera de alcance inicial; se gestiona con contadores |
+| EXC-02 | Devoluciones, cambios y anulaciones comerciales completas | Fuera de alcance inicial por pedido; no elimina necesidad de corregir errores auditadamente |
+| EXC-03 | Operación sin conexión | Fuera del objetivo actual: aplicación online |
+
+## Decisiones del bloque actual y pendientes restantes
+
+Estas decisiones no deshacen lo ya confirmado. Las respuestas recibidas se registran a continuación. Las propuestas restantes no se consideran aprobadas por silencio.
+
+| ID | Decisión por cerrar | Confirmado y límite actual |
+|---|---|---|
+| DEC-01 | Redondear una vez el total y tratar exactamente medio peso | Confirmado: redondear solo el total; $0,50 hacia arriba (HALF_UP) |
+| DEC-02 | Mayor descuento por renglón o por total/alcance | Confirmado: mayor elegible por producto/renglón, sin acumular; desempates equivalentes y recargos pendientes de detalle |
+| DEC-03 | Misma caja física para ambos turnos y entrega del fondo | Confirmado: misma caja física y fondo variable; concretar entrega/aceptación del fondo sin doble apertura |
+| DEC-04 | Facultades del vendedor para diferencias y retiros a caja mayor | Confirmado: ambas registran diferencias con motivo en cierre propio; solo la dueña/administración y superadmin retiran a caja mayor |
+| DEC-05 | Anticipos, sobrantes, límites de crédito y descuento por medio con pago mixto | Confirmado: primera versión sin anticipos/sobrantes; descuento de efectivo/transferencia solo con pago completo en esos medios. Límites de crédito aún por definir |
+| DEC-06 | Corrección mínima de errores tras confirmar venta/cobro/turno | Solo administrador/superadmin corrige, con auditoría; procedimiento pendiente |
+| DEC-07 | Tasas/planes/plazos y conciliación de Payway | Medios/procesador/destino confirmados; muestra no es tarifario completo |
+| DEC-08 | Apertura de inventario y precisión de saldos fraccionarios por unidad/kg | Fuente exacta conservada; no autoriza redondeo o ajuste automático |
+
+## Calendario de trabajo y decisión de salida
+
+No hay estimación validada de todas las horas restantes. El calendario es un orden de hitos, no una promesa de finalizar cada módulo en una semana. Al cerrar el bloque actual, reestimar con Agustín y la dueña disponibilidad real, tareas P0 y alcance P1. Registrar cualquier cambio de prioridad en este archivo.
+
+| Hito | Ventana objetivo orientativa | Condición para pasar |
+|---|---|---|
+| H1: base y maestros | Ya ejecutado en desarrollo/local | Mantener regresiones y datos originales |
+| H2: cuentas/turnos/venta/cobros | Prioridad inmediata de noviembre | Recorrido completo, permisos y pruebas del dinero/stock |
+| H3: compras/gastos/promociones/etiquetas/reportes | Después de H2, con tareas independientes en paralelo | Circuitos conciliables y decisiones restantes resueltas |
+| H4: ensayo de migración, producción y aceptación | Antes de la última semana/corte; ajustar según avance real | Datos de prueba conciliados, restauración y operación practicadas |
+| H5: corte final | Víspera del uso previsto,30/11/2026 | Hora de corte/delta definidos y saldos aprobados |
+| H6: uso en local | Objetivo 01/12/2026 | Cumplimiento de las condiciones siguientes |
+
+### Condiciones obligatorias para empezar en el local
+
+- [ ] Productos/personas completos para operar, referencias e incidencias críticas resueltas.
+- [ ] Stock de apertura y saldos por cuenta/cliente/proveedor/Payway conciliados y aprobados por la dueña.
+- [ ] Venta por unidad/kg, descuentos y cobros producen importes correctos y no duplican efectos con reintentos.
+- [ ] Turnos/caja, movimientos y transferencias están practicados con fondo, retiros y diferencias.
+- [ ] Permisos comprobados en interfaz, API, búsquedas, reportes y exportaciones; turnos confirmados no editables por vendedor.
+- [ ] Compras/deudas/pagos y circuito mínimo de gastos necesarios para la operación están resueltos.
+- [ ] Histórico/importaciones no duplican ingresos, deudas ni stock de las aperturas.
+- [ ] Producción HTTPS y base privada preparadas, respaldos recuperables y restauración probada.
+- [ ] la dueña y Agustín aprobaron una jornada simulada; la vendedora probó su turno y permisos.
+- [ ] Corte, delta, responsables, vuelta a Loguisoft y atención de incidentes definidos.
+
+Si falta una condición P0, no declarar listo el reemplazo total. Agustín y la dueña deberán decidir más dedicación, alcance operativo explícitamente revisado, transición gradual conservando Loguisoft o cambio de fecha. La fecha por sí sola no aprueba riesgos ni elimina tareas.
+
+## Registro de actualización
+
+| Fecha | Cambio | Evidencia/estado |
+|---|---|---|
+| 01/11/2026 | Consolidación de plan maestro y alcance completo | Base/acceso/maestros implementados; clasificación documentada; cuentas/turnos→venta/cobros es el bloque en curso |
+| 01/11/2026 | Reglas monetarias y caja confirmadas por el usuario | Total HALF_UP una vez; mayor descuento por renglón; caja compartida; diferencias con motivo de ambas; retiros a mayor solo administración; sin anticipos en primera versión; descuento por medio solo si todo el pago califica |
+
+| 01/11/2026 | Primera versión integrada de cuentas, turnos, venta y cobros | 42 pruebas, typecheck/build, circuito MySQL y Chromium correctos. Saldos reales sin cargar; pendientes detallados por ID y en guía 23. |
+
+Al terminar cada entrega agregar una fila breve con IDs cerrados, comandos/pruebas ejecutados y limitaciones. Un plan marcado como completado debe corresponder a comportamiento comprobable, no solo a tablas de base o pantallas creadas.

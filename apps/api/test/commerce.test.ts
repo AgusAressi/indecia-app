@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createHash } from 'node:crypto';
+import { buildApp } from '../src/app.js';
+import { registerCommerce } from '../src/commerce/routes.js';
+import { calculateQuote, CommerceError, businessDate, type PricedSku } from '../src/commerce/calculation.js';
+import type { AuthStore } from '../src/auth/store.js';
+import { prismaCommerceStore } from '../src/commerce/store.js';
+import type { PrismaClient } from '@prisma/client';
+import type { CommerceStore, SaleInput } from '../src/commerce/types.js';
+
+const skus:PricedSku[]=[{id:'1',name:'Synthetic granel',unit:'KG',price:'12345',stock:'0.1001'},{id:'2',name:'Synthetic unidad',unit:'UNIT',price:'2000',stock:'3.5'}];
+const base:SaleInput={lines:[{skuId:'1',quantity:'0.125',manualDiscountPercent:'10'},{skuId:'2',quantity:'2'}],payments:[]};
+const throwsCode=(code:string)=>(e:unknown)=>e instanceof CommerceError&&e.code===code;
+
+test('sale calculation uses exact granel quantities and greatest eligible per-line discount, then rounds total once',()=>{
+ const quote=calculateQuote(base,skus,'5','0');
+ assert.equal(quote.subtotal,'5188.8125');assert.equal(quote.total,'5189.00');assert.equal(quote.roundingAdjustment,'0.1875');
+ assert.equal(quote.lines[0]!.discountSource,'MANUAL');assert.equal(quote.lines[0]!.discountPercent,'10');
+ assert.equal(quote.lines[1]!.discountSource,'CUSTOMER_LIST');assert.equal(quote.lines[1]!.netAmount,'3800');
+ assert.equal(quote.lines[0]!.stockAfter,'-0.0249');assert.equal(quote.lines[0]!.negativeStock,true);
+ assert.equal(quote.lines[1]!.stockAfter,'1.5');
+ assert.equal(calculateQuote({lines:[{skuId:'2',quantity:'1'}],payments:[]},[{...skus[1]!,price:'10.50'}],'0','0').total,'11.00');
+});
+
+test('cash discount requires full qualifying payment and never stacks; mixed card or partial payments do not qualify',()=>{
+ const lines=[{skuId:'2',quantity:'1'}];
+ const cash=calculateQuote({lines,payments:[{method:'CASH',accountId:'1',amount:'900'},{method:'TRANSFER',accountId:'2',amount:'900'}]},skus,'5','10');
+ assert.equal(cash.total,'1800.00');assert.equal(cash.cashDiscountEligible,true);assert.equal(cash.pending,'0.00');
+ const mixed=calculateQuote({lines,payments:[{method:'CASH',accountId:'1',amount:'900'},{method:'DEBIT',accountId:'3',amount:'900'}]},skus,'5','10');
+ assert.equal(mixed.total,'1900.00');assert.equal(mixed.cashDiscountEligible,false);assert.equal(mixed.pending,'100.00');
+ const partial=calculateQuote({lines,payments:[{method:'CASH',accountId:'1',amount:'1000'}]},skus,'0','10');assert.equal(partial.total,'2000.00');assert.equal(partial.cashDiscountEligible,false);
+ const overpaid=calculateQuote({lines,payments:[{method:'CASH',accountId:'1',amount:'2000'}]},skus,'0','10');assert.equal(overpaid.total,'1800.00');assert.equal(overpaid.overpaid,'200.00');
+});
+
+test('quote fingerprint excludes confirmation-only fields while detecting pricing and sale changes',()=>{
+ const quote=calculateQuote(base,skus,'5','0');
+ const confirmation={...base,quoteHash:quote.quoteHash,shiftId:'42',idempotencyKey:'synthetic-identity-123'};
+ assert.equal(calculateQuote(confirmation,skus,'5','0').quoteHash,quote.quoteHash);
+ assert.notEqual(calculateQuote(base,[{...skus[0]!,price:'12346'},skus[1]!],'5','0').quoteHash,quote.quoteHash);
+ assert.notEqual(calculateQuote({...base,customerId:'2'},skus,'5','0').quoteHash,quote.quoteHash);
+ assert.equal(calculateQuote(base,[{...skus[0]!,stock:'99'},skus[1]!],'5','0').quoteHash,quote.quoteHash);
+});
+
+test('invalid quantities, pending units, zero prices and unrepresentable intermediates fail before writes',()=>{
+ assert.throws(()=>calculateQuote({lines:[{skuId:'2',quantity:'1.1'}],payments:[]},skus,'0','0'),throwsCode('INVALID_QUANTITY'));
+ assert.throws(()=>calculateQuote({lines:[{skuId:'1',quantity:'0.0001'}],payments:[]},skus,'0','0'),throwsCode('INVALID_QUANTITY'));
+ assert.throws(()=>calculateQuote(base,[{...skus[0]!,unit:'PENDING'},skus[1]!],'0','0'),throwsCode('PRODUCT_UNIT_PENDING'));
+ assert.throws(()=>calculateQuote(base,[{...skus[0]!,price:'0'},skus[1]!],'0','0'),throwsCode('ZERO_PRICE'));
+ assert.throws(()=>calculateQuote({lines:[{skuId:'2',quantity:'999999999999',manualDiscountPercent:'100'}],payments:[]},[{...skus[1]!,price:'999999999999'}],'0','0'),throwsCode('SALE_LINE_TOO_LARGE'));
+ assert.equal(businessDate(new Date('2026-11-02T01:00:00Z')),'2026-11-01');
+});
+
+function authFixture(role:'SELLER'|'ADMIN'='SELLER') {
+ const token='1'.repeat(64),tokenHash=createHash('sha256').update(token).digest('hex'),csrf='2'.repeat(64);
+ const user={id:1n,login:'synthetic',active:true,passwordHash:'not-used',mustChangePassword:false,role:{code:role}};
+ const store:AuthStore={findUser:async()=>null,findSession:async h=>h===tokenHash?{tokenHash,csrfToken:csrf,expiresAt:new Date(Date.now()+60000),revokedAt:null,user}:null,createSession:async()=>false,revokeSession:async()=>{},changePassword:async()=>false,consumeLoginAttempt:async()=>true,listUsers:async()=>[],createUser:async()=>null,updateUser:async()=>null};
+ return {store,headers:{origin:'https://indecia.test',cookie:`indecia_session=${token}`,'x-csrf-token':csrf}};
+}
+function commerceFixture(){
+ const calls:{quote:number;confirm:number;collect:number}={quote:0,confirm:0,collect:0};
+ const store:CommerceStore={quote:async input=>{calls.quote++;return calculateQuote(input,skus,'0','0');},confirm:async()=>{calls.confirm++;return{sale:{id:'1'}};},collect:async()=>{calls.collect++;return{payment:{id:'1'}};},sales:async()=>({sales:[]}),sale:async()=>({sale:null}),collections:async()=>({collectibles:[]}),payments:async()=>({payments:[]}),customers:async()=>({customers:[]}),options:async()=>({accounts:[]}),policy:async()=>({cashDiscountPercent:'0'}),setPolicy:async value=>({cashDiscountPercent:value})};
+ return{store,calls};
+}
+
+test('commerce routes require session, Origin and CSRF before monetary operations',async()=>{
+ const auth=authFixture(),commerce=commerceFixture();const app=buildApp({checkDatabase:async()=>{},auth:{store:auth.store,publicOrigin:'https://indecia.test',secureCookies:true}});
+ registerCommerce(app,{store:commerce.store,currentUser:()=>({id:1n,role:{code:'SELLER'}})});
+ try{
+  assert.equal((await app.inject({method:'POST',url:'/sales/quote',payload:base})).statusCode,403);
+  assert.equal((await app.inject({method:'POST',url:'/sales/quote',headers:{origin:auth.headers.origin},payload:base})).statusCode,401);
+  assert.equal((await app.inject({method:'POST',url:'/sales/quote',headers:{...auth.headers,'x-csrf-token':'bad'},payload:base})).statusCode,403);
+  const good=await app.inject({method:'POST',url:'/sales/quote',headers:auth.headers,payload:base});assert.equal(good.statusCode,200);assert.equal(commerce.calls.quote,1);
+  assert.equal((await app.inject({method:'PATCH',url:'/commerce/policy',headers:auth.headers,payload:{cashDiscountPercent:'5',reason:'synthetic'}})).statusCode,403);
+ }finally{await app.close();}
+});
+
+test('commerce rejects numeric amounts/identities, coercible installments and unknown privileged fields before store calls',async()=>{
+ const auth=authFixture(),commerce=commerceFixture();const app=buildApp({checkDatabase:async()=>{},auth:{store:auth.store,publicOrigin:'https://indecia.test',secureCookies:true}});
+ registerCommerce(app,{store:commerce.store,currentUser:()=>({id:1n,role:{code:'SELLER'}})});
+ try{
+  for(const payload of [
+   {...base,total:'0'},
+   {...base,lines:[{skuId:1,quantity:'1'}]},
+   {...base,lines:[{skuId:'1',quantity:1}]},
+   {...base,payments:[{method:'CASH',accountId:'1',amount:100}]},
+   {...base,payments:[{method:'CREDIT',accountId:'1',amount:'100',installments:'3'}]},
+   {...base,lines:[{skuId:'1',quantity:'1',unitPrice:'1'}]},
+  ])assert.equal((await app.inject({method:'POST',url:'/sales/quote',headers:auth.headers,payload})).statusCode,400);
+  assert.equal(commerce.calls.quote,0);
+  const payment=await app.inject({method:'POST',url:'/payments',headers:auth.headers,payload:{shiftId:'1',idempotencyKey:'synthetic-identity-123',components:[{method:'CASH',accountId:'1',amount:'10'}],allocations:[{collectibleId:'1',amount:10}]}});assert.equal(payment.statusCode,400);assert.equal(commerce.calls.collect,0);
+ }finally{await app.close();}
+});
+
+
+test('policy rejects blank audit reasons before writing configuration',async()=>{
+ const store=prismaCommerceStore({} as PrismaClient);
+ await assert.rejects(()=>store.setPolicy('5','   ',{id:1n,role:{code:'ADMIN'}}),throwsCode('REASON_REQUIRED'));
+});

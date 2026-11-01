@@ -2,6 +2,10 @@ import Fastify, { type FastifyError } from 'fastify';
 import { registerAuth, type AuthOptions } from './auth/routes.js';
 import { registerPeople, type PeopleStore } from './people.js';
 import { registerProducts, type ProductsStore } from './products.js';
+import { registerTreasury, type TreasuryStore } from './treasury/routes.js';
+import { registerCommerce, type CommerceStore } from './commerce/index.js';
+import { DomainError } from './treasury/money.js';
+import { CommerceError } from './commerce/calculation.js';
 
 export interface AppOptions {
   checkDatabase: () => Promise<void>;
@@ -9,9 +13,11 @@ export interface AppOptions {
   auth?: AuthOptions;
   people?: PeopleStore;
   products?: ProductsStore;
+  treasury?: TreasuryStore;
+  commerce?: CommerceStore;
 }
 
-export function buildApp({ checkDatabase, logger = false, auth, people, products }: AppOptions) {
+export function buildApp({ checkDatabase, logger = false, auth, people, products, treasury, commerce }: AppOptions) {
   const app = Fastify({ bodyLimit: 4096, logger: logger ? { serializers: { req: request => ({ method: request.method, url: request.url?.split('?')[0] }) }, redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] } : false });
   const currentUser = auth ? registerAuth(app, auth) : undefined;
   if (people) {
@@ -22,7 +28,14 @@ export function buildApp({ checkDatabase, logger = false, auth, people, products
     if (!currentUser) throw new Error('Product routes require authentication');
     registerProducts(app, { store: products, currentUser: request => currentUser(request) ?? undefined });
   }
+  if (treasury || commerce) {
+    if (!currentUser) throw new Error('Financial routes require authentication');
+    const userFor = (request: Parameters<typeof currentUser>[0]) => currentUser(request) ?? undefined;
+    if (treasury) registerTreasury(app, { store: treasury, currentUser: userFor });
+    if (commerce) registerCommerce(app, { store: commerce, currentUser: userFor });
+  }
   app.setErrorHandler((cause, _request, reply) => {
+    if (cause instanceof DomainError || cause instanceof CommerceError) return reply.code(cause.statusCode).send({ code: cause.code, message: cause.message });
     const error = cause as FastifyError;
     if (error.validation) return reply.code(400).send({ message: 'Datos no válidos.' });
     app.log.error({ code: error.code }, 'Request failed');
