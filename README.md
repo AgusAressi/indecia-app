@@ -66,3 +66,7 @@ La sesión dura ocho horas, utiliza cookie HttpOnly y se revoca al salir, cambia
 PUBLIC_ORIGIN debe coincidir exactamente con el origen del navegador; el valor local es http://127.0.0.1:5173. Producción requiere HTTPS y NODE_ENV=production para cookie Secure; el adaptador actual de base sigue limitado a desarrollo local.
 
 `npm run test:integration` comprueba autenticación y autorización contra MySQL local con cuentas sintéticas que elimina al finalizar. Solo admite base local cuyo nombre termine en `_dev`; no usar sobre producción. Ver [diseño y evidencia de accesos](docs/16-autenticacion-permisos.md).
+
+## Personas
+
+Listado de clientes/proveedores con búsqueda, perfiles y edición de email, protegido por roles. La [guía de importación aprobada](docs/19-personas-importacion-aprobada.md) explica cómo cargar el archivo privado en tu computadora sin subir datos a GitHub.

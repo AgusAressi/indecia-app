@@ -37,3 +37,7 @@ Pendientes Payway: migración real el día anterior al uso en local; no son requ
 - [Inicio de sesión, permisos y validación](16-autenticacion-permisos.md) — implementación actual de accesos.
 
 - [Instalar en tu computadora y crear primer usuario](17-instalacion-local.md)
+
+- [Personas: análisis previo y modelo aprobado](18-personas-propuesta-migracion.md)
+
+- [Personas: importación aprobada y pasos para tu computadora](19-personas-importacion-aprobada.md)

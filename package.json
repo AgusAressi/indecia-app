@@ -20,6 +20,7 @@
     "db:stop": "docker compose stop db",
     "setup:local": "node scripts/setup-local.mjs",
     "auth:bootstrap": "npm run auth:bootstrap -w @indecia/api",
-    "test:integration": "node --env-file=apps/api/.env --import tsx scripts/verify-auth.mjs"
+    "test:integration": "node --env-file=apps/api/.env --import tsx scripts/verify-auth.mjs",
+    "people:import": "npm run people:import -w @indecia/api --"
   }
 }

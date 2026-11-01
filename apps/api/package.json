@@ -13,7 +13,8 @@
     "db:validate": "prisma validate",
     "db:deploy": "prisma migrate deploy",
     "db:migrate": "prisma migrate deploy",
-    "auth:bootstrap": "node --env-file=.env --import tsx src/bootstrap.ts"
+    "auth:bootstrap": "node --env-file=.env --import tsx src/bootstrap.ts",
+    "people:import": "node --env-file=.env --import tsx src/imports/personas-cli.ts"
   },
   "dependencies": {
     "@prisma/client": "7.10.1",

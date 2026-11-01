@@ -35,7 +35,7 @@ npm run dev
 
 Abrir http://127.0.0.1:5173 en el navegador. Usar ese host exacto: localhost es un origen diferente y exige ajustar PUBLIC_ORIGIN en apps/api/.env. El primer ingreso pide cambiar la contraseña inicial. Desde Usuarios y accesos crear Administrador para la dueña y Vendedor para la vendedora, entregando contraseñas iniciales por medio privado.
 
-Todavía no se pueden registrar ventas ni operar los demás módulos. Este arranque es de desarrollo, no una publicación para usar en el local.
+Personas permite consultar clientes/proveedores y editar email. Ventas y los demás circuitos siguen pendientes. Este arranque es de desarrollo, no una publicación para usar en el local.
 
 ## Próximos arranques y detener
 

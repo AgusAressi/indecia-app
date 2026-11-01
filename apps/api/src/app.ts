@@ -1,15 +1,21 @@
 import Fastify, { type FastifyError } from 'fastify';
 import { registerAuth, type AuthOptions } from './auth/routes.js';
+import { registerPeople, type PeopleStore } from './people.js';
 
 export interface AppOptions {
   checkDatabase: () => Promise<void>;
   logger?: boolean;
   auth?: AuthOptions;
+  people?: PeopleStore;
 }
 
-export function buildApp({ checkDatabase, logger = false, auth }: AppOptions) {
-  const app = Fastify({ bodyLimit: 4096, logger: logger ? { redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] } : false });
-  if (auth) registerAuth(app, auth);
+export function buildApp({ checkDatabase, logger = false, auth, people }: AppOptions) {
+  const app = Fastify({ bodyLimit: 4096, logger: logger ? { serializers: { req: request => ({ method: request.method, url: request.url?.split('?')[0] }) }, redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] } : false });
+  const currentUser = auth ? registerAuth(app, auth) : undefined;
+  if (people) {
+    if (!currentUser) throw new Error('People routes require authentication');
+    registerPeople(app, { store: people, currentUser: request => currentUser(request) ?? undefined });
+  }
   app.setErrorHandler((cause, _request, reply) => {
     const error = cause as FastifyError;
     if (error.validation) return reply.code(400).send({ message: 'Datos no válidos.' });

@@ -71,11 +71,20 @@ model User {
 }
 
 model Person {
+  tradeName String? @db.VarChar(191)
+  address String? @db.VarChar(500)
+  locality String? @db.VarChar(191)
+  zone String? @db.VarChar(191)
+  notes String? @db.Text
+  documentTypeSource String? @db.VarChar(40)
+  taxStatusSource String? @db.VarChar(191)
+  grossIncomeRegistration String? @db.VarChar(80)
+  externalReferences ExternalPersonReference[]
   id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
   createdAt DateTime @default(now()) @db.DateTime(6)
   name String @db.VarChar(191)
   document String? @db.VarChar(40)
-  email String? @db.VarChar(191)
+  email String? @db.VarChar(254)
   phone String? @db.VarChar(80)
   active Boolean @default(true)
   user_person User? @relation("User_person")
@@ -646,4 +655,46 @@ model LoginThrottle {
   windowStart DateTime @db.DateTime(6)
   attempts Int @default(0)
   @@index([windowStart])
+}
+
+
+// Private import evidence; never expose raw rows through business DTOs.
+model PersonImportBatch {
+  id String @id @db.VarChar(80)
+  checksum String @db.Char(64)
+  sourceSystem String @db.VarChar(40)
+  status String @default("PENDING") @db.VarChar(20)
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  appliedAt DateTime? @db.DateTime(6)
+  report Json?
+  rows PersonImportRow[]
+  references ExternalPersonReference[]
+}
+
+model PersonImportRow {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  batchId String @db.VarChar(80)
+  batch PersonImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rowNumber Int
+  blockNumber Int
+  sourceId String @db.VarChar(80)
+  selectedSourceId String @db.VarChar(80)
+  excluded Boolean
+  raw Json
+  @@unique([batchId, rowNumber])
+  @@index([batchId, sourceId])
+}
+
+model ExternalPersonReference {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  sourceSystem String @db.VarChar(40)
+  sourceId String @db.VarChar(80)
+  personId BigInt @db.UnsignedBigInt
+  person Person @relation(fields: [personId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  batchId String @db.VarChar(80)
+  batch PersonImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  alias Boolean @default(false)
+  @@unique([sourceSystem, sourceId])
+  @@index([personId])
+  @@index([batchId])
 }

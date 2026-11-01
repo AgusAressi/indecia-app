@@ -92,5 +92,6 @@ export function registerAuth(app: FastifyInstance, options: AuthOptions) {
     if (!user) return reply.code(409).send({ message: 'No se pudo modificar el usuario. Conservá un superadmin activo.' });
     return { user: userDto(user) };
   });
+  return (request: FastifyRequest) => sessions.get(request)?.user ?? null;
 }
 declare module 'fastify' { interface FastifyContextConfig { permission?: string; } }
