@@ -1,0 +1,25 @@
+{
+  "name": "indecia-app",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.12.0 <25"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run test --workspaces --if-present",
+    "db:generate": "npm run db:generate -w @indecia/api",
+    "db:validate": "npm run db:validate -w @indecia/api",
+    "db:migrate": "npm run db:migrate -w @indecia/api",
+    "db:up": "docker compose up -d --wait db",
+    "db:stop": "docker compose stop db",
+    "setup:local": "node scripts/setup-local.mjs",
+    "auth:bootstrap": "npm run auth:bootstrap -w @indecia/api",
+    "test:integration": "node --env-file=apps/api/.env --import tsx scripts/verify-auth.mjs"
+  }
+}

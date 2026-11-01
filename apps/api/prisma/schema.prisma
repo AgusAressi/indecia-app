@@ -1,0 +1,649 @@
+generator client {
+ provider = "prisma-client-js"
+ engineType = "client"
+}
+datasource db {
+ provider = "mysql"
+}
+enum Unit {
+ UNIT
+ KG
+}
+
+enum AccountKind {
+ PETTY_CASH
+ MAIN_CASH
+ BANK
+ PROCESSOR_PENDING
+}
+
+enum ShiftStatus {
+ OPEN
+ CONFIRMED
+}
+
+enum SaleStatus {
+ DRAFT
+ CONFIRMED
+}
+
+enum AdjustmentKind {
+ DISCOUNT
+ SURCHARGE
+}
+
+enum PaymentMethod {
+ CASH
+ TRANSFER
+ DEBIT
+ CREDIT
+ QR
+}
+model Role {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  code String @unique @db.VarChar(40)
+  user_role User[] @relation("User_role")
+}
+
+model User {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  login String @unique @db.VarChar(191)
+  passwordHash String @db.VarChar(255)
+  active Boolean @default(true)
+  mustChangePassword Boolean @default(true)
+  sessions Session[]
+  roleId BigInt @db.UnsignedBigInt
+  role Role @relation("User_role", fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([roleId])
+  personId BigInt? @unique @db.UnsignedBigInt
+  person Person? @relation("User_person", fields: [personId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shift_user Shift[] @relation("Shift_user")
+  sale_seller Sale[] @relation("Sale_seller")
+  priceAdjustment_author PriceAdjustment[] @relation("PriceAdjustment_author")
+  receipt_author Receipt[] @relation("Receipt_author")
+  stockAdjustment_author StockAdjustment[] @relation("StockAdjustment_author")
+  paymentReceipt_author PaymentReceipt[] @relation("PaymentReceipt_author")
+  transfer_author Transfer[] @relation("Transfer_author")
+  cashAdjustment_author CashAdjustment[] @relation("CashAdjustment_author")
+  auditEvent_actor AuditEvent[] @relation("AuditEvent_actor")
+}
+
+model Person {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  name String @db.VarChar(191)
+  document String? @db.VarChar(40)
+  email String? @db.VarChar(191)
+  phone String? @db.VarChar(80)
+  active Boolean @default(true)
+  user_person User? @relation("User_person")
+  customer_person Customer? @relation("Customer_person")
+  supplier_person Supplier? @relation("Supplier_person")
+}
+
+model PriceList {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  name String @db.VarChar(191)
+  discountPercent Decimal @db.Decimal(9,6)
+  surchargePercent Decimal @db.Decimal(9,6)
+  active Boolean @default(true)
+  customer_priceList Customer[] @relation("Customer_priceList")
+}
+
+model Customer {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  creditEnabled Boolean @default(false)
+  personId BigInt @unique @db.UnsignedBigInt
+  person Person @relation("Customer_person", fields: [personId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  priceListId BigInt? @db.UnsignedBigInt
+  priceList PriceList? @relation("Customer_priceList", fields: [priceListId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([priceListId])
+  sale_customer Sale[] @relation("Sale_customer")
+  customerOpening_customer CustomerOpening[] @relation("CustomerOpening_customer")
+  collectible_customer Collectible[] @relation("Collectible_customer")
+  paymentReceipt_customer PaymentReceipt[] @relation("PaymentReceipt_customer")
+}
+
+model Supplier {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  active Boolean @default(true)
+  personId BigInt @unique @db.UnsignedBigInt
+  person Person @relation("Supplier_person", fields: [personId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  receipt_supplier Receipt[] @relation("Receipt_supplier")
+}
+
+model Category {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  name String @db.VarChar(191)
+  parentId BigInt? @db.UnsignedBigInt
+  parent Category? @relation("Category_parent", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  category_parent Category[] @relation("Category_parent")
+  @@index([parentId])
+  product_category Product[] @relation("Product_category")
+}
+
+model Product {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  name String @db.VarChar(191)
+  active Boolean @default(true)
+  categoryId BigInt? @db.UnsignedBigInt
+  category Category? @relation("Product_category", fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([categoryId])
+  sku_product Sku[] @relation("Sku_product")
+}
+
+model Sku {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  code String @unique @db.VarChar(100)
+  unit Unit
+  attributes Json?
+  tracksStock Boolean @default(true)
+  active Boolean @default(true)
+  productId BigInt @db.UnsignedBigInt
+  product Product @relation("Sku_product", fields: [productId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([productId])
+  barcode_sku Barcode[] @relation("Barcode_sku")
+  basePrice_sku BasePrice[] @relation("BasePrice_sku")
+  lot_sku Lot[] @relation("Lot_sku")
+  saleLine_sku SaleLine[] @relation("SaleLine_sku")
+  receiptLine_sku ReceiptLine[] @relation("ReceiptLine_sku")
+  stockOpening_sku StockOpening[] @relation("StockOpening_sku")
+  stockAdjustment_sku StockAdjustment[] @relation("StockAdjustment_sku")
+  stockMovement_sku StockMovement[] @relation("StockMovement_sku")
+}
+
+model Barcode {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  code String @unique @db.VarChar(100)
+  skuId BigInt @db.UnsignedBigInt
+  sku Sku @relation("Barcode_sku", fields: [skuId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([skuId])
+}
+
+model BasePrice {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  amount Decimal @db.Decimal(18,6)
+  validFrom DateTime @db.DateTime(6)
+  validUntil DateTime? @db.DateTime(6)
+  skuId BigInt @db.UnsignedBigInt
+  sku Sku @relation("BasePrice_sku", fields: [skuId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([skuId])
+}
+
+model Warehouse {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  name String @unique @db.VarChar(100)
+  stockOpening_warehouse StockOpening[] @relation("StockOpening_warehouse")
+  stockMovement_warehouse StockMovement[] @relation("StockMovement_warehouse")
+}
+
+model Lot {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  supplierCode String? @db.VarChar(191)
+  expiresOn DateTime? @db.Date
+  origin String @db.VarChar(40)
+  skuId BigInt @db.UnsignedBigInt
+  sku Sku @relation("Lot_sku", fields: [skuId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([skuId])
+  receiptLine_lot ReceiptLine[] @relation("ReceiptLine_lot")
+  stockMovement_lot StockMovement[] @relation("StockMovement_lot")
+}
+
+model Account {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  code String @unique @db.VarChar(40)
+  name String @db.VarChar(191)
+  kind AccountKind
+  currency String @default("ARS") @db.Char(3)
+  active Boolean @default(true)
+  shift_account Shift[] @relation("Shift_account")
+  paymentComponent_account PaymentComponent[] @relation("PaymentComponent_account")
+  processorOpening_account ProcessorOpening[] @relation("ProcessorOpening_account")
+  settlement_account Settlement[] @relation("Settlement_account")
+  accountOpening_account AccountOpening[] @relation("AccountOpening_account")
+  transfer_from Transfer[] @relation("Transfer_from")
+  transfer_to Transfer[] @relation("Transfer_to")
+  cashAdjustment_account CashAdjustment[] @relation("CashAdjustment_account")
+  accountMovement_account AccountMovement[] @relation("AccountMovement_account")
+}
+
+model Shift {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  openedAt DateTime @db.DateTime(6)
+  closedAt DateTime? @db.DateTime(6)
+  status ShiftStatus @default(OPEN)
+  openingCash Decimal @db.Decimal(18,2)
+  expectedCash Decimal? @db.Decimal(18,2)
+  countedCash Decimal? @db.Decimal(18,2)
+  retainedCash Decimal? @db.Decimal(18,2)
+  userId BigInt @db.UnsignedBigInt
+  user User @relation("Shift_user", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([userId])
+  accountId BigInt @db.UnsignedBigInt
+  account Account @relation("Shift_account", fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([accountId])
+  sale_shift Sale[] @relation("Sale_shift")
+  paymentReceipt_shift PaymentReceipt[] @relation("PaymentReceipt_shift")
+  cashAdjustment_shift CashAdjustment[] @relation("CashAdjustment_shift")
+  accountMovement_shift AccountMovement[] @relation("AccountMovement_shift")
+}
+
+model Sale {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  number String @unique @db.VarChar(60)
+  businessDate DateTime @db.Date
+  status SaleStatus @default(DRAFT)
+  currency String @default("ARS") @db.Char(3)
+  subtotal Decimal @db.Decimal(30,15)
+  roundingAdjustment Decimal @db.Decimal(30,15)
+  total Decimal @db.Decimal(18,2)
+  idempotencyKey String @unique @db.VarChar(191)
+  requestHash String @db.Char(64)
+  customerId BigInt? @db.UnsignedBigInt
+  customer Customer? @relation("Sale_customer", fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([customerId])
+  sellerId BigInt @db.UnsignedBigInt
+  seller User @relation("Sale_seller", fields: [sellerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([sellerId])
+  shiftId BigInt @db.UnsignedBigInt
+  shift Shift @relation("Sale_shift", fields: [shiftId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([shiftId])
+  saleLine_sale SaleLine[] @relation("SaleLine_sale")
+  collectible_sale Collectible? @relation("Collectible_sale")
+}
+
+model SaleLine {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  position Int
+  nameSnapshot String @db.VarChar(191)
+  unitSnapshot Unit
+  quantity Decimal @db.Decimal(18,3)
+  unitPrice Decimal @db.Decimal(18,6)
+  netAmount Decimal @db.Decimal(30,15)
+  saleId BigInt @db.UnsignedBigInt
+  sale Sale @relation("SaleLine_sale", fields: [saleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([saleId])
+  skuId BigInt @db.UnsignedBigInt
+  sku Sku @relation("SaleLine_sku", fields: [skuId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([skuId])
+  priceAdjustment_line PriceAdjustment[] @relation("PriceAdjustment_line")
+  stockMovement_saleLine StockMovement[] @relation("StockMovement_saleLine")
+  @@unique([saleId, position])
+}
+
+model PriceAdjustment {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  kind AdjustmentKind
+  ruleSnapshot Json?
+  percent Decimal? @db.Decimal(9,6)
+  baseAmount Decimal @db.Decimal(30,15)
+  amount Decimal @db.Decimal(30,15)
+  reason String? @db.VarChar(255)
+  lineId BigInt @db.UnsignedBigInt
+  line SaleLine @relation("PriceAdjustment_line", fields: [lineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([lineId])
+  authorId BigInt @db.UnsignedBigInt
+  author User @relation("PriceAdjustment_author", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([authorId])
+}
+
+model Receipt {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  receivedAt DateTime @db.DateTime(6)
+  reference String? @db.VarChar(191)
+  confirmed Boolean @default(false)
+  supplierId BigInt @db.UnsignedBigInt
+  supplier Supplier @relation("Receipt_supplier", fields: [supplierId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([supplierId])
+  authorId BigInt @db.UnsignedBigInt
+  author User @relation("Receipt_author", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([authorId])
+  receiptLine_receipt ReceiptLine[] @relation("ReceiptLine_receipt")
+}
+
+model ReceiptLine {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  position Int
+  quantity Decimal @db.Decimal(18,3)
+  receiptId BigInt @db.UnsignedBigInt
+  receipt Receipt @relation("ReceiptLine_receipt", fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([receiptId])
+  skuId BigInt @db.UnsignedBigInt
+  sku Sku @relation("ReceiptLine_sku", fields: [skuId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([skuId])
+  lotId BigInt? @db.UnsignedBigInt
+  lot Lot? @relation("ReceiptLine_lot", fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([lotId])
+  stockMovement_receiptLine StockMovement[] @relation("StockMovement_receiptLine")
+  @@unique([receiptId, position])
+}
+
+model StockOpening {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  cutoff DateTime @db.DateTime(6)
+  sourceKey String @unique @db.VarChar(191)
+  quantity Decimal @db.Decimal(18,3)
+  skuId BigInt @db.UnsignedBigInt
+  sku Sku @relation("StockOpening_sku", fields: [skuId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([skuId])
+  warehouseId BigInt @db.UnsignedBigInt
+  warehouse Warehouse @relation("StockOpening_warehouse", fields: [warehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([warehouseId])
+  stockMovement_opening StockMovement[] @relation("StockMovement_opening")
+}
+
+model StockAdjustment {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  quantity Decimal @db.Decimal(18,3)
+  reason String @db.VarChar(255)
+  skuId BigInt @db.UnsignedBigInt
+  sku Sku @relation("StockAdjustment_sku", fields: [skuId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([skuId])
+  authorId BigInt @db.UnsignedBigInt
+  author User @relation("StockAdjustment_author", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([authorId])
+  stockMovement_adjustment StockMovement[] @relation("StockMovement_adjustment")
+}
+
+model StockMovement {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  quantity Decimal @db.Decimal(18,3)
+  postedAt DateTime @db.DateTime(6)
+  originKey String @unique @db.VarChar(191)
+  skuId BigInt @db.UnsignedBigInt
+  sku Sku @relation("StockMovement_sku", fields: [skuId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([skuId])
+  warehouseId BigInt @db.UnsignedBigInt
+  warehouse Warehouse @relation("StockMovement_warehouse", fields: [warehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([warehouseId])
+  lotId BigInt? @db.UnsignedBigInt
+  lot Lot? @relation("StockMovement_lot", fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([lotId])
+  saleLineId BigInt? @db.UnsignedBigInt
+  saleLine SaleLine? @relation("StockMovement_saleLine", fields: [saleLineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([saleLineId])
+  receiptLineId BigInt? @db.UnsignedBigInt
+  receiptLine ReceiptLine? @relation("StockMovement_receiptLine", fields: [receiptLineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([receiptLineId])
+  openingId BigInt? @db.UnsignedBigInt
+  opening StockOpening? @relation("StockMovement_opening", fields: [openingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([openingId])
+  adjustmentId BigInt? @db.UnsignedBigInt
+  adjustment StockAdjustment? @relation("StockMovement_adjustment", fields: [adjustmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([adjustmentId])
+}
+
+model CustomerOpening {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  cutoff DateTime @db.DateTime(6)
+  sourceKey String @unique @db.VarChar(191)
+  amount Decimal @db.Decimal(18,2)
+  customerId BigInt @db.UnsignedBigInt
+  customer Customer @relation("CustomerOpening_customer", fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([customerId])
+  collectible_opening Collectible? @relation("Collectible_opening")
+}
+
+model Collectible {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  amount Decimal @db.Decimal(18,2)
+  currency String @default("ARS") @db.Char(3)
+  customerId BigInt? @db.UnsignedBigInt
+  customer Customer? @relation("Collectible_customer", fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([customerId])
+  saleId BigInt? @unique @db.UnsignedBigInt
+  sale Sale? @relation("Collectible_sale", fields: [saleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  openingId BigInt? @unique @db.UnsignedBigInt
+  opening CustomerOpening? @relation("Collectible_opening", fields: [openingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  paymentAllocation_collectible PaymentAllocation[] @relation("PaymentAllocation_collectible")
+}
+
+model PaymentReceipt {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  receivedAt DateTime @db.DateTime(6)
+  total Decimal @db.Decimal(18,2)
+  currency String @default("ARS") @db.Char(3)
+  idempotencyKey String @unique @db.VarChar(191)
+  requestHash String @db.Char(64)
+  customerId BigInt? @db.UnsignedBigInt
+  customer Customer? @relation("PaymentReceipt_customer", fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([customerId])
+  authorId BigInt @db.UnsignedBigInt
+  author User @relation("PaymentReceipt_author", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([authorId])
+  shiftId BigInt? @db.UnsignedBigInt
+  shift Shift? @relation("PaymentReceipt_shift", fields: [shiftId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([shiftId])
+  paymentComponent_receipt PaymentComponent[] @relation("PaymentComponent_receipt")
+  paymentAllocation_receipt PaymentAllocation[] @relation("PaymentAllocation_receipt")
+}
+
+model PaymentComponent {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  method PaymentMethod
+  amount Decimal @db.Decimal(18,2)
+  externalReference String? @db.VarChar(191)
+  installments Int?
+  receiptId BigInt @db.UnsignedBigInt
+  receipt PaymentReceipt @relation("PaymentComponent_receipt", fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([receiptId])
+  accountId BigInt @db.UnsignedBigInt
+  account Account @relation("PaymentComponent_account", fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([accountId])
+  processorItem_component ProcessorItem? @relation("ProcessorItem_component")
+  accountMovement_component AccountMovement[] @relation("AccountMovement_component")
+}
+
+model PaymentAllocation {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  amount Decimal @db.Decimal(18,2)
+  receiptId BigInt @db.UnsignedBigInt
+  receipt PaymentReceipt @relation("PaymentAllocation_receipt", fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([receiptId])
+  collectibleId BigInt @db.UnsignedBigInt
+  collectible Collectible @relation("PaymentAllocation_collectible", fields: [collectibleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([collectibleId])
+  @@unique([receiptId, collectibleId])
+}
+
+model ProcessorOpening {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  cutoff DateTime @db.DateTime(6)
+  sourceKey String @unique @db.VarChar(191)
+  amount Decimal @db.Decimal(18,2)
+  accountId BigInt @db.UnsignedBigInt
+  account Account @relation("ProcessorOpening_account", fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([accountId])
+  processorItem_opening ProcessorItem? @relation("ProcessorItem_opening")
+}
+
+model ProcessorItem {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  gross Decimal @db.Decimal(18,2)
+  currency String @default("ARS") @db.Char(3)
+  componentId BigInt? @unique @db.UnsignedBigInt
+  component PaymentComponent? @relation("ProcessorItem_component", fields: [componentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  openingId BigInt? @unique @db.UnsignedBigInt
+  opening ProcessorOpening? @relation("ProcessorItem_opening", fields: [openingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  settlementAllocation_item SettlementAllocation[] @relation("SettlementAllocation_item")
+}
+
+model Settlement {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  externalKey String @unique @db.VarChar(191)
+  presentedOn DateTime @db.Date
+  expectedOn DateTime? @db.Date
+  creditedOn DateTime? @db.Date
+  gross Decimal @db.Decimal(18,2)
+  net Decimal @db.Decimal(18,2)
+  currency String @default("ARS") @db.Char(3)
+  accountId BigInt @db.UnsignedBigInt
+  account Account @relation("Settlement_account", fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([accountId])
+  settlementAllocation_settlement SettlementAllocation[] @relation("SettlementAllocation_settlement")
+  settlementDeduction_settlement SettlementDeduction[] @relation("SettlementDeduction_settlement")
+  accountMovement_settlement AccountMovement[] @relation("AccountMovement_settlement")
+}
+
+model SettlementAllocation {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  gross Decimal @db.Decimal(18,2)
+  settlementId BigInt @db.UnsignedBigInt
+  settlement Settlement @relation("SettlementAllocation_settlement", fields: [settlementId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([settlementId])
+  itemId BigInt @db.UnsignedBigInt
+  item ProcessorItem @relation("SettlementAllocation_item", fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([itemId])
+  @@unique([settlementId, itemId])
+}
+
+model SettlementDeduction {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  concept String @db.VarChar(100)
+  amount Decimal @db.Decimal(18,2)
+  rate Decimal? @db.Decimal(9,6)
+  settlementId BigInt @db.UnsignedBigInt
+  settlement Settlement @relation("SettlementDeduction_settlement", fields: [settlementId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([settlementId])
+}
+
+model AccountOpening {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  cutoff DateTime @db.DateTime(6)
+  sourceKey String @unique @db.VarChar(191)
+  amount Decimal @db.Decimal(18,2)
+  accountId BigInt @db.UnsignedBigInt
+  account Account @relation("AccountOpening_account", fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([accountId])
+  accountMovement_opening AccountMovement[] @relation("AccountMovement_opening")
+}
+
+model Transfer {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  amount Decimal @db.Decimal(18,2)
+  transferredAt DateTime @db.DateTime(6)
+  idempotencyKey String @unique @db.VarChar(191)
+  fromId BigInt @db.UnsignedBigInt
+  from Account @relation("Transfer_from", fields: [fromId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([fromId])
+  toId BigInt @db.UnsignedBigInt
+  to Account @relation("Transfer_to", fields: [toId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([toId])
+  authorId BigInt @db.UnsignedBigInt
+  author User @relation("Transfer_author", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([authorId])
+  accountMovement_transfer AccountMovement[] @relation("AccountMovement_transfer")
+}
+
+model CashAdjustment {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  amount Decimal @db.Decimal(18,2)
+  reason String @db.VarChar(255)
+  accountId BigInt @db.UnsignedBigInt
+  account Account @relation("CashAdjustment_account", fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([accountId])
+  authorId BigInt @db.UnsignedBigInt
+  author User @relation("CashAdjustment_author", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([authorId])
+  shiftId BigInt @db.UnsignedBigInt
+  shift Shift @relation("CashAdjustment_shift", fields: [shiftId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([shiftId])
+  accountMovement_adjustment AccountMovement[] @relation("AccountMovement_adjustment")
+}
+
+model AccountMovement {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  amount Decimal @db.Decimal(18,2)
+  postedAt DateTime @db.DateTime(6)
+  originKey String @unique @db.VarChar(191)
+  accountId BigInt @db.UnsignedBigInt
+  account Account @relation("AccountMovement_account", fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([accountId])
+  shiftId BigInt? @db.UnsignedBigInt
+  shift Shift? @relation("AccountMovement_shift", fields: [shiftId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([shiftId])
+  componentId BigInt? @db.UnsignedBigInt
+  component PaymentComponent? @relation("AccountMovement_component", fields: [componentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([componentId])
+  settlementId BigInt? @db.UnsignedBigInt
+  settlement Settlement? @relation("AccountMovement_settlement", fields: [settlementId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([settlementId])
+  openingId BigInt? @db.UnsignedBigInt
+  opening AccountOpening? @relation("AccountMovement_opening", fields: [openingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([openingId])
+  transferId BigInt? @db.UnsignedBigInt
+  transfer Transfer? @relation("AccountMovement_transfer", fields: [transferId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([transferId])
+  adjustmentId BigInt? @db.UnsignedBigInt
+  adjustment CashAdjustment? @relation("AccountMovement_adjustment", fields: [adjustmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([adjustmentId])
+}
+
+model AuditEvent {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  action String @db.VarChar(100)
+  entity String @db.VarChar(100)
+  entityId String @db.VarChar(100)
+  reason String? @db.VarChar(255)
+  changes Json?
+  actorId BigInt @db.UnsignedBigInt
+  actor User @relation("AuditEvent_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([actorId])
+}
+
+model Session {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  tokenHash String @unique @db.Char(64)
+  csrfToken String @db.Char(64)
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  expiresAt DateTime @db.DateTime(6)
+  revokedAt DateTime? @db.DateTime(6)
+  userId BigInt @db.UnsignedBigInt
+  user User @relation(fields:[userId], references:[id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model LoginThrottle {
+  keyHash String @id @db.Char(64)
+  windowStart DateTime @db.DateTime(6)
+  attempts Int @default(0)
+  @@index([windowStart])
+}
