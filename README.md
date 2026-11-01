@@ -73,4 +73,6 @@ Listado de clientes/proveedores con búsqueda, perfiles y edición de email, pro
 
 ## Productos
 
-Catálogo con modalidad pendiente, stock de origen y edición manual de barras para administrador/superadmin. [Importación aprobada y pasos locales](docs/21-productos-importacion-aprobada.md). No se convierte unidad/granel ni se habilitan ventas por inferencia.
+Catálogo con modalidades Unidad/Granel (kg), stock de origen y edición manual de barras para administrador/superadmin. [Importación aprobada y pasos locales](docs/21-productos-importacion-aprobada.md). No se convierte unidad/granel ni se habilitan ventas por inferencia.
+
+Clasificación posterior del catálogo: [192 Granel (kg) y1.852 Unidad](docs/22-clasificacion-unidad-granel.md), sin convertir cantidades ni precios.

@@ -16,7 +16,9 @@ export type ProductSummary = {
 };
 type ProductsResult = { products: ProductSummary[]; total: number; page: number; pageSize: number };
 type Props = { session: Session; onExpired: (error: unknown) => void };
-const unitNames: Record<ProductSummary['unit'], string> = { PENDING: 'Pendiente', UNIT: 'Unidad', KG: 'Kilogramo' };
+const unitNames: Record<ProductSummary['unit'], string> = { PENDING: 'Pendiente', UNIT: 'Unidad', KG: 'Granel (kg)' };
+const priceBases: Record<ProductSummary['unit'], string> = { PENDING: '', UNIT: 'por unidad', KG: 'por kg' };
+const stockUnits: Record<ProductSummary['unit'], string> = { PENDING: '', UNIT: 'unidades', KG: 'kg' };
 
 // Display the decimal text supplied by the API without floating-point rounding.
 function decimalText(value: string | null | undefined, money = false): string {
@@ -90,20 +92,21 @@ export function Products({ session, onExpired }: Props) {
   const pages = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
 
   return <>
-    <div className="page-heading"><p className="eyebrow">CATÁLOGO DEL LOCAL</p><h1>Productos</h1><p>Consultá el catálogo y sus datos de origen. La clasificación entre unidad y granel se completará más adelante.</p></div>
+    <div className="page-heading"><p className="eyebrow">CATÁLOGO DEL LOCAL</p><h1>Productos</h1><p>Productos por unidad o a granel, con sus datos de origen.</p></div>
     <section className="form-panel products-panel" aria-labelledby="products-list-title">
       <div className="section-heading"><h2 id="products-list-title">Catálogo de productos</h2><button className="secondary-button" disabled={loading || saving} onClick={() => setRefresh(value => value + 1)}>Actualizar</button></div>
       <form className="products-search" onSubmit={submitSearch} role="search">
         <div><label htmlFor="products-search">Buscar producto</label><input id="products-search" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Nombre, código, barras, marca o categoría" maxLength={100} disabled={saving} /></div>
         <button className="primary-button" type="submit" disabled={saving}>Buscar</button>
       </form>
-      <p className="products-help">El stock se muestra tal como se recibió, sin conversiones. Los precios todavía no indican una base por unidad o por peso.</p>
+      <p className="products-help">El stock conserva las cantidades de origen, sin conversiones ni redondeos.</p>
+      {result?.products.some(product => product.unit === 'PENDING') && <p className="products-help">Los productos con modalidad pendiente todavía no tienen una base por unidad o por peso definida.</p>}
       {error && <p className="error-message" role="alert">{error}</p>}
       {notice && <p className="message" role="status">{notice}</p>}
       <div aria-live="polite" aria-busy={loading}>
         {loading ? <p className="products-state" role="status">Cargando productos…</p> : result && result.products.length === 0 ? <p className="products-state">{query ? 'No encontramos productos con esa búsqueda.' : 'Todavía no hay productos cargados.'}</p> : result && <>
           <p className="products-count">{result.total} {result.total === 1 ? 'producto encontrado' : 'productos encontrados'}</p>
-          <div className="table-scroll"><table className="products-table"><caption className="sr-only">Productos y datos de catálogo</caption><thead><tr><th scope="col">Código</th><th scope="col">Producto</th><th scope="col">Marca</th><th scope="col">Categoría</th><th scope="col">Barras</th><th scope="col">Modalidad</th><th scope="col">Stock origen</th><th scope="col">Precio</th>{canReadCost && <th scope="col">Costo origen</th>}{canEditBarcode && <th scope="col">Acciones</th>}</tr></thead><tbody>{result.products.map(product => <tr key={product.id}><td className="products-code">{product.code}</td><td className="products-name">{product.name}</td><td>{product.brandName || 'Sin dato'}</td><td>{product.category || 'Sin categoría'}</td><td className="products-barcodes">{product.barcodes.length ? product.barcodes.map(code => <span key={code}>{code}</span>) : <span className="products-missing">Sin código</span>}</td><td><span className={`products-unit ${product.unit === 'PENDING' ? 'pending' : ''}`}>{unitNames[product.unit]}</span></td><td className="products-number">{decimalText(product.sourceStock)}</td><td className="products-number">{decimalText(product.price, true)}</td>{canReadCost && <td className="products-number">{decimalText(product.cost, true)}</td>}{canEditBarcode && <td><button type="button" className="text-button" disabled={saving} aria-label={`Editar código de barras de ${product.name}`} onClick={() => edit(product)}>Editar barras</button></td>}</tr>)}</tbody></table></div>
+          <div className="table-scroll"><table className="products-table"><caption className="sr-only">Productos y datos de catálogo</caption><thead><tr><th scope="col">Código</th><th scope="col">Producto</th><th scope="col">Marca</th><th scope="col">Categoría</th><th scope="col">Barras</th><th scope="col">Modalidad</th><th scope="col">Stock origen</th><th scope="col">Precio</th>{canReadCost && <th scope="col">Costo origen</th>}{canEditBarcode && <th scope="col">Acciones</th>}</tr></thead><tbody>{result.products.map(product => <tr key={product.id}><td className="products-code">{product.code}</td><td className="products-name">{product.name}</td><td>{product.brandName || 'Sin dato'}</td><td>{product.category || 'Sin categoría'}</td><td className="products-barcodes">{product.barcodes.length ? product.barcodes.map(code => <span key={code}>{code}</span>) : <span className="products-missing">Sin código</span>}</td><td><span className={`products-unit ${product.unit === 'PENDING' ? 'pending' : ''}`}>{unitNames[product.unit]}</span></td><td className="products-number">{decimalText(product.sourceStock)}{product.sourceStock != null && stockUnits[product.unit] && <small className="products-basis">{stockUnits[product.unit]}</small>}</td><td className="products-number">{decimalText(product.price, true)}{product.price != null && priceBases[product.unit] && <small className="products-basis">{priceBases[product.unit]}</small>}</td>{canReadCost && <td className="products-number">{decimalText(product.cost, true)}</td>}{canEditBarcode && <td><button type="button" className="text-button" disabled={saving} aria-label={`Editar código de barras de ${product.name}`} onClick={() => edit(product)}>Editar barras</button></td>}</tr>)}</tbody></table></div>
           <nav className="products-pagination" aria-label="Páginas de productos"><button type="button" className="secondary-button" disabled={page <= 1 || saving} onClick={() => { setPage(value => value - 1); setEditing(null); }}>Anterior</button><span>Página {page} de {pages}</span><button type="button" className="secondary-button" disabled={page >= pages || saving} onClick={() => { setPage(value => value + 1); setEditing(null); }}>Siguiente</button></nav>
         </>}
       </div>

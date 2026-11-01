@@ -25,6 +25,8 @@
     "people:preview": "node --env-file=apps/api/.env --import tsx apps/api/src/imports/personas-cli.ts --dry-run",
     "people:apply": "node --env-file=apps/api/.env --import tsx apps/api/src/imports/personas-cli.ts --apply",
     "products:preview": "node --env-file=apps/api/.env --import tsx apps/api/src/imports/products-cli.ts --dry-run",
-    "products:apply": "node --env-file=apps/api/.env --import tsx apps/api/src/imports/products-cli.ts --apply"
+    "products:apply": "node --env-file=apps/api/.env --import tsx apps/api/src/imports/products-cli.ts --apply",
+    "products:classify:preview": "node --env-file=apps/api/.env --import tsx apps/api/src/imports/product-units-cli.ts --dry-run",
+    "products:classify:apply": "node --env-file=apps/api/.env --import tsx apps/api/src/imports/product-units-cli.ts --apply"
   }
 }

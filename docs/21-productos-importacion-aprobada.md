@@ -1,5 +1,7 @@
 # Productos: importación aprobada y códigos de barras manuales
 
+Actualización posterior: [clasificación de granel/unidad](22-clasificacion-unidad-granel.md). La modalidad pendiente de este documento describe el estado inicial de la importación.
+
 ## Resultado acordado
 
 Se conservan los2.044 productos y códigos internos, incluidos los cinco pares de descripciones repetidas. Los diez productos que comparten código de barras quedan **sin código**, en ambos miembros de cada par, para completarlo manualmente. No se conserva el código en un supuesto ganador ni se generan reemplazos aleatorios. El original se conserva únicamente en evidencia privada.
