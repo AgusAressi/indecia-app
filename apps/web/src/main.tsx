@@ -3,12 +3,12 @@ import { createRoot } from 'react-dom/client';
 import { ApiError, errorMessage, request, type ManagedUser, type Role, type Session } from './api';
 import './styles.css';
 import { People } from './People';
+import { Products } from './Products';
 
 const roleNames: Record<Role, string> = { SUPERADMIN: 'Superadministrador', ADMIN: 'Administrador', SELLER: 'Vendedor' };
 const modules = [
   { name: 'Ventas y cobros', permission: 'sales.write' },
   { name: 'Caja y turnos', permission: 'payments.write' },
-  { name: 'Productos y stock', permission: 'inventory.read' },
   { name: 'Compras y proveedores', permission: 'finance.read' },
   { name: 'Gastos y pagos', permission: 'finance.read' },
   { name: 'Reportes', permission: 'finance.read' },
@@ -26,7 +26,7 @@ function App() {
   const [unavailable, setUnavailable] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [passwordOpen, setPasswordOpen] = useState(false);
-  const [section, setSection] = useState<'home' | 'users' | 'people'>('home');
+  const [section, setSection] = useState<'home' | 'users' | 'people' | 'products'>('home');
   const [logoutBusy, setLogoutBusy] = useState(false);
 
   useEffect(() => {
@@ -71,11 +71,12 @@ function App() {
       <button className={`nav-button ${section === 'home' ? 'nav-current' : ''}`} onClick={() => setSection('home')} aria-current={section === 'home' ? 'page' : undefined}>Inicio</button>
       {session.permissions.includes('users.manage') && <button className={`nav-button ${section === 'users' ? 'nav-current' : ''}`} onClick={() => setSection('users')} aria-current={section === 'users' ? 'page' : undefined}>Usuarios y accesos</button>}
       {session.permissions.includes('customers.write') && <button className={`nav-button ${section === 'people' ? 'nav-current' : ''}`} onClick={() => setSection('people')} aria-current={section === 'people' ? 'page' : undefined}>Personas</button>}
+      {session.permissions.includes('inventory.read') && <button className={`nav-button ${section === 'products' ? 'nav-current' : ''}`} onClick={() => setSection('products')} aria-current={section === 'products' ? 'page' : undefined}>Productos y stock</button>}
       <ul className="module-list">{modules.filter(module => session.permissions.includes(module.permission)).map(module => <li key={module.name}><span>{module.name}</span><span className="module-status">En preparación</span></li>)}</ul>
     </nav><div className="sidebar-footer">Cada movimiento, en su lugar.</div></aside>
     <div className="workspace"><header className="topbar"><span>Indecia App</span><div className="account-controls"><span><strong>{session.user.login}</strong><small>{roleNames[session.user.role]}</small></span><button className="text-button" onClick={() => setPasswordOpen(true)}>Cambiar contraseña</button><button className="text-button" disabled={logoutBusy} onClick={() => void logout()}>{logoutBusy ? 'Cerrando…' : 'Salir'}</button></div></header>
       <main id="main" tabIndex={-1}>{notice && <p className="message" role="status">{notice}</p>}
-        {session.user.mustChangePassword || passwordOpen ? <PasswordForm session={session} required={session.user.mustChangePassword} onSuccess={authenticated} onExpired={expired} onCancel={() => setPasswordOpen(false)} /> : section === 'users' && session.permissions.includes('users.manage') ? <Users session={session} onExpired={expired} onRefresh={async () => { try { setSession(await request<Session>('/auth/me')); } catch (error) { expired(error); throw error; } }} /> : section === 'people' && session.permissions.includes('customers.write') ? <People session={session} onExpired={expired} /> : <>
+        {session.user.mustChangePassword || passwordOpen ? <PasswordForm session={session} required={session.user.mustChangePassword} onSuccess={authenticated} onExpired={expired} onCancel={() => setPasswordOpen(false)} /> : section === 'users' && session.permissions.includes('users.manage') ? <Users session={session} onExpired={expired} onRefresh={async () => { try { setSession(await request<Session>('/auth/me')); } catch (error) { expired(error); throw error; } }} /> : section === 'people' && session.permissions.includes('customers.write') ? <People session={session} onExpired={expired} /> : section === 'products' && session.permissions.includes('inventory.read') ? <Products session={session} onExpired={expired} /> : <>
           <div className="page-heading"><p className="eyebrow">BIENVENIDO A INDECIA</p><h1>Tu espacio de trabajo</h1><p>Ingresaste como {roleNames[session.user.role].toLocaleLowerCase('es-AR')}.</p></div>
           <section className="welcome-panel" aria-labelledby="welcome-title"><div className="welcome-art" aria-hidden="true"><span className="leaf leaf-one" /><span className="leaf leaf-two" /><span className="leaf leaf-three" /><span className="stem" /></div><div><span className="section-tag">PRIMEROS PASOS</span><h2 id="welcome-title">Vamos construyendo Indecia App</h2><p>Tu acceso ya está preparado. Los módulos de gestión se irán incorporando aquí; todavía no se pueden registrar ventas ni movimientos.</p>{session.permissions.includes('users.manage') && <button className="primary-button panel-action" onClick={() => setSection('users')}>Administrar usuarios</button>}</div></section>
         </>}

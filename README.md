@@ -70,3 +70,7 @@ PUBLIC_ORIGIN debe coincidir exactamente con el origen del navegador; el valor l
 ## Personas
 
 Listado de clientes/proveedores con búsqueda, perfiles y edición de email, protegido por roles. La [guía de importación aprobada](docs/19-personas-importacion-aprobada.md) explica cómo cargar el archivo privado en tu computadora sin subir datos a GitHub.
+
+## Productos
+
+Catálogo con modalidad pendiente, stock de origen y edición manual de barras para administrador/superadmin. [Importación aprobada y pasos locales](docs/21-productos-importacion-aprobada.md). No se convierte unidad/granel ni se habilitan ventas por inferencia.

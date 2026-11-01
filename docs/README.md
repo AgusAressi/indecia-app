@@ -41,3 +41,7 @@ Pendientes Payway: migración real el día anterior al uso en local; no son requ
 - [Personas: análisis previo y modelo aprobado](18-personas-propuesta-migracion.md)
 
 - [Personas: importación aprobada y pasos para tu computadora](19-personas-importacion-aprobada.md)
+
+- [Productos: análisis de2.044 registros y propuesta aprobada](20-productos-analisis-propuesta.md)
+
+- [Productos: importación aprobada y actualización local](21-productos-importacion-aprobada.md)
