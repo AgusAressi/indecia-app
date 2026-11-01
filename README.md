@@ -1,5 +1,7 @@
 # Indecia App
 
+Repositorio: [AgusAressi/Indecia_front](https://github.com/AgusAressi/Indecia_front), antes llamado Indecia. Actualmente contiene frontend y backend; la carpeta local puede seguir llamándose Indecia.
+
 Base de desarrollo del nuevo CRM de Indecia: React + TypeScript + Vite, API Node.js + Fastify y MySQL 8.4 con Prisma. Monorepositorio npm con `apps/web`, `apps/api` y [documentación](docs/README.md).
 
 Ya permite iniciar/cerrar sesión, cambiar contraseña y gestionar usuarios según rol. Los módulos comerciales todavía no están implementados. No tiene datos reales ni usuarios predeterminados. No exponer los servidores de desarrollo como producción.

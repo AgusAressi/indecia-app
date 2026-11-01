@@ -5,7 +5,7 @@ Requisitos: Git, Node.js 24.19 (npm incluido) y Docker Desktop abierto con conte
 ## Descargar y preparar
 
 ```sh
-git clone https://github.com/AgusAressi/Indecia.git
+git clone https://github.com/AgusAressi/Indecia_front.git Indecia
 cd Indecia
 npm ci
 npm run setup:local
@@ -52,4 +52,4 @@ Para verificar desarrollo: npm run typecheck, npm test y npm run build. Prueba a
 - Acceso denegado a MySQL tras cambiar .env: revisar credenciales iniciales del volumen; no borrar el volumen si tiene información que necesitás conservar.
 - Contraseña olvidada: no existe recuperación automática en esta versión. No borrar base para recuperar acceso a una instalación con datos.
 
-El repo Indecia contiene frontend y backend en apps/web y apps/api. No se trasladó código a Indecia_back ni se cambió la selección de repositorios del entorno.
+El repo Indecia_front (antes Indecia) contiene frontend y backend en apps/web y apps/api. No se trasladó código a Indecia_back ni se cambió la selección de repositorios del entorno.
