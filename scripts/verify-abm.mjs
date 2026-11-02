@@ -1,0 +1,192 @@
+// Run only against a fresh disposable database. Keeps synthetic history for inspection.
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { buildApp } from '../apps/api/src/app.ts';
+import { createDatabase } from '../apps/api/src/database.ts';
+import { hashPassword } from '../apps/api/src/auth/routes.ts';
+import { prismaAuthStore } from '../apps/api/src/auth/store.ts';
+import { prismaPeopleStore } from '../apps/api/src/people.ts';
+import { prismaProductsStore } from '../apps/api/src/products.ts';
+import { prismaTreasuryStore } from '../apps/api/src/treasury/routes.ts';
+import { prismaCommerceStore } from '../apps/api/src/commerce/index.ts';
+
+const url = new URL(process.env.DATABASE_URL ?? '');
+if (!['localhost', '127.0.0.1'].includes(url.hostname) || !/^indecia_abm_[a-z0-9]+_dev$/.test(url.pathname.slice(1))) throw new Error('Use a fresh disposable local indecia_abm_<id>_dev database.');
+const db = createDatabase();
+const origin = 'http://127.0.0.1:5173';
+const password = randomBytes(24).toString('hex');
+const key = () => `abm-${randomBytes(12).toString('hex')}`;
+const reason = 'Synthetic ABM integration verification';
+const app = buildApp({ checkDatabase: async () => {}, auth: { store: prismaAuthStore(db), publicOrigin: origin, secureCookies: false }, people: prismaPeopleStore(db), products: prismaProductsStore(db), treasury: prismaTreasuryStore(db), commerce: prismaCommerceStore(db), correctionDatabase: db });
+const actors = {};
+async function call(method, path, actor, body, expected = 200) {
+  const response = await app.inject({ method, url: path, remoteAddress: '127.62.63.64', headers: { origin, ...(actor ? { cookie: actor.cookie, 'x-csrf-token': actor.csrfToken } : {}) }, ...(body === undefined ? {} : { payload: body }) });
+  assert.equal(response.statusCode, expected, `${method} ${path}: ${response.body}`);
+  return expected === 204 ? null : response.json();
+}
+async function login(login, pass = password) {
+  const r = await app.inject({ method: 'POST', url: '/auth/login', remoteAddress: '127.62.63.64', headers: { origin }, payload: { login, password: pass } });
+  assert.equal(r.statusCode, 200, r.body);
+  return { ...r.json(), cookie: String(r.headers['set-cookie']).split(';')[0] };
+}
+async function account(code, kind, openingBalance = '100.00') {
+  return (await call('POST', '/accounts', actors.super, { code, name: code, kind, openingBalance, cutoff: new Date(Date.now() - 60000).toISOString(), idempotencyKey: key() })).account;
+}
+try {
+  assert.equal(await db.user.count(), 0, 'Fresh DB must have no users');
+  assert.equal(await db.account.count(), 0, 'Fresh DB must have no accounts');
+  const hash = await hashPassword(password);
+  for (const [name, code] of [['super', 'SUPERADMIN'], ['admin', 'ADMIN'], ['seller', 'SELLER']]) {
+    const role = await db.role.upsert({ where: { code }, create: { code }, update: {} });
+    const user = await db.user.create({ data: { login: `abm_${name}`, passwordHash: hash, roleId: role.id, mustChangePassword: false } });
+    actors[name] = await login(user.login);
+  }
+  const bica = await account('BICA', 'PROCESSOR_PENDING', '1234.56');
+  const opening = await db.accountOpening.findFirstOrThrow({ where: { accountId: BigInt(bica.id) } });
+  const movement = await db.accountMovement.findFirstOrThrow({ where: { accountId: BigInt(bica.id) } });
+  await call('PATCH', `/accounts/${bica.id}`, actors.admin, { kind: 'BANK', reason, idempotencyKey: key() }, 403);
+  const edit = { kind: 'BANK', reason, idempotencyKey: key() };
+  const changed = await call('PATCH', `/accounts/${bica.id}`, actors.super, edit);
+  assert.equal(changed.account.kind, 'BANK');
+  assert.equal(changed.account.balance, '1234.56');
+  assert.deepEqual(await call('PATCH', `/accounts/${bica.id}`, actors.super, edit), changed, 'Same request replays without extra audit or ledger writes');
+  assert.deepEqual(await db.accountOpening.findUniqueOrThrow({ where: { id: opening.id } }), opening);
+  assert.deepEqual(await db.accountMovement.findUniqueOrThrow({ where: { id: movement.id } }), movement);
+  assert.equal(await db.accountOpening.count({ where: { accountId: BigInt(bica.id) } }), 1);
+  const bank = await account('ABM_BANK', 'BANK', '0');
+  await call('POST', '/cash/transfers', actors.super, { fromAccountId: bica.id, toAccountId: bank.id, amount: '10', reason, idempotencyKey: key() });
+  await call('PATCH', `/accounts/${bica.id}`, actors.super, { kind: 'PROCESSOR_PENDING', reason, idempotencyKey: key() }, 409);
+  await call('PATCH', `/accounts/${bica.id}`, actors.super, { active: false, reason, idempotencyKey: key() });
+  await call('PATCH', `/accounts/${bica.id}`, actors.super, { active: true, name: 'BICA corrected', reason, idempotencyKey: key() });
+  await call('DELETE', `/accounts/${bica.id}`, actors.super, { reason, idempotencyKey: key() });
+  assert((await db.account.findUniqueOrThrow({ where: { id: BigInt(bica.id) } })).deletedAt);
+  assert.equal(await db.transfer.count(), 1);
+  assert.equal(await db.accountMovement.count({ where: { accountId: BigInt(bica.id) } }), 2);
+  assert(!(await call('GET', '/accounts', actors.super)).accounts.some(a => a.id === bica.id));
+  await call('PATCH', `/accounts/${bica.id}`, actors.super, { active: true, reason, idempotencyKey: key() }, 404);
+
+  await call('POST', '/people', actors.seller, { name: 'Forbidden', isCustomer: true, isSupplier: false }, 403);
+  const person = (await call('POST', '/people', actors.admin, { name: 'ABM person', isCustomer: true, isSupplier: true, email: 'abm@example.invalid' }, 201)).person;
+  const customer = await db.customer.findUniqueOrThrow({ where: { personId: BigInt(person.id) } });
+  const debt = await db.customerOpening.create({ data: { customerId: customer.id, cutoff: new Date(), sourceKey: key(), amount: '25' } });
+  await call('PATCH', `/people/${person.id}`, actors.admin, { name: 'ABM edited', document: 'ABM-123' });
+  await call('PATCH', `/people/${person.id}/status`, actors.admin, { active: false, reason });
+  assert(!(await call('GET', '/people?q=ABM', actors.seller)).people.some(p => p.id === person.id));
+  await call('PATCH', `/people/${person.id}/status`, actors.admin, { active: true, reason });
+  await call('DELETE', `/people/${person.id}`, actors.admin, { reason }, 204);
+  assert((await db.person.findUniqueOrThrow({ where: { id: BigInt(person.id) } })).deletedAt);
+  assert.equal((await db.customerOpening.findUniqueOrThrow({ where: { id: debt.id } })).customerId, customer.id);
+  assert(!(await call('GET', '/people?q=ABM', actors.admin)).people.some(p => p.id === person.id));
+  await call('PATCH', `/people/${person.id}/status`, actors.admin, { active: true, reason }, 404);
+
+  await call('POST', '/products', actors.seller, { code: 'ABM_DENIED', name: 'Denied', unit: 'UNIT', price: '10', reason }, 403);
+  const product = (await call('POST', '/products', actors.admin, { code: 'ABM_PRODUCT', name: 'ABM product', unit: 'UNIT', price: '10', barcode: 'ABM123', reason }, 201)).product;
+  const warehouse = await db.warehouse.create({ data: { name: 'ABM warehouse' } });
+  const stock = await db.stockOpening.create({ data: { skuId: BigInt(product.id), warehouseId: warehouse.id, cutoff: new Date(), sourceKey: key(), quantity: '5' } });
+  await call('PATCH', `/products/${product.id}/details`, actors.admin, { name: 'ABM edited product', price: '12', reason });
+  await call('PATCH', `/products/${product.id}/details`, actors.admin, { active: false, reason });
+  assert(!(await call('GET', '/products?q=ABM_PRODUCT', actors.seller)).products.length);
+  await call('PATCH', `/products/${product.id}/details`, actors.admin, { active: true, reason });
+  await call('PATCH', `/products/${product.id}/details`, actors.admin, { unit: 'KG', reason }, 409);
+  await call('DELETE', `/products/${product.id}`, actors.admin, { reason });
+  assert((await db.sku.findUniqueOrThrow({ where: { id: BigInt(product.id) } })).deletedAt);
+  assert.equal((await db.stockOpening.findUniqueOrThrow({ where: { id: stock.id } })).skuId, BigInt(product.id));
+  assert.equal(await db.barcode.count({ where: { skuId: BigInt(product.id), code: 'ABM123' } }), 1);
+  assert.equal(await db.basePrice.count({ where: { skuId: BigInt(product.id) } }), 2);
+  await call('PATCH', `/products/${product.id}/details`, actors.admin, { active: true, reason }, 404);
+
+  const user = (await call('POST', '/admin/users', actors.super, { login: 'abm_new', password, role: 'SELLER' }, 201)).user;
+  const session = await login('abm_new');
+  await call('PATCH', `/admin/users/${user.id}`, actors.super, { active: false, reason });
+  await call('GET', '/auth/me', session, undefined, 401);
+  await call('PATCH', `/admin/users/${user.id}`, actors.super, { active: true, login: 'abm_renamed', reason });
+  const renamed = await login('abm_renamed');
+  const beforeAudit = await db.auditEvent.count({ where: { actorId: BigInt(user.id) } });
+  await call('DELETE', `/admin/users/${actors.super.user.id}`, actors.super, { reason }, 409);
+  await call('DELETE', `/admin/users/${user.id}`, actors.admin, { reason }, 403);
+  await call('DELETE', `/admin/users/${user.id}`, actors.super, { reason }, 204);
+  await call('GET', '/auth/me', renamed, undefined, 401);
+  assert((await db.user.findUniqueOrThrow({ where: { id: BigInt(user.id) } })).deletedAt);
+  assert.equal(await db.auditEvent.count({ where: { actorId: BigInt(user.id) } }), beforeAudit, 'Deletion keeps audit actor foreign keys');
+  await call('PATCH', `/admin/users/${user.id}`, actors.super, { active: true, reason }, 409);
+  await call('POST', '/admin/users', actors.super, { login: 'abm_renamed', password, role: 'SELLER' }, 409);
+  assert(!(await call('GET', '/admin/users', actors.super)).users.some(u => u.id === user.id));
+  assert(await db.auditEvent.count({ where: { entity: 'Account', entityId: bica.id, reason } }) >= 4);
+  // A closed financial period stays immutable: corrections post into a new open shift.
+  const cash = await account('ABM_CASH', 'PETTY_CASH', '100');
+  const shift1 = (await call('POST', '/cash/shifts', actors.super, { accountId: cash.id, openingCash: '100', idempotencyKey: key() })).shift;
+  await db.warehouse.upsert({ where: { name: 'Depósito principal' }, create: { name: 'Depósito principal' }, update: {} });
+  const correctionSku = (await call('POST', '/products', actors.admin, { code: 'ABM_CORRECT', name: 'ABM correction product', unit: 'UNIT', price: '10', reason }, 201)).product;
+  const saleInput = { lines: [{ skuId: correctionSku.id, quantity: '1' }], payments: [{ method: 'CASH', accountId: cash.id, amount: '10' }] };
+  const quote = await call('POST', '/sales/quote', actors.super, saleInput);
+  const sold = await call('POST', '/sales', actors.super, { ...saleInput, shiftId: shift1.id, quoteHash: quote.quoteHash, idempotencyKey: key() });
+  const saleId = sold.sale.id, paymentId = sold.payment.id;
+  const originalLines = await db.saleLine.findMany({ where: { saleId: BigInt(saleId) } });
+  await call('POST', `/sales/${saleId}/cancel`, actors.super, { reason, idempotencyKey: key() }, 409);
+  await call('POST', `/cash/shifts/${shift1.id}/close`, actors.super, { countedCash: '110', retainedCash: '110', idempotencyKey: key() });
+  const closedSnapshot = await db.shift.findUniqueOrThrow({ where: { id: BigInt(shift1.id) } });
+  await call('POST', `/payments/${paymentId}/reverse`, actors.super, { reason, idempotencyKey: key() }, 409);
+  const shift2 = (await call('POST', '/cash/shifts', actors.super, { accountId: cash.id, openingCash: '110', idempotencyKey: key() })).shift;
+  const reversal = { reason, idempotencyKey: key(), shiftId: shift2.id };
+  await call('POST', `/payments/${paymentId}/reverse`, actors.seller, reversal, 403);
+  const reversed = await call('POST', `/payments/${paymentId}/reverse`, actors.super, reversal);
+  assert.deepEqual(await call('POST', `/payments/${paymentId}/reverse`, actors.super, reversal), reversed);
+  await call('POST', `/payments/${paymentId}/reverse`, actors.super, { ...reversal, idempotencyKey: key() }, 409);
+  assert.equal((await call('GET', `/sales/${saleId}`, actors.super)).sale.pending, '10.00');
+  const cancel = { reason, idempotencyKey: key() };
+  const cancelled = await call('POST', `/sales/${saleId}/cancel`, actors.super, cancel);
+  assert.deepEqual(await call('POST', `/sales/${saleId}/cancel`, actors.super, cancel), cancelled);
+  assert.equal((await call('GET', `/sales/${saleId}`, actors.super)).sale.pending, '0.00');
+  const secondCancel = await call('POST', `/sales/${saleId}/cancel`, actors.super, { reason, idempotencyKey: key() }, 409);
+  assert.equal(secondCancel.code, 'SALE_ALREADY_CANCELLED');
+  const canceledDebt = await db.collectible.findUniqueOrThrow({ where: { saleId: BigInt(saleId) } });
+  assert(!(await call('GET', '/collections?number=' + encodeURIComponent(sold.sale.number), actors.super)).collectibles.some(c => c.id === String(canceledDebt.id)), 'Cancelled sale is absent from collectible options');
+  const unavailable = await call('POST', '/payments', actors.super, { shiftId: shift2.id, idempotencyKey: key(), components: [{ method: 'CASH', accountId: cash.id, amount: '10' }], allocations: [{ collectibleId: String(canceledDebt.id), amount: '10' }] }, 400);
+  assert.equal(unavailable.code, 'COLLECTIBLE_UNAVAILABLE');
+  assert.equal((await db.sale.findUniqueOrThrow({ where: { id: BigInt(saleId) } })).total.toFixed(2), '10.00');
+  assert.deepEqual(await db.saleLine.findMany({ where: { saleId: BigInt(saleId) } }), originalLines);
+  assert.equal((await db.stockMovement.aggregate({ where: { skuId: BigInt(correctionSku.id) }, _sum: { quantity: true } }))._sum.quantity.toString(), '0');
+  const correction = { shiftId: shift2.id, amount: '5', reason, idempotencyKey: key() };
+  await call('POST', `/cash/shifts/${shift1.id}/corrections`, actors.seller, correction, 403);
+  const corrected = await call('POST', `/cash/shifts/${shift1.id}/corrections`, actors.super, correction);
+  assert.deepEqual(await call('POST', `/cash/shifts/${shift1.id}/corrections`, actors.super, correction), corrected);
+  assert.deepEqual(await db.shift.findUniqueOrThrow({ where: { id: BigInt(shift1.id) } }), closedSnapshot);
+  assert.equal((await call('GET', '/cash/shifts/current', actors.super)).shift.expectedCash, '105.00');
+  assert.equal(await db.auditEvent.count({ where: { action: { in: ['sale.cancelled', 'payment.reversed', 'cash.shift.corrected'] }, reason } }), 3);
+  const processor = await account('ABM_QR', 'PROCESSOR_PENDING', '0');
+  async function qrSale() {
+    const input = { lines: [{ skuId: correctionSku.id, quantity: '1' }], payments: [{ method: 'QR', accountId: processor.id, amount: '10', reference: key() }] };
+    const q = await call('POST', '/sales/quote', actors.super, input);
+    return call('POST', '/sales', actors.super, { ...input, shiftId: shift2.id, quoteHash: q.quoteHash, idempotencyKey: key() });
+  }
+  const qr = await qrSale();
+  const qrReceipt = await db.paymentReceipt.findUniqueOrThrow({ where: { id: BigInt(qr.payment.id) }, include: { paymentComponent_receipt: true, paymentAllocation_receipt: true } });
+  const qrItem = await db.processorItem.findUniqueOrThrow({ where: { componentId: qrReceipt.paymentComponent_receipt[0].id } });
+  const deleteWithReceipt = await call('DELETE', `/accounts/${processor.id}`, actors.super, { reason, idempotencyKey: key() }, 409);
+  assert.equal(deleteWithReceipt.code, 'ACCOUNT_HAS_LIVE_PAYMENTS');
+  assert.equal((await db.account.findUniqueOrThrow({ where: { id: BigInt(processor.id) } })).deletedAt, null);
+  await call('POST', `/payments/${qr.payment.id}/reverse`, actors.super, { reason, idempotencyKey: key() });
+  assert.equal((await call('GET', `/sales/${qr.sale.id}`, actors.super)).sale.pending, '10.00');
+  assert.equal((await call('GET', '/accounts', actors.super)).accounts.find(a => a.id === processor.id).balance, '0.00');
+  assert.equal((await db.paymentReceipt.findUniqueOrThrow({ where: { id: qrReceipt.id } })).total.toFixed(2), qrReceipt.total.toFixed(2));
+  assert.deepEqual(await db.paymentAllocation.findMany({ where: { receiptId: qrReceipt.id } }), qrReceipt.paymentAllocation_receipt);
+  assert.deepEqual(await db.processorItem.findUniqueOrThrow({ where: { id: qrItem.id } }), qrItem);
+  await call('POST', `/sales/${qr.sale.id}/cancel`, actors.super, { reason, idempotencyKey: key() });
+  // A real settlement reference freezes reversal even when the ledger still has funds.
+  const settled = await qrSale();
+  const component = await db.paymentComponent.findFirstOrThrow({ where: { receiptId: BigInt(settled.payment.id) } });
+  const item = await db.processorItem.findUniqueOrThrow({ where: { componentId: component.id } });
+  const settlement = await db.settlement.create({ data: { externalKey: key(), presentedOn: new Date(), creditedOn: new Date(), gross: '10', net: '10', accountId: BigInt(bank.id), settlementAllocation_settlement: { create: { itemId: item.id, gross: '10' } } } });
+  const beforeSettledLedger = await db.accountMovement.findMany({ where: { componentId: component.id } });
+  const denied = await call('POST', `/payments/${settled.payment.id}/reverse`, actors.super, { reason, idempotencyKey: key() }, 409);
+  assert.equal(denied.code, 'PAYMENT_ALREADY_SETTLED');
+  assert.equal((await db.paymentReceipt.findUniqueOrThrow({ where: { id: BigInt(settled.payment.id) } })).reversedAt, null);
+  assert.deepEqual(await db.accountMovement.findMany({ where: { componentId: component.id } }), beforeSettledLedger);
+  assert.equal(await db.settlementAllocation.count({ where: { settlementId: settlement.id } }), 1);
+  console.log('PASS: unsettled QR reversal preserves original receipt/item/allocation, settled processor reversal is blocked atomically, repeated sale cancellation and collecting cancelled sales are rejected.');
+  console.log('PASS: payment reversal, sale cancellation and closed-shift correction append compensating entries, preserve originals, respect roles, and replay idempotently.');
+  console.log('PASS: BICA kind correction preserves opening and ledger, idempotency, operational freeze, all four ABM lifecycles, logical deletion preserving history, permissions and revoked sessions.');
+} finally {
+  await app.close();
+  await db.$disconnect();
+}

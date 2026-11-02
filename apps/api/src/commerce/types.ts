@@ -8,7 +8,10 @@ export type ConfirmSaleInput = SaleInput & { shiftId: string; idempotencyKey: st
 export type PaymentInput = { customerId?: string; shiftId: string; idempotencyKey: string; components: ComponentInput[]; allocations: { collectibleId: string; amount: string }[] };
 export interface QuoteLine { skuId:string; name:string; unit:'UNIT'|'KG'; quantity:string;unitPrice:string;discountPercent:string;discountAmount:string;netAmount:string;stockAvailable:string;stockAfter:string;negativeStock:boolean; discountSource:'CUSTOMER_LIST'|'MANUAL'|'CASH_POLICY'|'NONE'; }
 export interface Quote { quoteHash:string;subtotal:string;roundingAdjustment:string;total:string;paid:string;pending:string;overpaid:string;lines:QuoteLine[];cashDiscountEligible:boolean; }
+export type CorrectionInput = { reason:string; idempotencyKey:string; shiftId?:string };
 export interface CommerceStore {
+ cancelSale?(id:string,input:CorrectionInput,actor:Actor):Promise<unknown>;
+ reversePayment?(id:string,input:CorrectionInput,actor:Actor):Promise<unknown>;
  quote(input:SaleInput,actor:Actor):Promise<Quote>;
  confirm(input:ConfirmSaleInput,actor:Actor):Promise<unknown>;
  collect(input:PaymentInput,actor:Actor):Promise<unknown>;

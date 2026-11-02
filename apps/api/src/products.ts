@@ -6,16 +6,18 @@ export interface ProductsActor { id: bigint; role: { code: RoleCode }; }
 export interface ProductSummary {
   id: string; code: string; name: string; barcodes: string[];
   brandName: string | null; category: string | null; unit: 'PENDING' | 'UNIT' | 'KG';
-  sourceStock: string | null; stockAvailable?: string | null; price: string | null; cost?: string | null;
+  active?: boolean; sourceStock: string | null; stockAvailable?: string | null; price: string | null; cost?: string | null;
 }
 export interface ProductsQuery { page: number; pageSize: number; q?: string; }
 export type BarcodeResult = { kind: 'updated'; product: ProductSummary } | { kind: 'not-found' } | { kind: 'conflict' } | { kind: 'forbidden' };
+export interface ProductWrite { code?: string; name?: string; brandName?: string | null; unit?: ProductSummary['unit']; price?: string; barcode?: string | null; active?: boolean; reason?: string; }
 export interface ProductsStore {
+  write?(id: bigint | null, changes: ProductWrite, actor: ProductsActor, remove?: boolean): Promise<BarcodeResult>;
   list(query: ProductsQuery, actor: ProductsActor): Promise<{ products: ProductSummary[]; total: number }>;
   replaceBarcode(id: bigint, barcode: string | null, actor: ProductsActor): Promise<BarcodeResult>;
 }
 const baseSelection = {
-  id: true, code: true, unit: true, sourceStock: true,
+  id: true, code: true, unit: true, sourceStock: true, active: true,
   product: { select: { name: true, brandName: true, category: { select: { name: true, parent: { select: { name: true } } } } } },
   barcode_sku: { select: { code: true }, orderBy: { id: 'asc' as const } },
 } as const;
@@ -23,21 +25,21 @@ function withPrice(now: Date) {
   return { ...baseSelection, basePrice_sku: { select: { amount: true }, where: { validFrom: { lte: now }, OR: [{ validUntil: null }, { validUntil: { gt: now } }] }, orderBy: [{ validFrom: 'desc' as const }, { id: 'desc' as const }], take: 1 } } satisfies Prisma.SkuSelect;
 }
 type ReadRow = {
-  id: bigint; code: string; unit: ProductSummary['unit']; sourceStock: { toString(): string } | null;
+  id: bigint; active?: boolean; code: string; unit: ProductSummary['unit']; sourceStock: { toString(): string } | null;
   product: { name: string; brandName: string | null; category: { name: string; parent: { name: string } | null } | null };
   barcode_sku: { code: string }[]; basePrice_sku: { amount: { toString(): string } }[];
   sourceCost?: { toString(): string } | null;
 };
 function summary(row: ReadRow, actor: ProductsActor): ProductSummary {
   const category = row.product.category;
-  return { id: String(row.id), code: row.code, name: row.product.name, barcodes: row.barcode_sku.map(b => b.code),
+  return { id: String(row.id), active: row.active ?? true, code: row.code, name: row.product.name, barcodes: row.barcode_sku.map(b => b.code),
     brandName: row.product.brandName, category: category ? (category.parent ? `${category.parent.name} / ${category.name}` : category.name) : null,
     unit: row.unit, sourceStock: row.sourceStock?.toString() ?? null, price: row.basePrice_sku[0]?.amount.toString() ?? null,
     ...(actor.role.code !== 'SELLER' ? { cost: row.sourceCost?.toString() ?? null } : {}) };
 }
 /** Allowlist the output again, so an accidentally widened store result cannot leak cost to a seller. */
 export function productDto(row: ProductSummary, actor: ProductsActor): ProductSummary {
-  return { id: row.id, code: row.code, name: row.name, barcodes: [...row.barcodes], brandName: row.brandName,
+  return { id: row.id, ...(row.active !== undefined ? { active: row.active } : {}), code: row.code, name: row.name, barcodes: [...row.barcodes], brandName: row.brandName,
     category: row.category, unit: row.unit, sourceStock: row.sourceStock, ...(row.stockAvailable !== undefined ? { stockAvailable: row.stockAvailable } : {}), price: row.price,
     ...(actor.role.code !== 'SELLER' ? { cost: row.cost ?? null } : {}) };
 }
@@ -49,6 +51,7 @@ export function prismaProductsStore(db: PrismaClient): ProductsStore {
         { barcode_sku: { some: { code: { contains: query.q } } } }, { product: { brandName: { contains: query.q } } },
         { product: { category: { is: { OR: [{ name: { contains: query.q } }, { parent: { is: { name: { contains: query.q } } } }] } } } },
       ] } : {};
+      Object.assign(where, { deletedAt: null, ...(actor.role.code === 'SELLER' ? { active: true, product: { active: true } } : {}) });
       const select = withPrice(new Date());
       // Cost is not selected at all for a seller, including SQL and ORM projections.
       const financialSelect = { ...select, sourceCost: true } as const;
@@ -62,6 +65,46 @@ export function prismaProductsStore(db: PrismaClient): ProductsStore {
       const Exact = Prisma.Decimal.clone({ precision: 50 });
       return { products: rows.map(row => ({ ...summary(row, actor), stockAvailable: row.sourceStock === null ? null : new Exact(row.sourceStock.toString()).plus(movements.get(String(row.id))?.toString() ?? '0').toString() })), total };
     },
+    async write(id, changes, actor, remove = false) {
+      try {
+        return await db.$transaction(async tx => {
+          await tx.$queryRaw`SELECT id FROM User WHERE id = ${actor.id} FOR UPDATE`;
+          const current = await tx.user.findUnique({ where: { id: actor.id }, include: { role: true } });
+          if (!current?.active || current.mustChangePassword || !['SUPERADMIN', 'ADMIN'].includes(current.role.code)) return { kind: 'forbidden' } as const;
+          if (id !== null) await tx.$queryRaw`SELECT id FROM Sku WHERE id = ${id} FOR UPDATE`;
+          const before = id === null ? null : await tx.sku.findUnique({ where: { id }, include: { product: true } });
+          if (id !== null && (!before || before.deletedAt)) return { kind: 'not-found' } as const;
+          if (before && changes.unit !== undefined && changes.unit !== before.unit) {
+            const used = await tx.stockMovement.count({ where: { skuId: id! } }) + await tx.saleLine.count({ where: { skuId: id! } }) + await tx.receiptLine.count({ where: { skuId: id! } }) + await tx.stockOpening.count({ where: { skuId: id! } }) + await tx.stockAdjustment.count({ where: { skuId: id! } }) + await tx.lot.count({ where: { skuId: id! } });
+            if (used || (before.sourceStock !== null && !before.sourceStock.isZero())) return { kind: 'conflict' } as const;
+          }
+          let target: bigint;
+          if (id === null) {
+            const row = await tx.sku.create({ data: { code: changes.code!, unit: changes.unit!, sourceStock: '0', product: { create: { name: changes.name!, brandName: changes.brandName ?? null } } } });
+            target = row.id;
+          } else {
+            target = id;
+            await tx.sku.update({ where: { id }, data: { ...(changes.code !== undefined ? { code: changes.code } : {}), ...(changes.unit !== undefined ? { unit: changes.unit } : {}), ...(changes.active !== undefined ? { active: changes.active } : {}), ...(remove ? { active: false, deletedAt: new Date() } : {}) } });
+            if (changes.name !== undefined || changes.brandName !== undefined) await tx.product.update({ where: { id: before!.productId }, data: { ...(changes.name !== undefined ? { name: changes.name } : {}), ...(changes.brandName !== undefined ? { brandName: changes.brandName } : {}) } });
+          }
+          if (changes.barcode !== undefined) {
+            await tx.barcode.deleteMany({ where: { skuId: target } });
+            if (changes.barcode) await tx.barcode.create({ data: { skuId: target, code: changes.barcode } });
+          }
+          if (changes.price !== undefined) {
+            const now = new Date();
+            await tx.basePrice.updateMany({ where: { skuId: target, OR: [{ validUntil: null }, { validUntil: { gt: now } }] }, data: { validUntil: now } });
+            await tx.basePrice.create({ data: { skuId: target, amount: changes.price, validFrom: now } });
+          }
+          await tx.auditEvent.create({ data: { actorId: actor.id, action: remove ? 'product.deleted' : id === null ? 'product.created' : 'product.updated', entity: 'Sku', entityId: String(target), changes: { before: before ? { code: before.code, name: before.product.name, unit: before.unit, active: before.active } : null, after: { ...changes }, historicalReferencesPreserved: true } } });
+          const row = await tx.sku.findUniqueOrThrow({ where: { id: target }, select: { ...withPrice(new Date()), sourceCost: true } });
+          return { kind: 'updated', product: summary(row, actor) } as const;
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code === 'P2002') return { kind: 'conflict' };
+        throw error;
+      }
+    },
     async replaceBarcode(id, barcode, actor) {
       try {
         return await db.$transaction(async tx => {
@@ -69,7 +112,7 @@ export function prismaProductsStore(db: PrismaClient): ProductsStore {
           const current = await tx.user.findUnique({ where: { id: actor.id }, include: { role: true } });
           if (!current?.active || current.mustChangePassword || !['SUPERADMIN', 'ADMIN'].includes(current.role.code)) return { kind: 'forbidden' } as const;
           await tx.$queryRaw`SELECT id FROM Sku WHERE id = ${id} FOR UPDATE`;
-          if (!await tx.sku.findUnique({ where: { id }, select: { id: true } })) return { kind: 'not-found' } as const;
+          if (!await tx.sku.findFirst({ where: { id, deletedAt: null }, select: { id: true } })) return { kind: 'not-found' } as const;
           if (barcode) {
             const existing = await tx.barcode.findUnique({ where: { code: barcode }, select: { skuId: true } });
             if (existing && existing.skuId !== id) return { kind: 'conflict' } as const;
@@ -110,6 +153,31 @@ export function registerProducts(app: FastifyInstance, { store, currentUser }: P
     const result = await store.list(query, actor);
     return { products: result.products.map(row => productDto(row, actor)), total: result.total, page: query.page, pageSize: query.pageSize };
   });
+  const writeFields = { code: { type: 'string', minLength: 1, maxLength: 100 }, name: { type: 'string', minLength: 1, maxLength: 191 }, brandName: { anyOf: [{ type: 'string', maxLength: 191 }, { type: 'null' }] }, unit: { type: 'string', enum: ['PENDING','UNIT','KG'] }, price: { type: 'string', pattern: '^\\d{1,12}(?:\\.\\d{1,6})?$' }, barcode: { anyOf: [{ type: 'string', maxLength: 100 }, { type: 'null' }] }, active: { type: 'boolean' }, reason: { type: 'string', minLength: 3, maxLength: 500 } };
+  const params = { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: '^[1-9][0-9]{0,19}$' } } };
+  const validate = async (request: FastifyRequest, reply: FastifyReply) => {
+    const body = request.body as Record<string, unknown> | null;
+    if (body && (Object.keys(body).some(key => !(key in writeFields)) || Object.entries(body).some(([key,value]) => key === 'active' ? typeof value !== 'boolean' : value !== null && typeof value !== 'string'))) return reply.code(400).send({ message: 'Datos de producto no válidos.' });
+  };
+  async function write(request: FastifyRequest, reply: FastifyReply, create = false, remove = false) {
+    reply.header('Cache-Control', 'no-store');
+    const actor = actorFor(request, reply, currentUser); if (!actor) return;
+    const id = create ? null : BigInt((request.params as { id: string }).id);
+    if (id !== null && id > 18446744073709551615n) return reply.code(400).send({ message: 'Producto no válido.' });
+    const changes = { ...(request.body as ProductWrite) };
+    for (const key of ['code','name','brandName','barcode','reason'] as const) if (typeof changes[key] === 'string') changes[key] = changes[key]!.trim();
+    if (!changes.reason || changes.reason.length < 3 || changes.name === '' || changes.code === '' || (changes.barcode && /[\s\x00-\x1f\x7f]/u.test(changes.barcode))) return reply.code(400).send({ message: 'Revisá los datos y el motivo.' });
+    if (create && changes.active === false) return reply.code(400).send({ message: 'Creá el producto activo y luego deshabilitalo si corresponde.' });
+    const result = await store.write?.(id, changes, actor, remove);
+    if (!result) return reply.code(503).send({ message: 'Gestión de productos no disponible.' });
+    if (result.kind === 'forbidden') return reply.code(403).send({ message: 'No tenés permiso.' });
+    if (result.kind === 'not-found') return reply.code(404).send({ message: 'Producto no encontrado.' });
+    if (result.kind === 'conflict') return reply.code(409).send({ code: 'PRODUCT_CONFLICT', message: 'Código ya utilizado o modalidad vinculada a stock u operaciones. Conservá la modalidad histórica.' });
+    return reply.code(create ? 201 : 200).send({ product: productDto(result.product, actor) });
+  }
+  app.post('/products', { config: { permission: 'inventory.manage' }, preValidation: validate, schema: { body: { type: 'object', additionalProperties: false, required: ['code','name','unit','price','reason'], properties: writeFields } } }, (request,reply) => write(request,reply,true));
+  app.patch('/products/:id/details', { config: { permission: 'inventory.manage' }, preValidation: validate, schema: { params, body: { type: 'object', additionalProperties: false, required: ['reason'], minProperties: 2, properties: writeFields } } }, (request,reply) => write(request,reply));
+  app.delete('/products/:id', { config: { permission: 'inventory.manage' }, preValidation: validate, schema: { params, body: { type: 'object', additionalProperties: false, required: ['reason'], properties: { reason: writeFields.reason } } } }, (request,reply) => write(request,reply,false,true));
   app.patch<{ Params: { id: string }; Body: { barcode: string | null } }>('/products/:id', {
     config: { permission: 'inventory.manage' },
     preValidation: async (request, reply) => {

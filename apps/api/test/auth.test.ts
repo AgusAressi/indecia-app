@@ -24,13 +24,20 @@ class MemoryStore implements AuthStore {
     return this.createSession(session, passwordHash);
   }
   async consumeLoginAttempt() { return ++this.attempts <= 100; }
-  async listUsers() { return [...this.users.values()]; }
+  async listUsers() { return [...this.users.values()].filter(user => !user.deletedAt); }
+  async deleteUser(id: bigint, _reason: string, actorId: bigint) {
+    const user = [...this.users.values()].find(x => x.id === id); if (!user || user.deletedAt || id === actorId) return false;
+    user.active = false; user.deletedAt = new Date();
+    for (const row of this.sessions.values()) if (row.user.id === id) row.revokedAt = new Date();
+    return true;
+  }
   async createUser(login: string, role: RoleCode, passwordHash: string) {
     if (this.users.has(login)) return null;
     const user = { id: BigInt(this.users.size + 1), login, role: { code: role }, passwordHash, active: true, mustChangePassword: true }; this.users.set(login, user); return user;
   }
-  async updateUser(id: bigint, patch: {active?: boolean; role?: RoleCode}, actorId: bigint) {
-    const user = [...this.users.values()].find(x => x.id === id); if (!user || id === actorId) return null;
+  async updateUser(id: bigint, patch: {active?: boolean; role?: RoleCode; login?: string; reason?: string}, actorId: bigint) {
+    const user = [...this.users.values()].find(x => x.id === id); if (!user || user.deletedAt || id === actorId) return null;
+    if (patch.login) { if (this.users.has(patch.login) && this.users.get(patch.login) !== user) return null; this.users.delete(user.login); user.login = patch.login; this.users.set(user.login, user); }
     if (patch.active !== undefined) user.active = patch.active;
     if (patch.role) user.role.code = patch.role;
     for (const row of this.sessions.values()) if (row.user.id === id) row.revokedAt = new Date();
@@ -105,4 +112,29 @@ test('role matrix excludes sensitive capabilities and user administration from a
   assert.equal(permissionsByRole.SELLER.includes('finance.read'),false);
   assert(permissionsByRole.SELLER.includes('sales.read.own.today'));
   assert.equal(permissionsByRole.SELLER.includes('sales.read.all'),false);
+});
+
+test('user ABM edits login, disables/reactivates, and tombstones without losing identity', async () => {
+  const store = new MemoryStore(); const encoded = await hashPassword(password);
+  for (const [login, role, id] of [['super', 'SUPERADMIN', 1n], ['member', 'SELLER', 2n]] as const) store.users.set(login, { id, login, role: { code: role }, active: true, passwordHash: encoded, mustChangePassword: false });
+  const app = buildApp({ checkDatabase: async () => {}, auth: { store, publicOrigin: origin, secureCookies: true } });
+  try {
+    const login = await app.inject({ method: 'POST', url: '/auth/login', headers: { origin }, payload: { login: 'super', password } });
+    const headers = { origin, cookie: String(login.headers['set-cookie']).split(';')[0]!, 'x-csrf-token': login.json().csrfToken };
+    const memberSession = await app.inject({ method: 'POST', url: '/auth/login', headers: { origin }, payload: { login: 'member', password } });
+    const memberCookie = String(memberSession.headers['set-cookie']).split(';')[0]!;
+    const update = await app.inject({ method: 'PATCH', url: '/admin/users/2', headers, payload: { login: 'Member.Renamed', active: false, reason: 'Cambio de acceso' } });
+    assert.equal(update.statusCode, 200); assert.equal(update.json().user.login, 'member.renamed');
+    assert.equal((await app.inject({ url: '/auth/me', headers: { cookie: memberCookie } })).statusCode, 401);
+    assert.equal((await app.inject({ method: 'PATCH', url: '/admin/users/2', headers, payload: { active: true } })).statusCode, 200);
+    assert.equal((await app.inject({ method: 'DELETE', url: '/admin/users/1', headers, payload: { reason: 'Borrar mi acceso' } })).statusCode, 409);
+    assert.equal((await app.inject({ method: 'DELETE', url: '/admin/users/2', headers, payload: { reason: '   ' } })).statusCode, 400);
+    assert.equal((await app.inject({ method: 'DELETE', url: '/admin/users/2', headers: { ...headers, 'x-csrf-token': '' }, payload: { reason: 'Baja definitiva' } })).statusCode, 403);
+    assert.equal((await app.inject({ method: 'DELETE', url: '/admin/users/2', headers, payload: { reason: 'Baja definitiva' } })).statusCode, 204);
+    assert.equal(store.users.get('member.renamed')!.id, 2n); assert(store.users.get('member.renamed')!.deletedAt);
+    assert.equal((await app.inject({ url: '/admin/users', headers })).json().users.length, 1);
+    assert.equal((await app.inject({ method: 'PATCH', url: '/admin/users/2', headers, payload: { active: true } })).statusCode, 409);
+    assert.equal((await app.inject({ method: 'POST', url: '/auth/login', headers: { origin }, payload: { login: 'member.renamed', password } })).statusCode, 401);
+    assert.equal((await app.inject({ method: 'POST', url: '/admin/users', headers, payload: { login: 'member.renamed', role: 'SELLER', password } })).statusCode, 409);
+  } finally { await app.close(); }
 });

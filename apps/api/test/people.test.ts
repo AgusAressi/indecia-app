@@ -20,6 +20,19 @@ function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
   Object.assign(records[0]!, { rawImport: { private: true }, balance: 999, passwordHash: 'private' });
   let mutations = 0;
   const store: PeopleStore = {
+    async create(input, user) {
+      if (user.role.code === 'SELLER') return { kind: 'forbidden' };
+      const row: PersonRecord = { id: 4n, name: input.name, document: input.document ?? null, email: input.email ?? null, phone: input.phone ?? null, active: true, customer_person: input.isCustomer ? { id: 4n } : null, supplier_person: input.isSupplier ? { id: 4n } : null };
+      records.push(row); mutations++; return { kind: 'updated', person: row };
+    },
+    async setActive(id, active) {
+      const person = records.find(p => p.id === id); if (!person) return { kind: 'not-found' };
+      person.active = active; mutations++; return { kind: 'updated', person };
+    },
+    async remove(id) {
+      const person = records.find(p => p.id === id); if (!person) return { kind: 'not-found' };
+      records.splice(records.indexOf(person), 1); mutations++; return { kind: 'updated', person };
+    },
     async list(query, user) {
       const visible = records.filter(p => (user.role.code !== 'SELLER' || p.customer_person) && (query.kind !== 'customer' || p.customer_person) && (query.kind !== 'supplier' || p.supplier_person) && (!query.q || [p.name, p.document, p.email, p.phone].some(v => v?.toLowerCase().includes(query.q!.toLowerCase()))));
       return { total: visible.length, people: visible.slice((query.page - 1) * query.pageSize, query.page * query.pageSize) };
@@ -97,4 +110,25 @@ test('contact email accepts shared addresses and blank removal; rejects invalid 
     assert.equal((await patch({ email: null }, '18446744073709551616')).statusCode, 400);
     assert.equal(mutations(), 2);
   } finally { await app.close(); }
+});
+
+
+test('people ABM permits administrators, validates reasons and rejects sellers', async () => {
+  const { app, headers } = fixture('ADMIN');
+  try {
+    const created = await app.inject({ method: 'POST', url: '/people', headers, payload: { name: '  Nueva persona  ', email: 'valid@example.test', isCustomer: true, isSupplier: true } });
+    assert.equal(created.statusCode, 201); assert.equal(created.json().person.name, 'Nueva persona'); assert.equal(created.json().person.isSupplier, true);
+    const status = (active: boolean, reason: string) => app.inject({ method: 'PATCH', url: '/people/4/status', headers, payload: { active, reason } });
+    assert.equal((await status(false, '   ')).statusCode, 400);
+    assert.equal((await status(false, 'Prueba de baja')).json().person.active, false);
+    assert.equal((await status(true, 'Prueba de alta')).json().person.active, true);
+    assert.equal((await app.inject({ method: 'PATCH', url: '/people/4', headers, payload: { name: 'Otro nombre', document: '01234', phone: '123' } })).json().person.document, '01234');
+    assert.equal((await app.inject({ method: 'DELETE', url: '/people/4', headers, payload: { reason: 'Duplicado confirmado' } })).statusCode, 204);
+  } finally { await app.close(); }
+  const seller = fixture('SELLER');
+  try {
+    for (const [method, url, payload] of [ ['POST', '/people', { name: 'No permitido', isCustomer: true, isSupplier: false }], ['PATCH', '/people/1/status', { active: false, reason: 'Intento prohibido' }], ['DELETE', '/people/1', { reason: 'Intento prohibido' }] ] as const) {
+      assert.equal((await seller.app.inject({ method, url, headers: seller.headers, payload })).statusCode, 403);
+    }
+  } finally { await seller.app.close(); }
 });

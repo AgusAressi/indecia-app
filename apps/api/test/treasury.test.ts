@@ -28,11 +28,13 @@ test('opening cutoff validates real calendar dates and cannot make future money 
 function databaseFixture(role = 'SELLER') {
   const actor = { id: 1n, role: { code: role } };
   const currentUser = { id: 1n, active: true, mustChangePassword: false, role: { code: role } };
-  const account = { id: 10n, code: 'CAJA_MENOR', name: 'Caja menor de prueba', kind: 'PETTY_CASH', currency: 'ARS', active: true, createdAt: new Date() };
+  const account = { deletedAt: null as Date | null, id: 10n, code: 'CAJA_MENOR', name: 'Caja menor de prueba', kind: 'PETTY_CASH', currency: 'ARS', active: true, createdAt: new Date() };
   let shift = { id: 20n, createdAt: new Date(), openedAt: new Date(), closedAt: null as Date | null, status: 'OPEN', openingCash: decimal('100'), expectedCash: null as Prisma.Decimal | null, countedCash: null as Prisma.Decimal | null, retainedCash: null as Prisma.Decimal | null, userId: 1n, accountId: 10n };
   const operations = new Map<string, { id: bigint; requestHash: string; result: unknown; completedAt?: Date }>();
   let currentOperation = '';
-  const movements: { amount: Prisma.Decimal }[] = [], adjustments: Record<string, unknown>[] = [], openings: Record<string, unknown>[] = [];
+  const references = { shift_account: 0, paymentComponent_account: 0, processorOpening_account: 0, settlement_account: 0, transfer_from: 0, transfer_to: 0, cashAdjustment_account: 0 };
+  let openShifts = 0; let livePayments = 0;
+  const movements: { amount: Prisma.Decimal; openingId?: bigint | null }[] = [], adjustments: Record<string, unknown>[] = [], openings: Record<string, unknown>[] = [];
   const audits: Record<string, unknown>[] = [];
   const tx = {
     async $queryRaw() { return []; },
@@ -46,19 +48,20 @@ function databaseFixture(role = 'SELLER') {
       async findUniqueOrThrow() { return operations.get(currentOperation)!; },
       async update({ data }: { data: { result: unknown; completedAt: Date } }) { Object.assign(operations.get(currentOperation)!, data); return operations.get(currentOperation); },
     },
-    account: { async findMany({ where }: { where: { id: { in: bigint[] } } }) { return [account, { ...account, id: 11n, code: 'CAJA_MAYOR', kind: 'MAIN_CASH' }].filter(row => where.id.in.includes(row.id)); }, async findUniqueOrThrow() { return account; }, async create() { return account; } },
-    accountOpening: { async count() { return openings.length; }, async create({ data }: { data: Record<string, unknown> }) { const opening = { id: BigInt(openings.length + 1), ...data }; openings.push(opening); return opening; } },
+    account: { async findMany({ where }: { where: { id: { in: bigint[] } } }) { return [account, { ...account, id: 11n, code: 'CAJA_MAYOR', kind: 'MAIN_CASH' }].filter(row => where.id.in.includes(row.id)); }, async findUnique() { return account; }, async findUniqueOrThrow() { return { ...account, _count: references }; }, async create() { return account; }, async update({ data }: { data: Partial<typeof account> }) { Object.assign(account, data); return account; } },
+    paymentComponent: { async count() { return livePayments; } },
+    accountOpening: { async findFirst() { return openings[0] ?? null; }, async count() { return openings.length; }, async create({ data }: { data: Record<string, unknown> }) { const opening = { id: BigInt(openings.length + 1), ...data }; openings.push(opening); return opening; } },
     accountMovement: {
       async aggregate() { return { _sum: { amount: movements.reduce((sum, row) => sum.plus(row.amount), decimal(0)) } }; },
-      async count() { return movements.length; },
+      async count({ where }: { where: { openingId?: null } }) { return where.openingId === null ? movements.filter(row => row.openingId == null).length : movements.length; },
       async create({ data }: { data: { amount: Prisma.Decimal } }) { movements.push(data); return data; },
     },
     cashAdjustment: { async create({ data }: { data: Record<string, unknown> }) { const adjustment = { id: BigInt(adjustments.length + 1), ...data }; adjustments.push(adjustment); return adjustment; } },
-    shift: { async findUnique() { return shift; }, async findUniqueOrThrow() { return shift; }, async update({ data }: { data: Partial<typeof shift> }) { shift = { ...shift, ...data }; return shift; } },
+    shift: { async count() { return openShifts; }, async findUnique() { return shift; }, async findUniqueOrThrow() { return shift; }, async update({ data }: { data: Partial<typeof shift> }) { shift = { ...shift, ...data }; return shift; } },
     auditEvent: { async create({ data }: { data: Record<string, unknown> }) { audits.push(data); return data; } },
   };
   const db = { async $transaction<T>(work: (client: typeof tx) => Promise<T>) { return work(tx); } } as unknown as PrismaClient;
-  return { db, actor, currentUser, movements, adjustments, openings, audits, operations, getShift: () => shift };
+  return { db, actor, currentUser, movements, adjustments, openings, audits, operations, getShift: () => shift, account, references, setOpenShifts: (count: number) => { openShifts = count; }, setLivePayments: (count: number) => { livePayments = count; } };
 }
 
 test('seller closes own shift with justified difference, same retained cash, and retry creates no duplicate', async () => {
@@ -97,4 +100,74 @@ test('idempotent cached response still revalidates role, active state and reques
   await assert.rejects(run({ a: 'changed', b: '2' }), errorCode('IDEMPOTENCY_CONFLICT'));
   fixture.currentUser.role.code = 'SELLER'; await assert.rejects(run({ a: '1', b: '2' }), errorCode('OPERATION_PERMISSION_REQUIRED'));
   fixture.currentUser.active = false; await assert.rejects(run({ a: '1', b: '2' }), errorCode('ACCOUNT_NOT_ALLOWED'));
+});
+
+
+test('superadmin reclassifies BICA to BANK preserving its nonzero opening and ledger exactly once', async () => {
+  const fixture = databaseFixture('SUPERADMIN'); const store = prismaTreasuryStore(fixture.db);
+  Object.assign(fixture.account, { code: 'BICA', name: 'BICA', kind: 'PROCESSOR_PENDING' });
+  fixture.openings.push({ id: 51n, accountId: 10n, amount: decimal('1250.25'), cutoff: new Date('2026-01-01') });
+  fixture.movements.push({ amount: decimal('1250.25'), openingId: 51n });
+  const input = { kind: 'BANK' as const, reason: 'BICA es una cuenta bancaria', idempotencyKey: 'bica-kind-fix-0001' };
+  const originalOpening = fixture.openings[0]; const originalMovement = fixture.movements[0];
+  const result = await store.updateAccount(10n, input, fixture.actor as never);
+  assert.equal(result.account.kind, 'BANK'); assert.equal(result.account.balance, '1250.25');
+  assert.equal(fixture.openings.length, 1); assert.equal(fixture.openings[0], originalOpening);
+  assert.equal(fixture.movements.length, 1); assert.equal(fixture.movements[0], originalMovement);
+  await store.updateAccount(10n, input, fixture.actor as never);
+  assert.equal(fixture.audits.length, 1); assert.equal(fixture.audits[0]!.reason, input.reason);
+});
+
+test('operational references freeze account kind; admin and seller cannot edit configuration', async () => {
+  const fixture = databaseFixture('SUPERADMIN'); const store = prismaTreasuryStore(fixture.db);
+  const input = { kind: 'BANK' as const, reason: 'Reclasificación controlada', idempotencyKey: 'kind-reference-0001' };
+  fixture.references.paymentComponent_account = 1;
+  await assert.rejects(store.updateAccount(10n, input, fixture.actor as never), errorCode('ACCOUNT_KIND_HAS_OPERATIONS'));
+  assert.equal(fixture.account.kind, 'PETTY_CASH'); assert.equal(fixture.audits.length, 0);
+  fixture.references.paymentComponent_account = 0; fixture.movements.push({ amount: decimal('1') });
+  await assert.rejects(store.updateAccount(10n, { ...input, idempotencyKey: 'kind-reference-0002' }, fixture.actor as never), errorCode('ACCOUNT_KIND_HAS_OPERATIONS'));
+  for (const role of ['ADMIN', 'SELLER']) {
+    const other = databaseFixture(role);
+    await assert.rejects(prismaTreasuryStore(other.db).updateAccount(10n, input, other.actor as never), errorCode('CONFIGURATION_PERMISSION_REQUIRED'));
+  }
+});
+
+test('account disable/reactivate and logical delete preserve history and guard open shifts', async () => {
+  const fixture = databaseFixture('SUPERADMIN'); const store = prismaTreasuryStore(fixture.db);
+  const mutate = (active: boolean, key: string) => store.updateAccount(10n, { active, reason: 'Estado revisado por administración', idempotencyKey: key }, fixture.actor as never);
+  fixture.setOpenShifts(1);
+  await assert.rejects(mutate(false, 'account-off-0001'), errorCode('ACCOUNT_HAS_OPEN_SHIFT'));
+  await assert.rejects(store.deleteAccount(10n, { reason: 'Cuenta obsoleta', idempotencyKey: 'account-delete-0001' }, fixture.actor as never), errorCode('ACCOUNT_HAS_OPEN_SHIFT'));
+  fixture.setOpenShifts(0); await mutate(false, 'account-off-0002'); assert.equal(fixture.account.active, false);
+  await mutate(true, 'account-on-0001'); assert.equal(fixture.account.active, true);
+  fixture.openings.push({ amount: decimal('100') }); fixture.movements.push({ amount: decimal('100'), openingId: 51n });
+  const input = { reason: 'Cuenta obsoleta', idempotencyKey: 'account-delete-0002' };
+  await store.deleteAccount(10n, input, fixture.actor as never);
+  assert.equal(fixture.account.active, false); assert(fixture.account.deletedAt instanceof Date);
+  assert.equal(fixture.openings.length, 1); assert.equal(fixture.movements.length, 1);
+  await store.deleteAccount(10n, input, fixture.actor as never); assert.equal(fixture.audits.length, 3);
+  await assert.rejects(mutate(true, 'account-on-0002'), errorCode('ACCOUNT_NOT_FOUND'));
+});
+
+
+test('negative bank opening cannot be reclassified into physical cash and reason is mandatory', async () => {
+  const fixture = databaseFixture('SUPERADMIN'); const store = prismaTreasuryStore(fixture.db);
+  fixture.account.kind = 'BANK'; fixture.openings.push({ amount: decimal('-25') });
+  await assert.rejects(store.updateAccount(10n, { kind: 'PETTY_CASH', reason: 'Cambio solicitado', idempotencyKey: 'negative-kind-0001' }, fixture.actor as never), errorCode('NEGATIVE_CASH_OPENING'));
+  await assert.rejects(store.updateAccount(10n, { name: 'Cuenta nueva', reason: '  ', idempotencyKey: 'no-reason-0001' }, fixture.actor as never), errorCode('REASON_REQUIRED'));
+  assert.equal(fixture.account.kind, 'BANK'); assert.equal(fixture.audits.length, 0);
+});
+
+
+test('account with unreversed receipts can be disabled and reactivated but not deleted', async () => {
+  const fixture = databaseFixture('SUPERADMIN'); const store = prismaTreasuryStore(fixture.db);
+  fixture.setLivePayments(1);
+  await assert.rejects(store.deleteAccount(10n, { reason: 'Retirar cuenta del listado', idempotencyKey: 'live-delete-0001' }, fixture.actor as never), errorCode('ACCOUNT_HAS_LIVE_PAYMENTS'));
+  assert.equal(fixture.account.deletedAt, null); assert.equal(fixture.audits.length, 0);
+  await store.updateAccount(10n, { active: false, reason: 'Suspender temporalmente', idempotencyKey: 'live-disable-0001' }, fixture.actor as never);
+  assert.equal(fixture.account.active, false);
+  await store.updateAccount(10n, { active: true, reason: 'Habilitar para corrección', idempotencyKey: 'live-enable-0001' }, fixture.actor as never);
+  fixture.setLivePayments(0);
+  await store.deleteAccount(10n, { reason: 'Todos los cobros ya están revertidos', idempotencyKey: 'live-delete-0002' }, fixture.actor as never);
+  assert(fixture.account.deletedAt instanceof Date);
 });

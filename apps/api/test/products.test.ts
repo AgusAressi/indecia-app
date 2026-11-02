@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
-import type { PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { buildApp } from '../src/app.js';
 import { registerProducts, prismaProductsStore, type ProductsStore, type ProductsActor, type ProductSummary } from '../src/products.js';
 import type { AuthStore, AuthUser } from '../src/auth/store.js';
@@ -19,6 +19,14 @@ function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
   Object.assign(rows[0]!, { rawImport: { private: true }, sourceCost: 'private', passwordHash: 'private' });
   let mutations = 0;
   const store: ProductsStore = {
+    async write(id, changes, _actor, remove) {
+      const row = id === null ? { ...rows[0]!, id: String(rows.length + 1), barcodes: [], active: true } : rows.find(r => r.id === String(id));
+      if (!row) return { kind: 'not-found' };
+      if (changes.code && rows.some(r => r.id !== row.id && r.code === changes.code)) return { kind: 'conflict' };
+      Object.assign(row, changes, remove ? { active: false } : {});
+      if (id === null) rows.push(row);
+      mutations++; return { kind: 'updated', product: row };
+    },
     async list(query) {
       const selected = rows.filter(r => !query.q || [r.name, r.code, ...r.barcodes].some(v => v.includes(query.q!)));
       return { products: selected.slice((query.page - 1) * query.pageSize, query.page * query.pageSize), total: selected.length };
@@ -114,4 +122,55 @@ test('current inventory adds operational movements without changing precise impo
   assert.equal(result.products[0]?.sourceStock, '10.0005');
   assert.equal(result.products[0]?.stockAvailable, '9.8755');
   assert.equal('cost' in result.products[0]!, false);
+});
+
+
+test('product ABM requires manager permissions, typed data and audit reason', async () => {
+  const manager = fixture('ADMIN'); const seller = fixture('SELLER');
+  const create = { code: 'NEW', name: 'Producto nuevo', unit: 'KG', price: '123.456789', reason: 'Alta manual' };
+  try {
+    const call = (method: 'POST' | 'PATCH' | 'DELETE', url: string, payload: unknown) => manager.app.inject({ method, url, headers: manager.headers, payload });
+    assert.equal((await seller.app.inject({ method: 'POST', url: '/products', headers: seller.headers, payload: create })).statusCode, 403);
+    assert.equal((await seller.app.inject({ method: 'DELETE', url: '/products/1', headers: seller.headers, payload: { reason: 'Intento vendedor' } })).statusCode, 403);
+    assert.equal((await call('POST', '/products', { ...create, sourceStock: '10' })).statusCode, 400);
+    assert.equal((await call('POST', '/products', { ...create, price: 123 })).statusCode, 400);
+    assert.equal((await call('POST', '/products', { ...create, reason: '   ' })).statusCode, 400);
+    assert.equal((await call('POST', '/products', create)).statusCode, 201);
+    assert.equal((await call('POST', '/products', create)).statusCode, 409);
+    assert.equal((await call('PATCH', '/products/3/details', { name: 'Nombre corregido', reason: 'Corrección manual' })).json().product.name, 'Nombre corregido');
+    assert.equal((await call('PATCH', '/products/3/details', { active: 'false', reason: 'Deshabilitar' })).statusCode, 400);
+    assert.equal((await call('PATCH', '/products/3/details', { active: false, reason: 'Deshabilitar' })).json().product.active, false);
+    assert.equal((await call('PATCH', '/products/3/details', { active: true, reason: 'Reactivar' })).json().product.active, true);
+    assert.equal((await call('DELETE', '/products/3', { reason: 'Alta duplicada' })).statusCode, 200);
+    assert.equal((await call('DELETE', '/products/999', { reason: 'No existe' })).statusCode, 404);
+  } finally { await manager.app.close(); await seller.app.close(); }
+});
+
+test('product deletion keeps rows, prices and references while preventing reactivation', async () => {
+  const original = { id: 1n, code: 'HIST', unit: 'UNIT', active: true, deletedAt: null as Date | null, productId: 2n, sourceStock: new Prisma.Decimal(0), product: { name: 'Histórico', brandName: null, category: null }, barcode_sku: [{ code: '001' }], basePrice_sku: [{ amount: new Prisma.Decimal('100') }] };
+  const updates: unknown[] = []; const audits: { action: string }[] = [];
+  const tx = {
+    $queryRaw: async () => [], user: { findUnique: async () => ({ active: true, mustChangePassword: false, role: { code: 'ADMIN' } }) },
+    sku: { findUnique: async () => original, update: async ({ data }: { data: Record<string, unknown> }) => { updates.push(data); Object.assign(original, data); }, findUniqueOrThrow: async () => original },
+    auditEvent: { create: async ({ data }: { data: { action: string } }) => { audits.push(data); } },
+  };
+  const db = { $transaction: async (work: (tx: unknown) => unknown) => work(tx) } as unknown as PrismaClient;
+  const store = prismaProductsStore(db); const actor: ProductsActor = { id: 9n, role: { code: 'ADMIN' } };
+  assert.equal((await store.write!(1n, { reason: 'Alta duplicada' }, actor, true)).kind, 'updated');
+  assert.equal(original.active, false); assert(original.deletedAt instanceof Date); assert.equal(updates.length, 1); assert.equal(audits[0]?.action, 'product.deleted');
+  assert.equal(original.basePrice_sku[0]?.amount.toString(), '100'); assert.equal(original.barcode_sku[0]?.code, '001');
+  assert.equal((await store.write!(1n, { active: true, reason: 'No corresponde' }, actor)).kind, 'not-found');
+});
+
+test('unit changes with operational history are rejected before touching the product', async () => {
+  let writes = 0;
+  const before = { id: 1n, unit: 'KG', active: true, deletedAt: null, sourceStock: new Prisma.Decimal(0), productId: 2n, product: { name: 'Histórico' } };
+  const tx = {
+    $queryRaw: async () => [], user: { findUnique: async () => ({ active: true, mustChangePassword: false, role: { code: 'SUPERADMIN' } }) },
+    sku: { findUnique: async () => before, update: async () => { writes++; } },
+    stockMovement: { count: async () => 1 }, saleLine: { count: async () => 1 }, receiptLine: { count: async () => 0 }, stockOpening: { count: async () => 0 }, stockAdjustment: { count: async () => 0 }, lot: { count: async () => 0 },
+  };
+  const db = { $transaction: async (work: (tx: unknown) => unknown) => work(tx) } as unknown as PrismaClient;
+  const result = await prismaProductsStore(db).write!(1n, { unit: 'UNIT', reason: 'Reclasificar' }, { id: 9n, role: { code: 'SUPERADMIN' } });
+  assert.equal(result.kind, 'conflict'); assert.equal(writes, 0); assert.equal(before.unit, 'KG');
 });

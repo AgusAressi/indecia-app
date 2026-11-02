@@ -7,6 +7,8 @@ export const accountKinds = ['PETTY_CASH', 'MAIN_CASH', 'BANK', 'PROCESSOR_PENDI
 export interface AccountDTO { id: string; code: string; name: string; kind: string; currency: string; active: boolean; openingConfigured: boolean; balance: string | null; }
 export interface ShiftDTO { id: string; userId: string; accountId: string; accountName: string; status: string; openingCash: string; expectedCash: string; countedCash: string | null; retainedCash: string | null; difference: string | null; openedAt: string; closedAt: string | null; }
 export interface AccountInput { code: string; name: string; kind: typeof accountKinds[number]; openingBalance?: string; cutoff?: string; idempotencyKey: string; }
+export interface AccountUpdateInput { code?: string; name?: string; kind?: typeof accountKinds[number]; active?: boolean; reason: string; idempotencyKey: string; }
+export interface AccountDeleteInput { reason: string; idempotencyKey: string; }
 export interface OpeningInput { amount: string; cutoff: string; idempotencyKey: string; }
 export interface OpenShiftInput { accountId: string; openingCash: string; idempotencyKey: string; }
 export interface CloseShiftInput { countedCash: string; retainedCash: string; transferToAccountId?: string; reason?: string; idempotencyKey: string; }
@@ -15,6 +17,8 @@ export interface AdjustmentInput { amount: string; reason: string; idempotencyKe
 export interface TreasuryStore {
   accounts(actor: Actor): Promise<{accounts: AccountDTO[]}>;
   createAccount(input: AccountInput, actor: Actor): Promise<{account: AccountDTO}>;
+  updateAccount(id: bigint, input: AccountUpdateInput, actor: Actor): Promise<{account: AccountDTO}>;
+  deleteAccount(id: bigint, input: AccountDeleteInput, actor: Actor): Promise<{account: AccountDTO}>;
   initializeAccount(id: bigint, input: OpeningInput, actor: Actor): Promise<{account: AccountDTO}>;
   options(actor: Actor): Promise<{accounts: {id:string;code:string;name:string;kind:string}[];canAdjustDifference:boolean;canTransferOwnCash:boolean}>;
   currentShift(actor: Actor): Promise<{shift: ShiftDTO | null}>;
@@ -40,6 +44,25 @@ export function openingCutoff(value: unknown, now = new Date()): Date {
 async function accountDto(tx: Prisma.TransactionClient, account: Account): Promise<AccountDTO> {
   const initialized = await tx.accountOpening.count({ where: { accountId: account.id } }) > 0;
   return { id:String(account.id),code:account.code,name:account.name,kind:account.kind,currency:account.currency,active:account.active,openingConfigured:initialized,balance:initialized?decimalString(await accountBalance(tx,account.id)):null };
+}
+export async function assertAccountKindChange(tx: Prisma.TransactionClient, account: Account, kind: typeof accountKinds[number]) {
+  if (account.kind === kind) return;
+  // Generic opening balance and its generated ledger entry are deliberately preserved.
+  // Every operational reference, including a zero-value/closed shift, freezes the kind.
+  const references = await tx.account.findUniqueOrThrow({ where: { id: account.id }, include: { _count: true } });
+  const counts = references._count;
+  const linked = counts.shift_account + counts.paymentComponent_account + counts.processorOpening_account + counts.settlement_account + counts.transfer_from + counts.transfer_to + counts.cashAdjustment_account;
+  if (linked || await tx.accountMovement.count({ where: { accountId: account.id, openingId: null } })) {
+    throw new DomainError(409, 'ACCOUNT_KIND_HAS_OPERATIONS', 'La cuenta ya tiene operaciones vinculadas. Corregilas mediante un circuito auditado; no se puede cambiar su tipo.');
+  }
+  const opening = await tx.accountOpening.findFirst({ where: { accountId: account.id } });
+  if (kind !== 'BANK' && opening?.amount.lt(0)) throw new DomainError(409, 'NEGATIVE_CASH_OPENING', 'Una apertura negativa solo corresponde a una cuenta bancaria.');
+}
+async function lockAccountForEdit(tx: Prisma.TransactionClient, id: bigint) {
+  await tx.$queryRaw`SELECT id FROM Account WHERE id=${id} FOR UPDATE`;
+  const account = await tx.account.findUnique({ where: { id } });
+  if (!account || account.deletedAt) throw new DomainError(404, 'ACCOUNT_NOT_FOUND', 'Cuenta no encontrada.');
+  return account;
 }
 async function expectedFor(tx: Prisma.TransactionClient, shift: Shift): Promise<Prisma.Decimal> {
   const sum=await tx.accountMovement.aggregate({where:{shiftId:shift.id,accountId:shift.accountId},_sum:{amount:true}});
@@ -75,14 +98,38 @@ async function createTransfer(tx:Prisma.TransactionClient,from:Account,to:Accoun
 export function prismaTreasuryStore(db:PrismaClient, policy:{allowSellerDifferences?:boolean;allowOwnCashTransfers?:boolean}={}):TreasuryStore{
  const sellerDifferences=policy.allowSellerDifferences??true;
  return {
-  accounts:async actor=>{assertManager(actor);return db.$transaction(async tx=>({accounts:await Promise.all((await tx.account.findMany({orderBy:{id:'asc'}})).map(a=>accountDto(tx,a)))}));},
+  accounts:async actor=>{assertManager(actor);return db.$transaction(async tx=>({accounts:await Promise.all((await tx.account.findMany({where:{deletedAt:null},orderBy:{id:'asc'}})).map(a=>accountDto(tx,a)))}));},
   createAccount:async(input,actor)=>{
    if(!/^[A-Z][A-Z0-9_]{1,39}$/.test(input.code)||!input.name.trim()||input.name.trim().length>191||!accountKinds.includes(input.kind))throw new DomainError(400,'INVALID_ACCOUNT','Revisá nombre, código y tipo de cuenta.');
    const amount=input.openingBalance===undefined?null:money(input.openingBalance);const cutoff=amount===null?null:openingCutoff(input.cutoff);
    try{return await runOperation(db,actor,'account.create',input.idempotencyKey,input,async(tx,ctx)=>{assertSuper(ctx.actor);const account=await tx.account.create({data:{code:input.code,name:input.name.trim(),kind:input.kind,currency:'ARS'}});if(amount!==null)await writeOpening(tx,account,amount,cutoff!,ctx);await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'treasury.account.created',entity:'Account',entityId:String(account.id)}});return{account:await accountDto(tx,account)};});}catch(e){if((e as{code?:string}).code==='P2002')throw new DomainError(409,'ACCOUNT_CODE_USED','Ese código de cuenta ya existe.');throw e;}
   },
+  updateAccount:async(id,input,actor)=>{
+   assertSuper(actor);const reason=validReason(input.reason)!;
+   if ((input.code!==undefined&&!/^[A-Z][A-Z0-9_]{1,39}$/.test(input.code)) || (input.name!==undefined&&(!input.name.trim()||input.name.trim().length>191)) || (input.kind!==undefined&&!accountKinds.includes(input.kind)) || (input.active!==undefined&&typeof input.active!=='boolean')) throw new DomainError(400,'INVALID_ACCOUNT','Revisá nombre, código, tipo y estado de cuenta.');
+   if (input.code===undefined&&input.name===undefined&&input.kind===undefined&&input.active===undefined) throw new DomainError(400,'EMPTY_ACCOUNT_UPDATE','Indicá los datos de la cuenta que querés cambiar.');
+   try{return await runOperation(db,actor,'account.update',input.idempotencyKey,{id:String(id),...input},async(tx,ctx)=>{
+    assertSuper(ctx.actor);const before=await lockAccountForEdit(tx,id);
+    if(input.kind!==undefined)await assertAccountKindChange(tx,before,input.kind);
+    if(input.active===false&&await tx.shift.count({where:{accountId:id,status:'OPEN'}}))throw new DomainError(409,'ACCOUNT_HAS_OPEN_SHIFT','Cerrá el turno antes de deshabilitar la cuenta.');
+    const updated=await tx.account.update({where:{id},data:{...(input.code!==undefined?{code:input.code}:{}),...(input.name!==undefined?{name:input.name.trim()}:{}),...(input.kind!==undefined?{kind:input.kind}:{}),...(input.active!==undefined?{active:input.active}:{})}});
+    await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'treasury.account.updated',entity:'Account',entityId:String(id),reason,changes:{before:{code:before.code,name:before.name,kind:before.kind,active:before.active},after:{code:updated.code,name:updated.name,kind:updated.kind,active:updated.active}}}});
+    return{account:await accountDto(tx,updated)};
+   },'config.manage');}catch(e){if((e as{code?:string}).code==='P2002')throw new DomainError(409,'ACCOUNT_CODE_USED','Ese código de cuenta ya existe.');throw e;}
+  },
+  deleteAccount:async(id,input,actor)=>{
+   assertSuper(actor);const reason=validReason(input.reason)!;
+   return runOperation(db,actor,'account.delete',input.idempotencyKey,{id:String(id),...input},async(tx,ctx)=>{
+    assertSuper(ctx.actor);const before=await lockAccountForEdit(tx,id);
+    if(await tx.shift.count({where:{accountId:id,status:'OPEN'}}))throw new DomainError(409,'ACCOUNT_HAS_OPEN_SHIFT','Cerrá el turno antes de borrar la cuenta.');
+    if(await tx.paymentComponent.count({where:{accountId:id,receipt:{reversedAt:null}}}))throw new DomainError(409,'ACCOUNT_HAS_LIVE_PAYMENTS','La cuenta tiene cobros sin revertir. Deshabilitala o revertí esos cobros antes de borrarla.');
+    const deleted=await tx.account.update({where:{id},data:{active:false,deletedAt:new Date()}});
+    await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'treasury.account.deleted',entity:'Account',entityId:String(id),reason,changes:{code:before.code,name:before.name,kind:before.kind,historicalReferencesPreserved:true}}});
+    return{account:await accountDto(tx,deleted)};
+   },'config.manage');
+  },
   initializeAccount:async(id,input,actor)=>{const amount=money(input.amount),cutoff=openingCutoff(input.cutoff);return runOperation(db,actor,'account.opening',input.idempotencyKey,{id:String(id),...input},async(tx,ctx)=>{assertSuper(ctx.actor);const[account]=await lockAccounts(tx,[id]);await writeOpening(tx,account!,amount,cutoff,ctx);return{account:await accountDto(tx,account!)};});},
-  options:async actor=>({accounts:(await db.account.findMany({where:{active:true,currency:'ARS'},select:{id:true,code:true,name:true,kind:true},orderBy:{id:'asc'}})).map(a=>({...a,id:String(a.id)})),canAdjustDifference:manager(actor)||sellerDifferences,canTransferOwnCash:manager(actor)}),
+  options:async actor=>({accounts:(await db.account.findMany({where:{active:true,deletedAt:null,currency:'ARS'},select:{id:true,code:true,name:true,kind:true},orderBy:{id:'asc'}})).map(a=>({...a,id:String(a.id)})),canAdjustDifference:manager(actor)||sellerDifferences,canTransferOwnCash:manager(actor)}),
   currentShift:async actor=>db.$transaction(async tx=>{const shifts=await tx.shift.findMany({where:{userId:actor.id,status:'OPEN'},orderBy:{id:'desc'},take:2});if(shifts.length>1)throw new DomainError(409,'AMBIGUOUS_OPEN_SHIFT','Revisá los turnos abiertos antes de continuar.');return{shift:shifts[0]?await shiftDto(tx,shifts[0]):null};}),
   shifts:async actor=>db.$transaction(async tx=>({shifts:await Promise.all((await tx.shift.findMany({where:manager(actor)?{}:{userId:actor.id},orderBy:{id:'desc'},take:50})).map(s=>shiftDto(tx,s)))})),
   openShift:async(input,actor)=>{const accountId=requireId(input.accountId),openingCash=money(input.openingCash,{nonnegative:true});return runOperation(db,actor,'shift.open',input.idempotencyKey,input,async(tx,ctx)=>{

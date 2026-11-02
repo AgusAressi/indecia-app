@@ -324,3 +324,5 @@ Si falta una condición P0, no declarar listo el reemplazo total. Agustín y la 
 | 01/11/2026 | Primera versión integrada de cuentas, turnos, venta y cobros | 42 pruebas, typecheck/build, circuito MySQL y Chromium correctos. Saldos reales sin cargar; pendientes detallados por ID y en guía 23. |
 
 Al terminar cada entrega agregar una fila breve con IDs cerrados, comandos/pruebas ejecutados y limitaciones. Un plan marcado como completado debe corresponder a comportamiento comprobable, no solo a tablas de base o pantallas creadas.
+
+| 02/11/2026 | ABM de cuentas/personas/productos/usuarios y correcciones auditadas | BICA conserva apertura al cambiar tipo sin operaciones; borrado lógico; reversión/anulación/ajuste compensatorios. Pruebas y límites en guía 24. |
