@@ -1,0 +1,177 @@
+// Integration against a NEW disposable local database only. Never user/production data.
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { buildApp } from '../apps/api/src/app.ts';
+import { createDatabase } from '../apps/api/src/database.ts';
+import { hashPassword } from '../apps/api/src/auth/routes.ts';
+import { prismaAuthStore } from '../apps/api/src/auth/store.ts';
+import { prismaPeopleStore } from '../apps/api/src/people.ts';
+import { prismaTreasuryStore } from '../apps/api/src/treasury/routes.ts';
+import { prismaProcurementStore } from '../apps/api/src/procurement/index.ts';
+const url = new URL(process.env.DATABASE_URL ?? '');
+if (!['localhost','127.0.0.1'].includes(url.hostname) || !/^indecia_purchase_[a-z0-9]+_dev$/.test(url.pathname.slice(1))) throw new Error('Use a fresh disposable local indecia_purchase_<id>_dev database.');
+const db = createDatabase();
+const origin='http://127.0.0.1:5173';
+const password=randomBytes(24).toString('hex');
+const key=()=>`purchase-${randomBytes(12).toString('hex')}`;
+const reason='Synthetic procurement integration verification';
+const actors={};
+const app=buildApp({checkDatabase:async()=>{},auth:{store:prismaAuthStore(db),publicOrigin:origin,secureCookies:false},people:prismaPeopleStore(db),treasury:prismaTreasuryStore(db),procurement:prismaProcurementStore(db)});
+async function response(method,path,actor,body,headers={}) {
+ return app.inject({method,url:path,remoteAddress:'127.65.66.67',headers:{origin,...(actor?{cookie:actor.cookie,'x-csrf-token':actor.csrfToken}:{}),...headers},...(body===undefined?{}:{payload:body})});
+}
+async function call(method,path,actor,body,expected=200) {
+ const r=await response(method,path,actor,body);
+ assert.equal(r.statusCode,expected,`${method} ${path}: ${r.body}`);
+ return expected===204?null:r.json();
+}
+async function account(code,kind,openingBalance='10000') {
+ return (await call('POST','/accounts',actors.super,{code,name:code,kind,openingBalance,cutoff:new Date(Date.now()-60000).toISOString(),idempotencyKey:key()},200)).account;
+}
+const mutation=(extra={})=>({reason,idempotencyKey:key(),...extra});
+async function document(supplierId,reference,total='1000.55') {
+ return (await call('POST','/procurement/documents',actors.admin,mutation({supplierId,reference,issuedOn:'2026-11-01',dueOn:'2026-11-10',total}),201)).document;
+}
+async function stockSum(skuId){return (await db.stockMovement.aggregate({where:{skuId:BigInt(skuId)},_sum:{quantity:true}}))._sum.quantity?.toString()??'0';}
+async function balance(accountId){return (await db.accountMovement.aggregate({where:{accountId:BigInt(accountId)},_sum:{amount:true}}))._sum.amount?.toFixed(2)??'0.00';}
+async function payable(id){return (await call('GET','/procurement/payables?pageSize=100',actors.super)).payables.find(p=>p.id===String(id));}
+try {
+ assert.equal(await db.user.count(),0,'Disposable DB must have no users');
+ assert.equal(await db.account.count(),0,'Disposable DB must have no accounts');
+ assert.equal(await db.purchaseDocument.count(),0,'Disposable DB must have no business documents');
+ const passwordHash=await hashPassword(password);
+ for(const [name,code] of [['super','SUPERADMIN'],['admin','ADMIN'],['seller','SELLER']]) {
+  const role=await db.role.upsert({where:{code},create:{code},update:{}});
+  await db.user.create({data:{login:`purchase_${name}`,passwordHash,roleId:role.id,mustChangePassword:false}});
+  const r=await response('POST','/auth/login',null,{login:`purchase_${name}`,password}); assert.equal(r.statusCode,200,r.body);
+  actors[name]={...r.json(),cookie:String(r.headers['set-cookie']).split(';')[0]};
+ }
+ for(const path of ['/procurement/suppliers','/procurement/documents','/procurement/receipts','/procurement/payables','/procurement/payments','/expenses','/expenses/categories']) {
+  await call('GET',path,null,undefined,401); await call('GET',path,actors.seller,undefined,403);
+ }
+ const person=(await call('POST','/people',actors.admin,{name:'Purchase supplier',isCustomer:false,isSupplier:true},201)).person;
+ const supplier=await db.supplier.findUniqueOrThrow({where:{personId:BigInt(person.id)}}); const supplierId=String(supplier.id);
+ const person2=await db.person.create({data:{name:'Second purchase supplier',supplier_person:{create:{}}},include:{supplier_person:true}}); const supplier2Id=String(person2.supplier_person.id);
+ const bank=await account('PUR_BANK','BANK'); const cash=await account('PUR_CASH','PETTY_CASH','1000');
+ const emptyBank=await account('PUR_EMPTY','BANK','0'); const processor=await account('PUR_PROCESSOR','PROCESSOR_PENDING');
+ const shift1=(await call('POST','/cash/shifts',actors.super,{accountId:cash.id,openingCash:'1000',idempotencyKey:key()})).shift;
+ const unit=await db.sku.create({data:{code:'PUR_UNIT',unit:'UNIT',sourceStock:'0',sourceCost:'1.123456',product:{create:{name:'Purchase unit product'}}}});
+ const kg=await db.sku.create({data:{code:'PUR_KG',unit:'KG',sourceStock:'0',product:{create:{name:'Purchase bulk product'}}}});
+ const docInput=mutation({supplierId,reference:'PUR-INVOICE-1',issuedOn:'2026-11-01',dueOn:'2026-11-10',total:'1000.55'});
+ const beforeStock=await db.stockMovement.count(), beforeMoney=await db.accountMovement.count();
+ const d1=(await call('POST','/procurement/documents',actors.admin,docInput,201)).document;
+ assert.deepEqual(await call('POST','/procurement/documents',actors.admin,docInput,201),{document:d1});
+ assert.equal(await db.stockMovement.count(),beforeStock,'Supplier debt does not receive physical goods');
+ assert.equal(await db.accountMovement.count(),beforeMoney,'Supplier debt does not pay cash');
+ await call('POST','/procurement/documents',actors.admin,{...docInput,total:'999'},409);
+ await call('POST','/procurement/documents',actors.admin,{...docInput,idempotencyKey:key()},409);
+ const d2=await document(supplierId,'PUR-INVOICE-2','500');
+ const rawPayable1=await db.payable.findUniqueOrThrow({where:{purchaseDocumentId:BigInt(d1.id)}});
+ const rawPayable2=await db.payable.findUniqueOrThrow({where:{purchaseDocumentId:BigInt(d2.id)}});
+ const documentBad=mutation({supplierId,reference:'PUR-BAD',issuedOn:'2026-02-30',dueOn:'2026-11-10',total:'10'});
+ await call('POST','/procurement/documents',actors.admin,documentBad,400);
+ await call('POST','/procurement/documents',actors.seller,docInput,403);
+ assert.equal((await response('POST','/procurement/documents',actors.admin,docInput,{origin:'https://wrong.invalid'})).statusCode,403);
+ assert.equal((await response('POST','/procurement/documents',actors.admin,docInput,{'x-csrf-token':'invalid'})).statusCode,403);
+ const receiptInput=mutation({supplierId,reference:'PUR-RECEIPT-1',receivedOn:'2026-11-01',lines:[{skuId:String(unit.id),quantity:'5',unitCost:'12.345678',lotCode:'LOT-EXPLICIT',expiresOn:'2027-01-01'},{skuId:String(kg.id),quantity:'1.125',unitCost:'100'}]});
+ const r1=(await call('POST','/procurement/receipts',actors.admin,receiptInput,201)).receipt;
+ assert.deepEqual(await call('POST','/procurement/receipts',actors.admin,receiptInput,201),{receipt:r1});
+ assert.equal(await db.purchaseDocument.count(),2,'Receiving goods creates no supplier debt');
+ assert.equal(await db.accountMovement.count(),beforeMoney,'Receiving goods creates no payment');
+ assert.equal(await stockSum(unit.id),'5');assert.equal(await stockSum(kg.id),'1.125');
+ assert.equal((await db.sku.findUniqueOrThrow({where:{id:unit.id}})).sourceCost.toString(),'1.123456','Actual acquisition cost never overwrites imported source evidence');
+ const originalLines=await db.receiptLine.findMany({where:{receiptId:BigInt(r1.id)},orderBy:{position:'asc'}});
+ assert.equal(originalLines[0].unitCost.toString(),'12.345678');
+ const lotRows=await db.lot.findMany({where:{skuId:{in:[unit.id,kg.id]}},orderBy:{id:'asc'}});
+ assert(lotRows.some(l=>l.skuId===kg.id&&l.expiresOn===null),'Unknown expiration remains unknown');
+ await call('POST','/procurement/receipts',actors.admin,{...receiptInput,idempotencyKey:key()},409);
+ await call('POST','/procurement/receipts',actors.admin,{...receiptInput,reference:'BAD-QUANTITY',idempotencyKey:key(),lines:[{skuId:String(unit.id),quantity:'0.5',unitCost:'1'}]},400);
+ await call('POST','/procurement/receipts',actors.admin,{...receiptInput,reference:'BAD-PRECISION',idempotencyKey:key(),lines:[{skuId:String(kg.id),quantity:'0.0001',unitCost:'1'}]},400);
+ const beforeLink=await db.stockMovement.count();
+ const linked=await call('PATCH',`/procurement/receipts/${r1.id}/document`,actors.admin,mutation({purchaseDocumentId:d1.id}));
+ assert.equal(linked.receipt.purchaseDocumentId,d1.id);assert.equal(await db.stockMovement.count(),beforeLink);assert.equal(await db.payable.count(),2);
+ const otherDoc=await document(supplier2Id,'OTHER-SUPPLIER','20');
+ await call('PATCH',`/procurement/receipts/${r1.id}/document`,actors.admin,mutation({purchaseDocumentId:otherDoc.id}),409);
+ await call('POST',`/procurement/documents/${d1.id}/cancel`,actors.admin,mutation(),409);
+ const payInput=mutation({supplierId,shiftId:shift1.id,components:[{method:'CASH',accountId:cash.id,amount:'100'},{method:'TRANSFER',accountId:bank.id,amount:'200',reference:'PUR-TRANSFER'}],allocations:[{payableId:String(rawPayable1.id),amount:'200'},{payableId:String(rawPayable2.id),amount:'100'}]});
+ const payment=(await call('POST','/procurement/payments',actors.super,payInput,201)).payment;
+ assert.deepEqual(await call('POST','/procurement/payments',actors.super,payInput,201),{payment});
+ assert.equal(await balance(cash.id),'900.00');assert.equal(await balance(bank.id),'9800.00');
+ const blockedDelete=await call('DELETE',`/accounts/${bank.id}`,actors.super,mutation(),409);assert.equal(blockedDelete.code,'ACCOUNT_HAS_LIVE_PAYMENTS');
+ assert.equal((await db.account.findUniqueOrThrow({where:{id:BigInt(bank.id)}})).deletedAt,null);
+ assert.equal((await payable(rawPayable1.id)).pending,'800.55');assert.equal((await payable(rawPayable2.id)).pending,'400.00');
+ const ledger=await call('GET',`/procurement/suppliers/${supplierId}/ledger`,actors.super);assert.equal(ledger.balance,'1200.55');
+ const due=await call('GET',`/procurement/payables?supplierId=${supplierId}&pendingOnly=true&dueBefore=2026-11-10`,actors.super);assert.equal(due.payables.length,2);
+ await call('POST',`/procurement/documents/${d2.id}/cancel`,actors.admin,mutation(),409);
+ const rollbackCounts={payments:await db.outgoingPayment.count(),movements:await db.accountMovement.count(),allocations:await db.payableAllocation.count()};
+ await call('POST','/procurement/payments',actors.admin,mutation({supplierId,components:[{method:'TRANSFER',accountId:emptyBank.id,amount:'10'}],allocations:[{payableId:String(rawPayable1.id),amount:'10'}]}),409);
+ assert.deepEqual({payments:await db.outgoingPayment.count(),movements:await db.accountMovement.count(),allocations:await db.payableAllocation.count()},rollbackCounts,'Insufficient funds rolls back the entire payment');
+ await call('POST','/procurement/payments',actors.admin,mutation({supplierId,components:[{method:'TRANSFER',accountId:processor.id,amount:'10'}],allocations:[{payableId:String(rawPayable1.id),amount:'10'}]}),400);
+ await call('POST','/cash/shifts/'+shift1.id+'/close',actors.super,{countedCash:'900',retainedCash:'900',idempotencyKey:key()});
+ const closed=await db.shift.findUniqueOrThrow({where:{id:BigInt(shift1.id)}});
+ await call('POST',`/procurement/payments/${payment.id}/reverse`,actors.super,mutation(),409);
+ const shift2=(await call('POST','/cash/shifts',actors.super,{accountId:cash.id,openingCash:'900',idempotencyKey:key()})).shift;
+ const reverse=mutation({shiftId:shift2.id});
+ const reversed=await call('POST',`/procurement/payments/${payment.id}/reverse`,actors.super,reverse);
+ assert.deepEqual(await call('POST',`/procurement/payments/${payment.id}/reverse`,actors.super,reverse),reversed);
+ await call('POST',`/procurement/payments/${payment.id}/reverse`,actors.super,mutation({shiftId:shift2.id}),409);
+ assert.equal(await balance(cash.id),'1000.00');assert.equal(await balance(bank.id),'10000.00');
+ assert.deepEqual(await db.shift.findUniqueOrThrow({where:{id:BigInt(shift1.id)}}),closed,'Reversal leaves prior closed shift snapshot intact');
+ assert.equal((await call('GET','/cash/shifts/current',actors.super)).shift.expectedCash,'1000.00');
+ assert.equal((await payable(rawPayable1.id)).pending,'1000.55');
+ const cancelledReceipt=await call('POST',`/procurement/receipts/${r1.id}/cancel`,actors.admin,mutation());assert(cancelledReceipt.receipt.cancelledAt);
+ assert.equal(await stockSum(unit.id),'0');assert.equal(await stockSum(kg.id),'0');
+ assert.deepEqual(await db.receiptLine.findMany({where:{receiptId:BigInt(r1.id)},orderBy:{position:'asc'}}),originalLines,'Receipt cancellation preserves quantities/costs/lot references');
+ await call('POST',`/procurement/documents/${d1.id}/cancel`,actors.admin,mutation());
+ assert.equal((await db.purchaseDocument.findUniqueOrThrow({where:{id:BigInt(d1.id)}})).total.toFixed(2),'1000.55');
+ assert(!(await call('GET',`/procurement/payables?supplierId=${supplierId}&pendingOnly=true`,actors.super)).payables.some(p=>p.id===String(rawPayable1.id)));
+ // Two administrators racing to settle the same balance must never overpay it.
+ const racingDoc=await document(supplierId,'PUR-RACE','50');const racingDebt=await db.payable.findUniqueOrThrow({where:{purchaseDocumentId:BigInt(racingDoc.id)}});
+ const bank2=await account('PUR_BANK2','BANK');
+ const raceInput=(accountId)=>mutation({supplierId,components:[{method:'TRANSFER',accountId,amount:'50'}],allocations:[{payableId:String(racingDebt.id),amount:'50'}]});
+ const race=await Promise.all([response('POST','/procurement/payments',actors.super,raceInput(bank.id)),response('POST','/procurement/payments',actors.admin,raceInput(bank2.id))]);
+ assert.equal(race.filter(r=>r.statusCode===201).length,1,race.map(r=>r.body).join('\n'));assert(race.some(r=>r.statusCode>=400&&r.statusCode<500));
+ assert.equal((await payable(racingDebt.id)).pending,'0.00');
+ // Payment and document cancellation must serialize on the obligation, beyond account locks.
+ const cancelRaceDoc=await document(supplierId,'PUR-CANCEL-RACE','25');const cancelRaceDebt=await db.payable.findUniqueOrThrow({where:{purchaseDocumentId:BigInt(cancelRaceDoc.id)}});
+ const cancelRace=await Promise.all([response('POST',`/procurement/documents/${cancelRaceDoc.id}/cancel`,actors.super,mutation()),response('POST','/procurement/payments',actors.admin,mutation({supplierId,components:[{method:'TRANSFER',accountId:bank2.id,amount:'25'}],allocations:[{payableId:String(cancelRaceDebt.id),amount:'25'}]}))]);
+ const cancelRaceState=await db.purchaseDocument.findUniqueOrThrow({where:{id:BigInt(cancelRaceDoc.id)}});
+ const liveAllocationCount=await db.payableAllocation.count({where:{payableId:cancelRaceDebt.id,payment:{reversedAt:null}}});
+ assert(!(cancelRaceState.cancelledAt&&liveAllocationCount),'A cancelled document must not retain a live payment');
+ assert.equal(cancelRace.filter(r=>r.statusCode>=200&&r.statusCode<300).length,1,cancelRace.map(r=>r.body).join('\n'));
+ assert(cancelRace.some(r=>r.statusCode===409));
+ // Database uniqueness, rather than an actor/account lock, arbitrates simultaneous root categories.
+ const categoryRace=await Promise.all([response('POST','/expenses/categories',actors.super,mutation({name:'Concurrent root category'})),response('POST','/expenses/categories',actors.admin,mutation({name:'concurrent ROOT category'}))]);
+ assert.equal(categoryRace.filter(r=>r.statusCode===201).length,1,categoryRace.map(r=>r.body).join('\n'));assert.equal(categoryRace.filter(r=>r.statusCode===409).length,1);
+ assert.equal(await db.expenseCategory.count({where:{nameKey:'0:concurrent root category'}}),1);
+ // Expenses accrue independently, then use the same outgoing payment/application engine.
+ const category=(await call('POST','/expenses/categories',actors.admin,mutation({name:'Utilities'}),201)).category;
+ const child=(await call('POST','/expenses/categories',actors.admin,mutation({name:'Electricity',parentId:category.id}),201)).category;
+ const expenseInput=mutation({categoryId:child.id,reference:'EXP-POWER-1',description:'Synthetic electricity invoice',incurredOn:'2026-11-01',dueOn:'2026-11-15',total:'123.45'});
+ const moneyBeforeExpense=await db.accountMovement.count(), stockBeforeExpense=await db.stockMovement.count();
+ const expense=(await call('POST','/expenses',actors.admin,expenseInput,201)).expense;
+ assert.deepEqual(await call('POST','/expenses',actors.admin,expenseInput,201),{expense});
+ assert.equal(await db.accountMovement.count(),moneyBeforeExpense);assert.equal(await db.stockMovement.count(),stockBeforeExpense);
+ const expenseDebt=await db.payable.findUniqueOrThrow({where:{expenseId:BigInt(expense.id)}});
+ const expensePayment=(await call('POST','/procurement/payments',actors.admin,mutation({components:[{method:'TRANSFER',accountId:bank.id,amount:'85'}],allocations:[{payableId:String(expenseDebt.id),amount:'85'}]}),201)).payment;
+ assert.equal((await payable(expenseDebt.id)).pending,'38.45');
+ await call('POST',`/expenses/${expense.id}/cancel`,actors.admin,mutation(),409);
+ await call('POST',`/procurement/payments/${expensePayment.id}/reverse`,actors.admin,mutation());
+ await call('POST',`/expenses/${expense.id}/cancel`,actors.admin,mutation());
+ assert.equal((await db.expense.findUniqueOrThrow({where:{id:BigInt(expense.id)}})).total.toFixed(2),'123.45');
+ assert(!(await call('GET','/procurement/payables?pendingOnly=true',actors.admin)).payables.some(p=>p.id===String(expenseDebt.id)));
+ await call('PATCH',`/expenses/categories/${child.id}`,actors.admin,mutation({active:false}));
+ await call('POST','/expenses',actors.admin,{...expenseInput,reference:'EXP-INACTIVE',idempotencyKey:key()},409);
+ // Retiring a supplier must not strand an already-existing payable.
+ const historic=await document(supplier2Id,'PUR-HISTORY','10');const historicDebt=await db.payable.findUniqueOrThrow({where:{purchaseDocumentId:BigInt(historic.id)}});
+ const historicReceipt=(await call('POST','/procurement/receipts',actors.admin,mutation({supplierId:supplier2Id,purchaseDocumentId:historic.id,reference:'PUR-HISTORIC-RECEIPT',receivedOn:'2026-11-01',lines:[{skuId:String(unit.id),quantity:'1',unitCost:'1'}]}),201)).receipt;
+ await call('DELETE',`/people/${person2.id}`,actors.admin,{reason},204);
+ await call('PATCH',`/procurement/receipts/${historicReceipt.id}/document`,actors.admin,mutation({purchaseDocumentId:null}));
+ assert.equal((await db.receipt.findUniqueOrThrow({where:{id:BigInt(historicReceipt.id)}})).purchaseDocumentId,null,'Retired suppliers still permit audited unlink corrections');
+ await call('POST','/procurement/receipts',actors.admin,mutation({supplierId:supplier2Id,reference:'PUR-INACTIVE-NEW',receivedOn:'2026-11-01',lines:[{skuId:String(unit.id),quantity:'1',unitCost:'1'}]}),409);
+ await call('POST',`/procurement/receipts/${historicReceipt.id}/cancel`,actors.admin,mutation());
+ await call('POST','/procurement/payments',actors.admin,mutation({supplierId:supplier2Id,components:[{method:'TRANSFER',accountId:bank.id,amount:'10'}],allocations:[{payableId:String(historicDebt.id),amount:'10'}]}),201);
+ assert.equal((await payable(historicDebt.id)).pending,'0.00');
+ assert(await db.auditEvent.count({where:{reason}})>10,'Every business mutation has an auditable author/reason');
+ console.log('PASS: MySQL purchases/receipts/payables/expenses, no double stock/debt/cash, exact costs and quantities, linking, partial mixed payments, due agenda and ledger, reversed payments across closed cash shifts, compensating cancellation, concurrent settlement, rollback, historical supplier references, role/Origin/CSRF controls.');
+} finally {await app.close();await db.$disconnect();}

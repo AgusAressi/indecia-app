@@ -1,3 +1,4 @@
+import { registerProcurement, type ProcurementStore } from './procurement/index.js';
 import type { PrismaClient } from '@prisma/client';
 import { registerShiftCorrections } from './treasury/corrections.js';
 import Fastify, { type FastifyError } from 'fastify';
@@ -18,9 +19,10 @@ export interface AppOptions {
   treasury?: TreasuryStore;
   commerce?: CommerceStore;
   correctionDatabase?: PrismaClient;
+  procurement?: ProcurementStore;
 }
 
-export function buildApp({ checkDatabase, logger = false, auth, people, products, treasury, commerce, correctionDatabase }: AppOptions) {
+export function buildApp({ checkDatabase, logger = false, auth, people, products, treasury, commerce, correctionDatabase, procurement }: AppOptions) {
   const app = Fastify({ bodyLimit: 4096, logger: logger ? { serializers: { req: request => ({ method: request.method, url: request.url?.split('?')[0] }) }, redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] } : false });
   const currentUser = auth ? registerAuth(app, auth) : undefined;
   if (people) {
@@ -30,6 +32,10 @@ export function buildApp({ checkDatabase, logger = false, auth, people, products
   if (products) {
     if (!currentUser) throw new Error('Product routes require authentication');
     registerProducts(app, { store: products, currentUser: request => currentUser(request) ?? undefined });
+  }
+  if (procurement) {
+    if (!currentUser) throw new Error('Procurement routes require authentication');
+    registerProcurement(app, {store: procurement, currentUser: request => currentUser(request) ?? undefined});
   }
   if (correctionDatabase) {
     if (!currentUser) throw new Error('Correction routes require authentication');

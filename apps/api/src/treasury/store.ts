@@ -51,7 +51,7 @@ export async function assertAccountKindChange(tx: Prisma.TransactionClient, acco
   // Every operational reference, including a zero-value/closed shift, freezes the kind.
   const references = await tx.account.findUniqueOrThrow({ where: { id: account.id }, include: { _count: true } });
   const counts = references._count;
-  const linked = counts.shift_account + counts.paymentComponent_account + counts.processorOpening_account + counts.settlement_account + counts.transfer_from + counts.transfer_to + counts.cashAdjustment_account;
+  const linked = counts.shift_account + counts.paymentComponent_account + counts.processorOpening_account + counts.settlement_account + counts.transfer_from + counts.transfer_to + counts.cashAdjustment_account + (counts.outflowComponents ?? 0);
   if (linked || await tx.accountMovement.count({ where: { accountId: account.id, openingId: null } })) {
     throw new DomainError(409, 'ACCOUNT_KIND_HAS_OPERATIONS', 'La cuenta ya tiene operaciones vinculadas. Corregilas mediante un circuito auditado; no se puede cambiar su tipo.');
   }
@@ -122,7 +122,7 @@ export function prismaTreasuryStore(db:PrismaClient, policy:{allowSellerDifferen
    return runOperation(db,actor,'account.delete',input.idempotencyKey,{id:String(id),...input},async(tx,ctx)=>{
     assertSuper(ctx.actor);const before=await lockAccountForEdit(tx,id);
     if(await tx.shift.count({where:{accountId:id,status:'OPEN'}}))throw new DomainError(409,'ACCOUNT_HAS_OPEN_SHIFT','Cerrá el turno antes de borrar la cuenta.');
-    if(await tx.paymentComponent.count({where:{accountId:id,receipt:{reversedAt:null}}}))throw new DomainError(409,'ACCOUNT_HAS_LIVE_PAYMENTS','La cuenta tiene cobros sin revertir. Deshabilitala o revertí esos cobros antes de borrarla.');
+    if(await tx.paymentComponent.count({where:{accountId:id,receipt:{reversedAt:null}}}) || await tx.outflowComponent.count({where:{accountId:id,payment:{reversedAt:null}}}))throw new DomainError(409,'ACCOUNT_HAS_LIVE_PAYMENTS','La cuenta tiene cobros o pagos sin revertir. Deshabilitala o corregí esas operaciones antes de borrarla.');
     const deleted=await tx.account.update({where:{id},data:{active:false,deletedAt:new Date()}});
     await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'treasury.account.deleted',entity:'Account',entityId:String(id),reason,changes:{code:before.code,name:before.name,kind:before.kind,historicalReferencesPreserved:true}}});
     return{account:await accountDto(tx,deleted)};

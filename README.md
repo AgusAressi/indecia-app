@@ -82,3 +82,5 @@ Catálogo con modalidades Unidad/Granel (kg), stock de origen y edición manual 
 Clasificación posterior del catálogo: [192 Granel (kg) y1.852 Unidad](docs/22-clasificacion-unidad-granel.md), sin convertir cantidades ni precios.
 
 [ABM y correcciones auditadas](docs/24-abm-y-correcciones.md).
+
+[Compras, recepciones, proveedores y gastos/pagos](docs/25-compras-recepciones-proveedores-gastos-pagos.md).

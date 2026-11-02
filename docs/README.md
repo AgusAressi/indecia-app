@@ -53,3 +53,5 @@ Pendientes Payway: migración real el día anterior al uso en local; no son requ
 - [Clasificar los productos entre Granel (kg) y Unidad](22-clasificacion-unidad-granel.md)
 
 [ABM y correcciones auditadas](24-abm-y-correcciones.md).
+
+[Compras, recepciones, proveedores y gastos/pagos](25-compras-recepciones-proveedores-gastos-pagos.md).
