@@ -48,6 +48,9 @@ model Role {
 }
 
 model User {
+  purchaseDocuments PurchaseDocument[]
+  expenses Expense[]
+  outgoingPayments OutgoingPayment[]
   deletedAt DateTime? @db.DateTime(6)
   id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
   createdAt DateTime @default(now()) @db.DateTime(6)
@@ -122,6 +125,10 @@ model Customer {
 }
 
 model Supplier {
+  purchaseDocuments PurchaseDocument[]
+  expenses Expense[]
+  payables Payable[]
+  outgoingPayments OutgoingPayment[]
   id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
   createdAt DateTime @default(now()) @db.DateTime(6)
   active Boolean @default(true)
@@ -220,6 +227,7 @@ model Lot {
 }
 
 model Account {
+  outflowComponents OutflowComponent[]
   deletedAt DateTime? @db.DateTime(6)
   id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
   createdAt DateTime @default(now()) @db.DateTime(6)
@@ -240,6 +248,7 @@ model Account {
 }
 
 model Shift {
+  outgoingPayments OutgoingPayment[]
   id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
   createdAt DateTime @default(now()) @db.DateTime(6)
   openedAt DateTime @db.DateTime(6)
@@ -325,6 +334,12 @@ model PriceAdjustment {
 }
 
 model Receipt {
+  operationKey String? @unique @db.VarChar(191)
+  cancelledAt DateTime? @db.DateTime(6)
+  purchaseDocumentId BigInt? @db.UnsignedBigInt
+  purchaseDocument PurchaseDocument? @relation(fields:[purchaseDocumentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@index([purchaseDocumentId])
+  @@unique([supplierId, reference])
   id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
   createdAt DateTime @default(now()) @db.DateTime(6)
   receivedAt DateTime @db.DateTime(6)
@@ -340,6 +355,9 @@ model Receipt {
 }
 
 model ReceiptLine {
+  unitCost Decimal? @db.Decimal(18,6)
+  nameSnapshot String? @db.VarChar(191)
+  unitSnapshot Unit?
   id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
   createdAt DateTime @default(now()) @db.DateTime(6)
   position Int
@@ -608,6 +626,9 @@ model CashAdjustment {
 }
 
 model AccountMovement {
+  outflowComponentId BigInt? @db.UnsignedBigInt
+  outflowComponent OutflowComponent? @relation(fields:[outflowComponentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@index([outflowComponentId])
   id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
   createdAt DateTime @default(now()) @db.DateTime(6)
   amount Decimal @db.Decimal(18,2)
@@ -764,4 +785,113 @@ model CommercePolicy {
   id String @id @db.VarChar(40)
   cashDiscountPercent Decimal @default(0) @db.Decimal(9,6)
   updatedAt DateTime @updatedAt @db.DateTime(6)
+}
+
+model PurchaseDocument {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  operationKey String @unique @db.VarChar(191)
+  reference String @db.VarChar(191)
+  supplierNameSnapshot String @db.VarChar(191)
+  issuedOn DateTime @db.Date
+  dueOn DateTime @db.Date
+  total Decimal @db.Decimal(18,2)
+  cancelledAt DateTime? @db.DateTime(6)
+  supplierId BigInt @db.UnsignedBigInt
+  supplier Supplier @relation(fields:[supplierId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  authorId BigInt @db.UnsignedBigInt
+  author User @relation(fields:[authorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  receipts Receipt[]
+  payable Payable?
+  @@unique([supplierId,reference])
+  @@index([authorId])
+}
+model ExpenseCategory {
+  nameKey String @unique @db.VarChar(191)
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  name String @db.VarChar(100)
+  active Boolean @default(true)
+  parentId BigInt? @db.UnsignedBigInt
+  parent ExpenseCategory? @relation("ExpenseCategoryTree",fields:[parentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  children ExpenseCategory[] @relation("ExpenseCategoryTree")
+  expenses Expense[]
+  @@index([parentId])
+}
+model Expense {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  operationKey String @unique @db.VarChar(191)
+  reference String @unique @db.VarChar(191)
+  description String @db.VarChar(255)
+  incurredOn DateTime @db.Date
+  dueOn DateTime @db.Date
+  total Decimal @db.Decimal(18,2)
+  cancelledAt DateTime? @db.DateTime(6)
+  categoryId BigInt @db.UnsignedBigInt
+  category ExpenseCategory @relation(fields:[categoryId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  supplierId BigInt? @db.UnsignedBigInt
+  supplier Supplier? @relation(fields:[supplierId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  authorId BigInt @db.UnsignedBigInt
+  author User @relation(fields:[authorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  payable Payable?
+  @@index([categoryId])
+  @@index([supplierId])
+  @@index([authorId])
+}
+model Payable {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  amount Decimal @db.Decimal(18,2)
+  dueOn DateTime @db.Date
+  supplierId BigInt? @db.UnsignedBigInt
+  supplier Supplier? @relation(fields:[supplierId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  purchaseDocumentId BigInt? @unique @db.UnsignedBigInt
+  purchaseDocument PurchaseDocument? @relation(fields:[purchaseDocumentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  expenseId BigInt? @unique @db.UnsignedBigInt
+  expense Expense? @relation(fields:[expenseId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  allocations PayableAllocation[]
+  @@index([supplierId,dueOn])
+}
+model OutgoingPayment {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  operationKey String @unique @db.VarChar(191)
+  paidAt DateTime @db.DateTime(6)
+  total Decimal @db.Decimal(18,2)
+  reference String? @db.VarChar(191)
+  reversedAt DateTime? @db.DateTime(6)
+  supplierId BigInt? @db.UnsignedBigInt
+  supplier Supplier? @relation(fields:[supplierId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  authorId BigInt @db.UnsignedBigInt
+  author User @relation(fields:[authorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  shiftId BigInt? @db.UnsignedBigInt
+  shift Shift? @relation(fields:[shiftId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  components OutflowComponent[]
+  allocations PayableAllocation[]
+  @@index([supplierId])
+  @@index([authorId])
+  @@index([shiftId])
+}
+model OutflowComponent {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  amount Decimal @db.Decimal(18,2)
+  method PaymentMethod
+  externalReference String? @db.VarChar(191)
+  paymentId BigInt @db.UnsignedBigInt
+  payment OutgoingPayment @relation(fields:[paymentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  accountId BigInt @db.UnsignedBigInt
+  account Account @relation(fields:[accountId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  movements AccountMovement[]
+  @@index([paymentId])
+  @@index([accountId])
+}
+model PayableAllocation {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  amount Decimal @db.Decimal(18,2)
+  paymentId BigInt @db.UnsignedBigInt
+  payment OutgoingPayment @relation(fields:[paymentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  payableId BigInt @db.UnsignedBigInt
+  payable Payable @relation(fields:[payableId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@unique([paymentId,payableId])
+  @@index([payableId])
 }

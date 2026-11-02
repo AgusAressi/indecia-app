@@ -33,7 +33,7 @@ function databaseFixture(role = 'SELLER') {
   const operations = new Map<string, { id: bigint; requestHash: string; result: unknown; completedAt?: Date }>();
   let currentOperation = '';
   const references = { shift_account: 0, paymentComponent_account: 0, processorOpening_account: 0, settlement_account: 0, transfer_from: 0, transfer_to: 0, cashAdjustment_account: 0 };
-  let openShifts = 0; let livePayments = 0;
+  let openShifts = 0; let livePayments = 0; let liveOutflows = 0;
   const movements: { amount: Prisma.Decimal; openingId?: bigint | null }[] = [], adjustments: Record<string, unknown>[] = [], openings: Record<string, unknown>[] = [];
   const audits: Record<string, unknown>[] = [];
   const tx = {
@@ -50,6 +50,7 @@ function databaseFixture(role = 'SELLER') {
     },
     account: { async findMany({ where }: { where: { id: { in: bigint[] } } }) { return [account, { ...account, id: 11n, code: 'CAJA_MAYOR', kind: 'MAIN_CASH' }].filter(row => where.id.in.includes(row.id)); }, async findUnique() { return account; }, async findUniqueOrThrow() { return { ...account, _count: references }; }, async create() { return account; }, async update({ data }: { data: Partial<typeof account> }) { Object.assign(account, data); return account; } },
     paymentComponent: { async count() { return livePayments; } },
+    outflowComponent: { async count() { return liveOutflows; } },
     accountOpening: { async findFirst() { return openings[0] ?? null; }, async count() { return openings.length; }, async create({ data }: { data: Record<string, unknown> }) { const opening = { id: BigInt(openings.length + 1), ...data }; openings.push(opening); return opening; } },
     accountMovement: {
       async aggregate() { return { _sum: { amount: movements.reduce((sum, row) => sum.plus(row.amount), decimal(0)) } }; },
@@ -61,7 +62,7 @@ function databaseFixture(role = 'SELLER') {
     auditEvent: { async create({ data }: { data: Record<string, unknown> }) { audits.push(data); return data; } },
   };
   const db = { async $transaction<T>(work: (client: typeof tx) => Promise<T>) { return work(tx); } } as unknown as PrismaClient;
-  return { db, actor, currentUser, movements, adjustments, openings, audits, operations, getShift: () => shift, account, references, setOpenShifts: (count: number) => { openShifts = count; }, setLivePayments: (count: number) => { livePayments = count; } };
+  return { db, actor, currentUser, movements, adjustments, openings, audits, operations, getShift: () => shift, account, references, setOpenShifts: (count: number) => { openShifts = count; }, setLivePayments: (count: number) => { livePayments = count; }, setLiveOutflows: (count: number) => { liveOutflows = count; } };
 }
 
 test('seller closes own shift with justified difference, same retained cash, and retry creates no duplicate', async () => {
@@ -170,4 +171,14 @@ test('account with unreversed receipts can be disabled and reactivated but not d
   fixture.setLivePayments(0);
   await store.deleteAccount(10n, { reason: 'Todos los cobros ya están revertidos', idempotencyKey: 'live-delete-0002' }, fixture.actor as never);
   assert(fixture.account.deletedAt instanceof Date);
+});
+
+test('outgoing payment history blocks deleting the account until reversed', async () => {
+ const f=databaseFixture('SUPERADMIN');const store=prismaTreasuryStore(f.db);
+ f.setLiveOutflows(1);
+ await assert.rejects(store.deleteAccount(10n,{reason:'Pago de proveedor vigente',idempotencyKey:'outflow-delete-0001'},f.actor as never),errorCode('ACCOUNT_HAS_LIVE_PAYMENTS'));
+ assert.equal(f.account.deletedAt,null);
+ f.setLiveOutflows(0);
+ await store.deleteAccount(10n,{reason:'Pago previamente revertido',idempotencyKey:'outflow-delete-0002'},f.actor as never);
+ assert(f.account.deletedAt);
 });
