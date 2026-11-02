@@ -1,6 +1,6 @@
 # Brief para Codex: UI estilo Twenty en `apps/web`
 
-Fecha: 02/11/2026. Rama base: `abm-recovery`.
+Fecha: 02/11/2026. Rama de trabajo: `ui-estilo-twenty` (creada desde `main` en `1165d27`, que ya incluye ABM y Compras/Gastos).
 
 Este documento es la consigna completa. Leelo entero antes de tocar código. Trabajá **por etapas**, y al final de cada una **frená y reportá** (qué cambiaste, resultado de typecheck/tests, capturas si aplica). No avances a la etapa siguiente sin OK.
 
@@ -13,7 +13,7 @@ Darle a `apps/web` la estética minimalista de [Twenty CRM](https://github.com/t
 1. La navegación lateral de toda la app (`src/main.tsx`).
 2. La pantalla **Personas** (`src/People.tsx`): tabla, edición en panel lateral, menús de acción y filtro.
 
-El resto de las pantallas (Products, Commerce, Treasury, UserManagement) **no se migra** en este cambio: tienen que seguir viéndose y funcionando exactamente igual.
+El resto de las pantallas (Products, Commerce, Treasury, Procurement, UserManagement) **no se migra** en este cambio: tienen que seguir viéndose y funcionando exactamente igual.
 
 ## 2. Reglas no negociables
 
@@ -31,6 +31,7 @@ El resto de las pantallas (Products, Commerce, Treasury, UserManagement) **no se
 - `apps/web`: React 19.2, TypeScript 5.9 (`strict`, `noUnusedLocals`, `noUnusedParameters`), Vite 7.3. **No hay Tailwind, ni router, ni librería de íconos.**
 - Estilos: CSS plano minificado, importado desde JS (`import './styles.css'` en `main.tsx`, y un CSS por pantalla). Identidad actual: verde `#31533b`, fondo `#f7f8f4`, títulos en Georgia.
 - **Ojo:** `styles.css` tiene selectores globales por elemento (`input`, `select`, `label`, `button`, `table`, `th`, `td`, `h1`, `h2`, `main`). Afectan a cualquier componente nuevo (ver 5.2).
+- Pantallas: People, Products, Commerce (Ventas y Cobros), Treasury (Cuentas y Caja), Procurement (Compras y proveedores, Gastos y pagos; se renderiza con `mode="purchases"` o `mode="expenses"` y requiere `procurement.manage`) y UserManagement. Módulos aún "En preparación": Reportes y Configuración.
 - Navegación: `main.tsx` mantiene `section` en un `useState` y pinta botones `.nav-button` según permisos. Los botones se deshabilitan con `financialPending` (una pantalla financiera con operación en curso bloquea la navegación). Hay que conservar ese comportamiento.
 - API: `src/api.ts` exporta `request<T>()` (fetch a `/api`, cookie de sesión, header `x-csrf-token` en mutaciones, timeout de 15 s, `AbortSignal`) y `errorMessage()` (traduce códigos de error a mensajes en español). **Toda llamada nueva pasa por `request`; no agregar axios.**
 - `People.tsx`: búsqueda server-side (`GET /people?q=&page=&pageSize=25&kind=`), paginación server-side, el servidor ordena por nombre. Crear (`POST /people`), editar (`PATCH /people/:id`), cambiar estado (`PATCH /people/:id/status` con `reason` y `active`) y borrar (`DELETE /people/:id` con `reason`). El rol `SELLER` solo puede editar el email: no ve el filtro de perfil, ni "Crear persona", ni las acciones de estado o borrado.
@@ -153,7 +154,7 @@ Igual, en los componentes nuevos **seteá explícitamente** `margin`, `min-heigh
 
 - `npm run typecheck -w @indecia/web` y `npm run build -w @indecia/web` pasan.
 - `npm test -w @indecia/web` pasa.
-- Las 5 pantallas actuales se ven **idénticas** a antes (capturas antes/después en escritorio 1280px y mobile 375px de Inicio, Personas y una pantalla financiera).
+- Todas las pantallas actuales se ven **idénticas** a antes (capturas antes/después en escritorio 1280px y mobile 375px de Inicio, Personas y una pantalla financiera).
 - Commit: `feat(web): agrega Tailwind sin preflight y tokens de diseño`.
 
 ## 6. Etapa 2: componentes visuales puros
@@ -404,7 +405,7 @@ Agregá `apps/web/src/ui/README.md` (corto) explicando las tres capas, con el ej
   - `disabled={financialPending}` en todos los ítems.
   - Los módulos "En preparación" deshabilitados con hint.
 - Íconos sugeridos (lucide): Inicio `House`, Usuarios y accesos `ShieldCheck`, Personas `Users`, Productos y stock `Package`, Cuentas `Landmark`, Caja y turnos `Wallet`, Ventas `ShoppingCart`, Cobros `HandCoins`, Compras `Truck`, Gastos `Receipt`, Reportes `ChartColumn`, Configuración `Settings`. Si alguno no existe en la versión instalada, elegí el más cercano y reportalo.
-- Secciones: "Operación" (Ventas, Cobros, Caja y turnos), "Datos" (Personas, Productos y stock, Cuentas), "Administración" (Usuarios y accesos) y "Próximamente" (módulos en preparación, colapsable). Inicio va arriba, sin sección.
+- Secciones: "Operación" (Ventas, Cobros, Caja y turnos), "Compras y gastos" (Compras y proveedores, Gastos y pagos), "Datos" (Personas, Productos y stock, Cuentas), "Administración" (Usuarios y accesos) y "Próximamente" (Reportes y Configuración, colapsable). Una sección sin ítems visibles para el usuario no se muestra. Inicio va arriba, sin sección.
 - Pie de usuario: iniciales de `session.user.login`, rol con `roleNames`. Acciones: "Cambiar contraseña" y "Salir" (mismo comportamiento y mismos `disabled` que los botones actuales de la topbar). La topbar puede simplificarse, pero sin perder esas acciones en mobile.
 - Estado colapsado del sidebar en `localStorage` (envuelto en try/catch; si falla, expandido).
 - El login, la pantalla de carga y "Volvamos a conectar" **no se tocan**.
@@ -447,13 +448,13 @@ Agregá `apps/web/src/ui/README.md` (corto) explicando las tres capas, con el ej
   3. SELLER: solo ve y edita el email.
   4. Teclado: abrir el menú de fila con Enter, navegar con flechas, abrir el panel, Tab atrapado, Esc cierra y el foco vuelve a la fila.
   5. Mobile 375px: drawer de navegación, tabla con scroll horizontal, panel a pantalla completa.
-  6. Las otras pantallas (Productos, Ventas, Caja) se ven como antes dentro del layout nuevo.
+  6. Las otras pantallas (Productos, Ventas, Caja, Compras, Gastos) se ven como antes dentro del layout nuevo.
 - Capturas de escritorio y mobile de Personas (lista, panel de edición, menú abierto) y del sidebar expandido y colapsado.
 - Commit: `feat(personas): migra la pantalla al nuevo sistema de UI`, más uno separado para el sidebar: `feat(web): reemplaza la navegación lateral por el Sidebar nuevo`.
 
 ## 9. Fuera de alcance
 
-- Migrar Products, Commerce, Treasury o UserManagement.
+- Migrar Products, Commerce, Treasury, Procurement o UserManagement.
 - Modo oscuro (los tokens quedan preparados, pero no se implementa).
 - Router o URLs por sección.
 - Cambios de backend (sort server-side, nuevos filtros, etc.).
