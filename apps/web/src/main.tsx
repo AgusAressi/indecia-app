@@ -120,4 +120,9 @@ function PasswordForm({ session, required, onSuccess, onExpired, onCancel }: { s
   return <section className="form-panel narrow-panel"><p className="eyebrow">CUIDÁ TU ACCESO</p><h1>{required ? 'Elegí tu contraseña personal' : 'Cambiar contraseña'}</h1><p className="form-description">{required ? 'Antes de continuar, reemplazá la contraseña inicial.' : 'Las otras sesiones abiertas se cerrarán al guardar.'} Usá entre 12 y 128 caracteres.</p><form onSubmit={event => void submit(event)} aria-busy={busy}><fieldset disabled={busy}><label htmlFor="current-password">Contraseña actual</label><input id="current-password" type="password" autoComplete="current-password" required maxLength={128} value={current} onChange={event => setCurrent(event.target.value)} /><label htmlFor="new-password">Nueva contraseña</label><input id="new-password" type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={next} onChange={event => setNext(event.target.value)} /><label htmlFor="confirm-password">Repetir nueva contraseña</label><input id="confirm-password" type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={confirmation} onChange={event => setConfirmation(event.target.value)} />{error && <p className="error-message" role="alert">{error}</p>}<div className="form-actions"><button type="submit" className="primary-button">{busy ? 'Guardando…' : 'Guardar contraseña'}</button>{!required && <button type="button" className="secondary-button" onClick={onCancel}>Cancelar</button>}</div></fieldset></form></section>;
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+const root = createRoot(document.getElementById('root')!);
+if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('ui-playground')) {
+  void import('./ui/Playground').then(({ Playground }) => root.render(<StrictMode><Playground /></StrictMode>));
+} else {
+  root.render(<StrictMode><App /></StrictMode>);
+}
