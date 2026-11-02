@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isRole } from '../auth/policy.js';
 import { CommerceError } from './calculation.js';
-import type { Actor, CommerceOptions, ConfirmSaleInput, PaymentInput, SaleInput } from './types.js';
+import type { Actor, CommerceOptions, ConfirmSaleInput, PaymentInput, SaleInput, CorrectionInput } from './types.js';
 const identifier={type:'string',pattern:'^[1-9][0-9]{0,19}$'};
 const decimal={type:'string',pattern:'^\\d{1,12}(?:\\.\\d{1,2})?$'};
 const component={type:'object',additionalProperties:false,required:['method','accountId','amount'],properties:{method:{type:'string',enum:['CASH','TRANSFER','DEBIT','CREDIT','QR']},accountId:identifier,amount:decimal,reference:{type:'string',maxLength:191},installments:{type:'integer',minimum:1,maximum:36}}};
@@ -11,14 +11,14 @@ const pages={type:'object',additionalProperties:false,properties:{page:{type:'in
 const key={type:'string',minLength:8,maxLength:120,pattern:'^[A-Za-z0-9._:-]+$'};
 function actor(request:FastifyRequest,reply:FastifyReply,currentUser:CommerceOptions['currentUser']):Actor|undefined{const u=currentUser(request);if(!u||!isRole(u.role.code)){reply.code(401).send({message:'Iniciá sesión para continuar.'});return;}return{id:u.id,role:{code:u.role.code}};}
 
-function strictBody(kind:'quote'|'sale'|'payment'|'policy') {
+function strictBody(kind:'quote'|'sale'|'payment'|'policy'|'correction') {
  return async (request:FastifyRequest,reply:FastifyReply) => {
   const reject=()=>reply.code(400).send({code:'INVALID_FIELDS',message:'Revisá los campos: importes, cantidades e identificadores deben ser texto.'});
   const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
   const valid=(value:Record<string,unknown>,allowed:string[],strings:string[])=>Object.keys(value).every(k=>allowed.includes(k))&&strings.every(k=>value[k]===undefined||typeof value[k]==='string');
   if(!object(request.body))return;
   const data=request.body;
-  const fields=kind==='policy'?['cashDiscountPercent','reason']:kind==='payment'?['customerId','shiftId','idempotencyKey','components','allocations']:kind==='sale'?['customerId','shiftId','idempotencyKey','quoteHash','lines','payments']:['customerId','lines','payments'];
+  const fields=kind==='correction'?['reason','idempotencyKey','shiftId']:kind==='policy'?['cashDiscountPercent','reason']:kind==='payment'?['customerId','shiftId','idempotencyKey','components','allocations']:kind==='sale'?['customerId','shiftId','idempotencyKey','quoteHash','lines','payments']:['customerId','lines','payments'];
   if(!valid(data,fields,fields.filter(k=>!['components','allocations','lines','payments'].includes(k))))return reject();
   if(Array.isArray(data.lines)&&data.lines.some(value=>object(value)&&!valid(value,['skuId','quantity','manualDiscountPercent'],['skuId','quantity','manualDiscountPercent'])))return reject();
   for(const key of ['components','payments']){
@@ -31,6 +31,9 @@ function strictBody(kind:'quote'|'sale'|'payment'|'policy') {
 
 export function registerCommerce(app:FastifyInstance,{store,currentUser}:CommerceOptions){
  async function handle<T>(request:FastifyRequest,reply:FastifyReply,work:(u:Actor)=>Promise<T>){const u=actor(request,reply,currentUser);if(!u)return;reply.header('Cache-Control','no-store');try{return await work(u);}catch(error){if(error instanceof CommerceError)return reply.code(error.statusCode).send({code:error.code,message:error.message});throw error;}}
+ const correctionSchema={params:{type:'object',additionalProperties:false,required:['id'],properties:{id:identifier}},body:{type:'object',additionalProperties:false,required:['reason','idempotencyKey'],properties:{reason:{type:'string',minLength:3,maxLength:255},idempotencyKey:key,shiftId:identifier}}};
+ app.post<{Params:{id:string};Body:CorrectionInput}>('/sales/:id/cancel',{preValidation:strictBody('correction'),config:{permission:'sales.correct'},schema:correctionSchema},(req,reply)=>handle(req,reply,u=>{if(!store.cancelSale)throw new CommerceError(503,'UNAVAILABLE','Corrección no disponible.');return store.cancelSale(req.params.id,req.body,u);}));
+ app.post<{Params:{id:string};Body:CorrectionInput}>('/payments/:id/reverse',{preValidation:strictBody('correction'),config:{permission:'sales.correct'},schema:correctionSchema},(req,reply)=>handle(req,reply,u=>{if(!store.reversePayment)throw new CommerceError(503,'UNAVAILABLE','Corrección no disponible.');return store.reversePayment(req.params.id,req.body,u);}));
  app.post<{Body:SaleInput}>('/sales/quote',{preValidation:strictBody('quote'),bodyLimit:65536,config:{permission:'sales.write'},schema:{body:{type:'object',additionalProperties:false,required:['lines','payments'],properties:saleProperties}}},(req,reply)=>handle(req,reply,u=>store.quote(req.body,u)));
  app.post<{Body:ConfirmSaleInput}>('/sales',{preValidation:strictBody('sale'),bodyLimit:65536,config:{permission:'sales.write'},schema:{body:{type:'object',additionalProperties:false,required:['lines','payments','shiftId','idempotencyKey','quoteHash'],properties:{...saleProperties,shiftId:identifier,idempotencyKey:key,quoteHash:{type:'string',pattern:'^[a-f0-9]{64}$'}}}}},(req,reply)=>handle(req,reply,u=>store.confirm(req.body,u)));
  app.post<{Body:PaymentInput}>('/payments',{preValidation:strictBody('payment'),bodyLimit:65536,config:{permission:'payments.write'},schema:{body:{type:'object',additionalProperties:false,required:['shiftId','idempotencyKey','components','allocations'],properties:{customerId:identifier,shiftId:identifier,idempotencyKey:key,components:{type:'array',minItems:1,maxItems:10,items:component},allocations:{type:'array',minItems:1,maxItems:200,items:{type:'object',additionalProperties:false,required:['collectibleId','amount'],properties:{collectibleId:identifier,amount:decimal}}}}}}},(req,reply)=>handle(req,reply,u=>store.collect(req.body,u)));

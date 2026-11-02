@@ -42,7 +42,7 @@ export function registerAuth(app: FastifyInstance, options: AuthOptions) {
     if ((request.method === 'GET' && ['/health', '/ready'].includes(path)) || (request.method === 'POST' && path === '/auth/login')) return;
     const token = request.cookies[cookieName];
     const session = token && /^[a-f0-9]{64}$/.test(token) ? await store.findSession(hash(token)) : null;
-    if (!session || session.revokedAt || session.expiresAt <= new Date() || !session.user.active || !isRole(session.user.role.code)) {
+    if (!session || session.revokedAt || session.expiresAt <= new Date() || !session.user.active || session.user.deletedAt || !isRole(session.user.role.code)) {
       clearCookie(reply); return reply.code(401).send({ message: 'Iniciá sesión para continuar.' });
     }
     sessions.set(request, session);
@@ -61,7 +61,7 @@ export function registerAuth(app: FastifyInstance, options: AuthOptions) {
     if (!allowed) return reply.code(429).header('Retry-After', '900').send({ message: 'Demasiados intentos. Esperá unos minutos.' });
     const user = await store.findUser(login);
     const correct = await verifyPassword(user?.passwordHash ?? await dummyHash, request.body.password);
-    if (!correct || !user?.active || !isRole(user.role.code)) return reply.code(401).send({ message: 'Usuario o contraseña incorrectos.' });
+    if (!correct || !user?.active || user.deletedAt || !isRole(user.role.code)) return reply.code(401).send({ message: 'Usuario o contraseña incorrectos.' });
     const fresh = sessionInput(user.id);
     if (!await store.createSession(fresh.input, user.passwordHash)) return reply.code(401).send({ message: 'Usuario o contraseña incorrectos.' });
     const previous = request.cookies[cookieName];
@@ -85,12 +85,19 @@ export function registerAuth(app: FastifyInstance, options: AuthOptions) {
     if (!user) return reply.code(409).send({ message: 'No se pudo crear el usuario.' });
     return reply.code(201).send({ user: userDto(user) });
   });
-  app.patch<{ Params: { id: string }; Body: { active?: boolean; role?: string } }>('/admin/users/:id', { config: { permission: 'users.manage' }, schema: { params: { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: '^[1-9][0-9]{0,19}$' } } }, body: { type: 'object', additionalProperties: false, minProperties: 1, properties: { active: { type: 'boolean' }, role: { type: 'string', enum: roles } } } } }, async (request, reply) => {
+  app.patch<{ Params: { id: string }; Body: { active?: boolean; role?: string; login?: string; reason?: string } }>('/admin/users/:id', { config: { permission: 'users.manage' }, schema: { params: { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: '^[1-9][0-9]{0,19}$' } } }, body: { type: 'object', additionalProperties: false, minProperties: 1, properties: { login: loginBody.properties.login, reason: { type: 'string', minLength: 3, maxLength: 255 }, active: { type: 'boolean' }, role: { type: 'string', enum: roles } } } } }, async (request, reply) => {
     if (BigInt(request.params.id) > 18446744073709551615n) return reply.code(400).send({ message: 'Usuario no válido.' });
-    const patch = { ...(request.body.active !== undefined ? { active: request.body.active } : {}), ...(request.body.role && isRole(request.body.role) ? { role: request.body.role } : {}) };
+    if (request.body.reason !== undefined && request.body.reason.trim().length < 3) return reply.code(400).send({ message: 'Ingresá un motivo de al menos tres caracteres.' });
+    if (Object.keys(request.body).every(key => key === 'reason')) return reply.code(400).send({ message: 'Ingresá un cambio.' });
+    const patch = { ...(request.body.login !== undefined ? { login: normalizeLogin(request.body.login) } : {}), ...(request.body.reason ? { reason: request.body.reason.trim() } : {}), ...(request.body.active !== undefined ? { active: request.body.active } : {}), ...(request.body.role && isRole(request.body.role) ? { role: request.body.role } : {}) };
     const user = await store.updateUser(BigInt(request.params.id), patch, sessions.get(request)!.user.id);
     if (!user) return reply.code(409).send({ message: 'No se pudo modificar el usuario. Conservá un superadmin activo.' });
     return { user: userDto(user) };
+  });
+  app.delete<{ Params: { id: string }; Body: { reason: string } }>('/admin/users/:id', { config: { permission: 'users.manage' }, schema: { params: { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: '^[1-9][0-9]{0,19}$' } } }, body: { type: 'object', additionalProperties: false, required: ['reason'], properties: { reason: { type: 'string', minLength: 3, maxLength: 255 } } } } }, async (request, reply) => {
+    if (BigInt(request.params.id) > 18446744073709551615n || request.body.reason.trim().length < 3) return reply.code(400).send({ message: 'Revisá el usuario y el motivo.' });
+    if (!await store.deleteUser(BigInt(request.params.id), request.body.reason.trim(), sessions.get(request)!.user.id)) return reply.code(409).send({ message: 'No se pudo borrar el usuario. Conservá un superadmin activo y tu propio acceso.' });
+    return reply.code(204).send();
   });
   return (request: FastifyRequest) => sessions.get(request)?.user ?? null;
 }

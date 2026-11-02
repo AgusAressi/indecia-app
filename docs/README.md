@@ -51,3 +51,5 @@ Pendientes Payway: migración real el día anterior al uso en local; no son requ
 - [Productos: importación aprobada y actualización local](21-productos-importacion-aprobada.md)
 
 - [Clasificar los productos entre Granel (kg) y Unidad](22-clasificacion-unidad-granel.md)
+
+[ABM y correcciones auditadas](24-abm-y-correcciones.md).

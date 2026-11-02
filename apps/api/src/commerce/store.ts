@@ -1,5 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
+import { cancelSale, reversePayment } from './corrections.js';
 import { runOperation, lockAccounts, assertInitializedAccount } from '../treasury/operation.js';
 import { CommerceError, amount, bad, businessDate, calculateQuote, cents, id, percent, exactProduct, type PricedSku } from './calculation.js';
 import type { Actor, CommerceStore, SaleInput, ComponentInput, Quote, PaymentInput } from './types.js';
@@ -7,6 +8,13 @@ type Tx=Prisma.TransactionClient;
 const methods=['CASH','TRANSFER','DEBIT','CREDIT','QR'] as const;
 function fail(status:number,code:string,message:string):never {throw new CommerceError(status,code,message);}
 const dateValue=(s:string)=>new Date(s+'T00:00:00.000Z');
+// People ABM locks Person before Customer; use the same order while checking eligibility.
+async function lockCustomerPerson(tx:Tx,customerId:string){
+ const customer=await tx.customer.findUnique({where:{id:id(customerId)},select:{personId:true}});
+ if(!customer)bad('CUSTOMER_UNAVAILABLE','Cliente no disponible.');
+ await tx.$queryRaw`SELECT id FROM Person WHERE id=${customer!.personId} FOR UPDATE`;
+ await tx.$queryRaw`SELECT id FROM Customer WHERE id=${id(customerId)} FOR UPDATE`;
+}
 async function quoteData(tx:Tx,input:SaleInput):Promise<Quote>{
  let list='0';
  if(input.customerId){const customer=await tx.customer.findUnique({where:{id:id(input.customerId)},include:{person:true,priceList:true}});if(!customer||!customer.person.active)fail(400,'CUSTOMER_UNAVAILABLE','Cliente no disponible.');if(customer.priceList?.active){if(customer.priceList.surchargePercent.gt(0))fail(409,'SURCHARGE_NOT_CONFIGURED','Esta lista tiene un recargo que requiere configuración antes de vender.');list=customer.priceList.discountPercent.toString();}}
@@ -41,8 +49,9 @@ export async function postPayment(tx:Tx,input:Omit<PaymentInput,'idempotencyKey'
  if(new Set(input.allocations.map(a=>a.collectibleId)).size!==input.allocations.length)bad('DUPLICATE_ALLOCATION','No repitas una venta en el cobro.');
  const total=input.components.reduce((s,c)=>s.plus(amount(c.amount)),new Prisma.Decimal(0));const applied=input.allocations.reduce((s,a)=>s.plus(amount(a.amount)),new Prisma.Decimal(0));if(!total.eq(applied))bad('PAYMENT_NOT_ALLOCATED','El cobro debe aplicarse completo, sin anticipos ni sobrantes.');
  const shift=await lockShift(tx,input.shiftId,actor);await paymentAccounts(tx,input.components,shift);
+ if(input.customerId)await lockCustomerPerson(tx,input.customerId);
  const ids=input.allocations.map(a=>id(a.collectibleId)).sort((a,b)=>a<b?-1:a>b?1:0);await tx.$queryRaw`SELECT id FROM Collectible WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
- for(const allocation of input.allocations){const collectible=await tx.collectible.findUnique({where:{id:id(allocation.collectibleId)},include:{paymentAllocation_collectible:true,sale:true}});if(!collectible)bad('COLLECTIBLE_UNAVAILABLE','Venta pendiente no disponible.');
+ for(const allocation of input.allocations){const collectible=await tx.collectible.findUnique({where:{id:id(allocation.collectibleId)},include:{paymentAllocation_collectible:{where:{receipt:{reversedAt:null}}},sale:true}});if(!collectible||collectible.sale?.cancelledAt)bad('COLLECTIBLE_UNAVAILABLE','Venta pendiente no disponible.');
   if(collectible!.currency!=='ARS'||(input.customerId?collectible!.customerId!==id(input.customerId):collectible!.customerId!==null))bad('CUSTOMER_MISMATCH','Las ventas del cobro deben pertenecer al mismo cliente.');
   if(!input.customerId&&(!collectible!.sale||collectible!.sale.sellerId!==actor.id||collectible!.sale.businessDate.getTime()!==dateValue(businessDate()).getTime()))fail(403,'ANONYMOUS_COLLECTION_SCOPE','No podés cobrar esa venta sin cliente identificado.');
   const previous=collectible!.paymentAllocation_collectible.reduce((s,a)=>s.plus(a.amount),new Prisma.Decimal(0));if(amount(allocation.amount).gt(collectible!.amount.minus(previous)))bad('OVERPAYMENT','El cobro supera el saldo pendiente.');
@@ -54,14 +63,16 @@ export async function postPayment(tx:Tx,input:Omit<PaymentInput,'idempotencyKey'
  await tx.auditEvent.create({data:{actorId:actor.id,action:'payment.created',entity:'PaymentReceipt',entityId:String(receipt.id),changes:{total:cents(total),components:input.components.length,allocations:input.allocations.length}}});
  return {id:String(receipt.id),total:cents(total),customerId:input.customerId??null,receivedAt:receipt.receivedAt.toISOString(),components:input.components.map(c=>({method:c.method,amount:cents(amount(c.amount))})),allocations:input.allocations};
 }
-function saleDto(s:any){const paid=s.collectible_sale?.paymentAllocation_collectible.reduce((sum:Prisma.Decimal,p:{amount:Prisma.Decimal})=>sum.plus(p.amount),new Prisma.Decimal(0))??new Prisma.Decimal(0);return{id:String(s.id),number:s.number,businessDate:s.businessDate.toISOString().slice(0,10),customerId:s.customerId?String(s.customerId):null,customerName:s.customer?.person.name??'Consumidor final',sellerId:String(s.sellerId),shiftId:String(s.shiftId),total:cents(s.total),paid:cents(paid),pending:cents(s.total.minus(paid)),lines:s.saleLine_sale?.map((l:any)=>({skuId:String(l.skuId),name:l.nameSnapshot,unit:l.unitSnapshot,quantity:l.quantity.toString(),unitPrice:l.unitPrice.toString(),netAmount:l.netAmount.toString()}))??[]};}
-const saleInclude={customer:{include:{person:true}},saleLine_sale:true,collectible_sale:{include:{paymentAllocation_collectible:true}}} as const;
+function saleDto(s:any){const paid=s.collectible_sale?.paymentAllocation_collectible.reduce((sum:Prisma.Decimal,p:{amount:Prisma.Decimal})=>sum.plus(p.amount),new Prisma.Decimal(0))??new Prisma.Decimal(0);return{id:String(s.id),number:s.number,businessDate:s.businessDate.toISOString().slice(0,10),customerId:s.customerId?String(s.customerId):null,customerName:s.customer?.person.name??'Consumidor final',sellerId:String(s.sellerId),shiftId:String(s.shiftId),total:cents(s.total),paid:cents(paid),pending:s.cancelledAt?'0.00':cents(s.total.minus(paid)),cancelledAt:s.cancelledAt?.toISOString()??null,lines:s.saleLine_sale?.map((l:any)=>({skuId:String(l.skuId),name:l.nameSnapshot,unit:l.unitSnapshot,quantity:l.quantity.toString(),unitPrice:l.unitPrice.toString(),netAmount:l.netAmount.toString()}))??[]};}
+const saleInclude={customer:{include:{person:true}},saleLine_sale:true,collectible_sale:{include:{paymentAllocation_collectible:{where:{receipt:{reversedAt:null}}}}}} as const;
 export function prismaCommerceStore(db:PrismaClient):CommerceStore{return{
+ cancelSale:(value,input,actor)=>cancelSale(db,value,input,actor),
+ reversePayment:(value,input,actor)=>reversePayment(db,value,input,actor),
  quote:(input)=>db.$transaction(tx=>quoteData(tx,input)),
  async confirm(input,actor){return runOperation(db,actor,'sale.confirm',input.idempotencyKey,input,async(tx,ctx)=>{
   const shiftRead=await tx.shift.findUnique({where:{id:id(input.shiftId)}});if(!shiftRead)fail(409,'OPEN_SHIFT_REQUIRED','Necesitás abrir tu turno.');await lockAccounts(tx,[shiftRead!.accountId,...input.payments.map(p=>id(p.accountId))]);const shift=await lockShift(tx,input.shiftId,ctx.actor);
   const skuIds=input.lines.map(l=>id(l.skuId)).sort((a,b)=>a<b?-1:a>b?1:0);await tx.$queryRaw`SELECT id FROM Sku WHERE id IN (${Prisma.join(skuIds)}) ORDER BY id FOR UPDATE`;
-  if(input.customerId)await tx.$queryRaw`SELECT id FROM Customer WHERE id=${id(input.customerId)} FOR UPDATE`;
+  if(input.customerId)await lockCustomerPerson(tx,input.customerId);
   const quote=await quoteData(tx,input);if(quote.quoteHash!==input.quoteHash)fail(409,'QUOTE_CHANGED','Los precios o condiciones cambiaron. Revisá la venta nuevamente.');if(new Prisma.Decimal(quote.overpaid).gt(0))bad('OVERPAYMENT','El pago supera el total. Ajustá los medios de pago.');
   if(new Prisma.Decimal(quote.pending).gt(0)){if(!input.customerId)bad('CUSTOMER_REQUIRED','Seleccioná un cliente habilitado para dejar saldo pendiente.');const customer=await tx.customer.findUnique({where:{id:id(input.customerId!)},include:{person:true}});if(!customer?.creditEnabled||!customer.person.active)bad('CREDIT_NOT_ENABLED','El cliente no tiene cuenta corriente habilitada.');}
   await paymentAccounts(tx,input.payments,shift);
@@ -80,19 +91,19 @@ export function prismaCommerceStore(db:PrismaClient):CommerceStore{return{
  async collections(query){
   if(!query.customerId&&!query.number)bad('COLLECTION_FILTER_REQUIRED','Elegí un cliente o ingresá el número exacto de venta.');
   return db.$transaction(async tx=>{
-   const clauses:Prisma.Sql[]=[Prisma.sql`c.currency='ARS'`,Prisma.sql`c.amount > COALESCE((SELECT SUM(a.amount) FROM PaymentAllocation a WHERE a.collectibleId=c.id),0)`];
+   const clauses:Prisma.Sql[]=[Prisma.sql`(c.saleId IS NULL OR EXISTS(SELECT 1 FROM Sale s WHERE s.id=c.saleId AND s.cancelledAt IS NULL))`,Prisma.sql`c.currency='ARS'`,Prisma.sql`c.amount > COALESCE((SELECT SUM(a.amount) FROM PaymentAllocation a JOIN PaymentReceipt r ON r.id=a.receiptId WHERE a.collectibleId=c.id AND r.reversedAt IS NULL),0)`];
    if(query.customerId)clauses.push(Prisma.sql`c.customerId=${id(query.customerId)}`);
    if(query.number)clauses.push(Prisma.sql`EXISTS(SELECT 1 FROM Sale s WHERE s.id=c.saleId AND s.number=${query.number} AND s.status='CONFIRMED')`);
    if(query.afterId)clauses.push(Prisma.sql`c.id>${id(query.afterId)}`);
    // Filter pending amounts before limiting: settled historical rows must not hide later debt.
    const selected=await tx.$queryRaw<{id:bigint}[]>(Prisma.sql`SELECT c.id FROM Collectible c WHERE ${Prisma.join(clauses,' AND ')} ORDER BY c.id ASC LIMIT 201`);
    const wanted=selected.slice(0,200).map(row=>row.id);
-   const rows=await tx.collectible.findMany({where:{id:{in:wanted}},include:{sale:true,customer:{include:{person:true}},paymentAllocation_collectible:true},orderBy:{id:'asc'}});
+   const rows=await tx.collectible.findMany({where:{id:{in:wanted}},include:{sale:true,customer:{include:{person:true}},paymentAllocation_collectible:{where:{receipt:{reversedAt:null}}}},orderBy:{id:'asc'}});
    const collectibles=rows.map(r=>{const paid=r.paymentAllocation_collectible.reduce((sum,allocation)=>sum.plus(allocation.amount),new Prisma.Decimal(0));return{id:String(r.id),number:r.sale?.number??'Saldo inicial',customerId:r.customerId?String(r.customerId):null,name:r.customer?.person.name??'Consumidor final',amount:cents(r.amount),pending:cents(r.amount.minus(paid))};});
    return{collectibles,hasMore:selected.length>200,nextCursor:selected.length>200&&wanted.length?String(wanted[wanted.length-1]):null};
   },{isolationLevel:'RepeatableRead'});
  },
- async payments(query,actor){let where:Prisma.PaymentReceiptWhereInput={};if(actor.role.code==='SELLER'){const date=businessDate();const start=new Date(date+'T03:00:00.000Z'),end=new Date(start.getTime()+86400000);where={authorId:actor.id,receivedAt:{gte:start,lt:end}};}const[rows,total]=await db.$transaction([db.paymentReceipt.findMany({where,orderBy:{id:'desc'},skip:(query.page-1)*query.pageSize,take:query.pageSize,include:{paymentComponent_receipt:true,paymentAllocation_receipt:true}}),db.paymentReceipt.count({where})]);return{payments:rows.map(r=>({id:String(r.id),total:cents(r.total),receivedAt:r.receivedAt.toISOString(),customerId:r.customerId?String(r.customerId):null,components:r.paymentComponent_receipt.map(c=>({method:c.method,amount:cents(c.amount)})),allocations:r.paymentAllocation_receipt.map(a=>({collectibleId:String(a.collectibleId),amount:cents(a.amount)}))})),total,...query};},
+ async payments(query,actor){let where:Prisma.PaymentReceiptWhereInput={};if(actor.role.code==='SELLER'){const date=businessDate();const start=new Date(date+'T03:00:00.000Z'),end=new Date(start.getTime()+86400000);where={authorId:actor.id,receivedAt:{gte:start,lt:end}};}const[rows,total]=await db.$transaction([db.paymentReceipt.findMany({where,orderBy:{id:'desc'},skip:(query.page-1)*query.pageSize,take:query.pageSize,include:{paymentComponent_receipt:true,paymentAllocation_receipt:{include:{collectible:{include:{sale:true}}}}}}),db.paymentReceipt.count({where})]);return{payments:rows.map(r=>({id:String(r.id),total:cents(r.total),reversedAt:r.reversedAt?.toISOString()??null,receivedAt:r.receivedAt.toISOString(),customerId:r.customerId?String(r.customerId):null,components:r.paymentComponent_receipt.map(c=>({method:c.method,amount:cents(c.amount)})),allocations:r.paymentAllocation_receipt.map(a=>({collectibleId:String(a.collectibleId),number:a.collectible.sale?.number??'Saldo inicial',amount:cents(a.amount)}))})),total,...query};},
  async customers(q){const rows=await db.customer.findMany({where:{person:{active:true,...(q?{name:{contains:q}}:{})}},include:{person:true,priceList:true},orderBy:{person:{name:'asc'}},take:50});return{customers:rows.map(c=>({id:String(c.id),personId:String(c.personId),name:c.person.name,creditEnabled:c.creditEnabled,discountPercent:c.priceList?.active?c.priceList.discountPercent.toString():'0'}))};},
  async options(){const rows=await db.account.findMany({where:{active:true,currency:'ARS',kind:{in:['PETTY_CASH','BANK','PROCESSOR_PENDING']}},include:{accountOpening_account:{select:{id:true},take:1}},orderBy:{name:'asc'}});return{accounts:rows.filter(a=>a.accountOpening_account.length>0).map(a=>({id:String(a.id),code:a.code,name:a.name,kind:a.kind,methods:a.kind==='PETTY_CASH'?['CASH']:a.kind==='BANK'?['TRANSFER']:['DEBIT','CREDIT','QR']}))};},
  async policy(){const p=await db.commercePolicy.findUnique({where:{id:'MAIN'}});return{cashDiscountPercent:p?.cashDiscountPercent.toString()??'0'};},

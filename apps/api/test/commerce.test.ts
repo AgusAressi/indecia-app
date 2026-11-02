@@ -97,3 +97,36 @@ test('policy rejects blank audit reasons before writing configuration',async()=>
  const store=prismaCommerceStore({} as PrismaClient);
  await assert.rejects(()=>store.setPolicy('5','   ',{id:1n,role:{code:'ADMIN'}}),throwsCode('REASON_REQUIRED'));
 });
+
+test('financial corrections require privileged session and reject untrusted fields before store calls',async()=>{
+ let calls=0;
+ for(const role of ['SELLER','ADMIN'] as const){
+  const auth=authFixture(role),commerce=commerceFixture();
+  commerce.store.cancelSale=async()=>{calls++;return{sale:{id:'1'}};};
+  commerce.store.reversePayment=async()=>{calls++;return{payment:{id:'1'}};};
+  const app=buildApp({checkDatabase:async()=>{},auth:{store:auth.store,publicOrigin:'https://indecia.test',secureCookies:true},commerce:commerce.store});
+  try{
+   const payload={reason:'Error de carga',idempotencyKey:'test-correction-123'};
+   for(const url of ['/sales/1/cancel','/payments/1/reverse']){
+    const before=calls;
+    assert.equal((await app.inject({method:'POST',url,headers:auth.headers,payload})).statusCode,role==='ADMIN'?200:403);
+    assert.equal(calls,before+(role==='ADMIN'?1:0));
+    if(role==='ADMIN'){
+     assert.equal((await app.inject({method:'POST',url,headers:auth.headers,payload:{...payload,amount:'0'}})).statusCode,400);
+     assert.equal((await app.inject({method:'POST',url,headers:auth.headers,payload:{...payload,shiftId:1}})).statusCode,400);
+     assert.equal((await app.inject({method:'POST',url,headers:{...auth.headers,'x-csrf-token':'bad'},payload})).statusCode,403);
+     assert.equal(calls,before+1);
+    }
+   }
+  }finally{await app.close();}
+ }
+});
+
+test('financial corrections reject blank audit reasons before database work',async()=>{
+ const {cancelSale,reversePayment}=await import('../src/commerce/corrections.js');
+ const {correctClosedShift}=await import('../src/treasury/corrections.js');
+ const actor={id:1n,role:{code:'ADMIN' as const}},input={reason:'   ',idempotencyKey:'test-correction-123'};
+ await assert.rejects(()=>cancelSale({} as PrismaClient,'1',input,actor),throwsCode('REASON_REQUIRED'));
+ await assert.rejects(()=>reversePayment({} as PrismaClient,'1',input,actor),throwsCode('REASON_REQUIRED'));
+ await assert.rejects(()=>correctClosedShift({} as PrismaClient,'1',{...input,shiftId:'2',amount:'1'},actor),throwsCode('REASON_REQUIRED'));
+});

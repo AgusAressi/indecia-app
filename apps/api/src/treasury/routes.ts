@@ -1,7 +1,7 @@
 import type {FastifyInstance,FastifyReply,FastifyRequest} from 'fastify';
 import {isRole} from '../auth/policy.js';
 import {DomainError,requireId} from './money.js';
-import {accountKinds,type TreasuryStore,type Actor,type AccountInput,type OpeningInput,type OpenShiftInput,type CloseShiftInput,type TransferInput,type AdjustmentInput} from './store.js';
+import {accountKinds,type TreasuryStore,type Actor,type AccountInput,type AccountUpdateInput,type AccountDeleteInput,type OpeningInput,type OpenShiftInput,type CloseShiftInput,type TransferInput,type AdjustmentInput} from './store.js';
 export {prismaTreasuryStore} from './store.js';
 export type {TreasuryStore} from './store.js';
 interface Options{store:TreasuryStore;currentUser:(request:FastifyRequest)=>{id:bigint;role:{code:string}}|undefined;}
@@ -14,13 +14,15 @@ function body(properties:Record<string,unknown>,required:string[]){return{type:'
 function strict(keys:string[],strings:string[]=[]){return async(request:FastifyRequest,reply:FastifyReply)=>{
  const value=request.body;if(!value||typeof value!=='object'||Array.isArray(value))return;
  const data=value as Record<string,unknown>;
- if(Object.keys(data).some(k=>!keys.includes(k))||strings.some(k=>data[k]!==undefined&&typeof data[k]!=='string'))return reply.code(400).send({code:'INVALID_FIELDS',message:'Revisá los campos de la operación; importes e identificadores deben ser texto.'});
+ if(Object.keys(data).some(k=>!keys.includes(k))||strings.some(k=>data[k]!==undefined&&typeof data[k]!=='string')||(data.active!==undefined&&typeof data.active!=='boolean'))return reply.code(400).send({code:'INVALID_FIELDS',message:'Revisá los campos de la operación; importes e identificadores deben ser texto.'});
 };}
 async function respond<T>(reply:FastifyReply,work:()=>Promise<T>){try{return await work();}catch(error){if(error instanceof DomainError)return reply.code(error.statusCode).send({code:error.code,message:error.message});throw error;}}
 export function registerTreasury(app:FastifyInstance,{store,currentUser}:Options){
  const actor=(request:FastifyRequest):Actor=>{const a=currentUser(request);if(!a||!isRole(a.role.code))throw new DomainError(401,'SESSION_REQUIRED','Iniciá sesión para continuar.');return{id:a.id,role:{code:a.role.code}};};
  app.get('/accounts',{config:{permission:'finance.read'}},async(request,reply)=>{reply.header('Cache-Control','no-store');return respond(reply,()=>store.accounts(actor(request)));});
  app.post<{Body:AccountInput}>('/accounts',{config:{permission:'config.manage'},preValidation:strict(['code','name','kind','openingBalance','cutoff','idempotencyKey'],['code','name','kind','openingBalance','cutoff','idempotencyKey']),schema:{body:body({code:text(40),name:text(),kind:{type:'string',enum:accountKinds},openingBalance:amount,cutoff:text(40),idempotencyKey:key},['code','name','kind','idempotencyKey'])}},async(request,reply)=>respond(reply,()=>store.createAccount(request.body,actor(request))));
+ app.patch<{Params:{id:string};Body:AccountUpdateInput}>('/accounts/:id',{config:{permission:'config.manage'},preValidation:strict(['code','name','kind','active','reason','idempotencyKey'],['code','name','kind','reason','idempotencyKey']),schema:{params:idParams,body:body({code:text(40),name:text(),kind:{type:'string',enum:accountKinds},active:{type:'boolean'},reason:text(255),idempotencyKey:key},['reason','idempotencyKey'])}},async(request,reply)=>respond(reply,()=>store.updateAccount(requireId(request.params.id),request.body,actor(request))));
+ app.delete<{Params:{id:string};Body:AccountDeleteInput}>('/accounts/:id',{config:{permission:'config.manage'},preValidation:strict(['reason','idempotencyKey'],['reason','idempotencyKey']),schema:{params:idParams,body:body({reason:text(255),idempotencyKey:key},['reason','idempotencyKey'])}},async(request,reply)=>respond(reply,()=>store.deleteAccount(requireId(request.params.id),request.body,actor(request))));
  app.post<{Params:{id:string};Body:OpeningInput}>('/accounts/:id/opening',{config:{permission:'config.manage'},preValidation:strict(['amount','cutoff','idempotencyKey'],['amount','cutoff','idempotencyKey']),schema:{params:idParams,body:body({amount,cutoff:text(40),idempotencyKey:key},['amount','cutoff','idempotencyKey'])}},async(request,reply)=>respond(reply,()=>store.initializeAccount(requireId(request.params.id),request.body,actor(request))));
  app.get('/cash/options',{config:{permission:'shifts.read.own'}},async(request,reply)=>{reply.header('Cache-Control','no-store');return respond(reply,()=>store.options(actor(request)));});
  app.get('/cash/shifts/current',{config:{permission:'shifts.read.own'}},async(request,reply)=>{reply.header('Cache-Control','no-store');return respond(reply,()=>store.currentShift(actor(request)));});
