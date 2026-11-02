@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { Button } from './Button';
 import { OverlayHostContext } from './overlayContext';
 import './components.css';
+import { cx } from './cx';
 
 /** Panel modal controlado con foco atrapado y restauración al cerrar. */
 export type SidePanelProps = {
@@ -25,6 +26,10 @@ export type SidePanelProps = {
   children: ReactNode;
   /** Acciones fijas al pie. */
   footer?: ReactNode;
+  /** Presentación centrada para formularios; panel lateral por defecto. */
+  presentation?: 'panel' | 'modal';
+  /** Clase opcional del contenedor del diálogo. */
+  className?: string;
 };
 
 const focusableSelector = 'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])';
@@ -32,7 +37,7 @@ function focusables(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(focusableSelector)).filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0 && !element.closest('[inert]'));
 }
 
-export function SidePanel({ open, onClose, title, description, side = 'right', width = 500, preventClose = false, children, footer }: SidePanelProps) {
+export function SidePanel({ open, onClose, title, description, side = 'right', width = 500, preventClose = false, children, footer, presentation = 'panel', className }: SidePanelProps) {
   const titleId = useId();
   const descriptionId = useId();
   const shell = useRef<HTMLDivElement>(null);
@@ -99,11 +104,11 @@ export function SidePanel({ open, onClose, title, description, side = 'right', w
 
   if (!present) return null;
   return createPortal(<OverlayHostContext.Provider value={shell}>
-    <div ref={shell} className="ui-panel-shell" data-open={entered && open} inert={!open}>
+    <div ref={shell} className="ui-panel-shell" data-presentation={presentation} data-open={entered && open} inert={!open}>
       <div className="ui-panel-overlay" aria-hidden="true" onClick={() => { if (!callbacks.current.preventClose) callbacks.current.onClose(); }} />
-      <section ref={panel} className="ui-panel" data-side={side} style={{ '--ui-panel-width': `${width}px` } as CSSProperties} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} tabIndex={-1}>
+      <section ref={panel} className={cx('ui-panel', className)} data-side={side} style={{ '--ui-panel-width': `${width}px` } as CSSProperties} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} tabIndex={-1}>
         <header className="ui-panel-header"><div><h2 id={titleId} className="ui-panel-title">{title}</h2>{description && <p id={descriptionId} className="ui-panel-description">{description}</p>}</div>
-          <Button variant="tertiary" aria-label="Cerrar panel" disabled={preventClose} onClick={onClose}><X size={16} strokeWidth={1.6} aria-hidden="true" /></Button>
+          <Button variant="tertiary" aria-label={presentation === 'modal' ? 'Cerrar modal' : 'Cerrar panel'} disabled={preventClose} onClick={onClose}><X size={16} strokeWidth={1.6} aria-hidden="true" /></Button>
         </header>
         <div className="ui-panel-body">{children}</div>
         {footer && <footer className="ui-panel-footer">{footer}</footer>}

@@ -11,6 +11,7 @@ import { Procurement } from './Procurement';
 import { ChartColumn, HandCoins, House, Landmark, LogOut, Package, Receipt, Settings, ShieldCheck, ShoppingCart, Truck, Users, Wallet, LockKeyhole, type LucideIcon } from 'lucide-react';
 import { Sidebar, type SidebarItem, type SidebarSection } from './ui';
 import './app-nav.css';
+import './modules.css';
 
 const roleNames: Record<Role, string> = { SUPERADMIN: 'Superadministrador', ADMIN: 'Administrador', SELLER: 'Vendedor' };
 type Section = 'home' | 'users' | 'people' | 'products' | 'accounts' | 'cash' | 'sales' | 'collections' | 'purchases' | 'expenses';
@@ -95,20 +96,16 @@ function App() {
     if (financialPending || !item || item.disabled) return;
     if (id === 'home' || id === 'users' || id === 'people' || id === 'products' || id === 'accounts' || id === 'cash' || id === 'sales' || id === 'collections' || id === 'purchases' || id === 'expenses') setSection(id);
   }
-  const peopleVisible = section === 'people' && session.permissions.includes('customers.write') && !session.user.mustChangePassword && !passwordOpen;
-
   return <div className="app-shell ui-app-shell">
     <a className="skip-link" href="#main">Ir al contenido</a>
-    <Sidebar brand={<span className="ui-nav-brand">indecia</span>} sections={navigation} activeId={section} onSelect={selectSection} collapsed={sidebarCollapsed} onCollapsedChange={changeSidebarCollapsed}
+    <Sidebar tone="accent" brand={<span className="ui-nav-brand">indecia</span>} sections={navigation} activeId={section} onSelect={selectSection} collapsed={sidebarCollapsed} onCollapsedChange={changeSidebarCollapsed}
       user={{ name: session.user.login, caption: roleNames[session.user.role], initials: session.user.login.slice(0, 2).toLocaleUpperCase('es-AR') }}
       userActions={[{ id: 'password', label: 'Cambiar contraseña', icon: LockKeyhole, disabled: financialPending, onSelect: () => { if (!financialPending) setPasswordOpen(true); } }, { id: 'logout', label: logoutBusy ? 'Cerrando…' : 'Salir', icon: LogOut, disabled: logoutBusy || financialPending, onSelect: () => { if (!logoutBusy && !financialPending) void logout(); } }]} />
-    <div className={`workspace${peopleVisible ? ' ui-workspace-people' : ''}`}><header className="topbar"><span>Indecia App</span><div className="account-controls"><span><strong>{session.user.login}</strong><small>{roleNames[session.user.role]}</small></span><button className="text-button" disabled={financialPending} onClick={() => setPasswordOpen(true)}>Cambiar contraseña</button><button className="text-button" disabled={logoutBusy || financialPending} onClick={() => void logout()}>{logoutBusy ? 'Cerrando…' : 'Salir'}</button></div></header>
-      <main id="main" className={peopleVisible ? 'ui-people-main' : undefined} tabIndex={-1}>{notice && <p className="message" role="status">{notice}</p>}
+    <div className="workspace ui-workspace"><main id="main" className="ui-main" tabIndex={-1}>{notice && <p className="message" role="status">{notice}</p>}
         {session.user.mustChangePassword || passwordOpen ? <PasswordForm session={session} required={session.user.mustChangePassword} onSuccess={authenticated} onExpired={expired} onCancel={() => setPasswordOpen(false)} /> : section === 'users' && session.permissions.includes('users.manage') ? <UserManagement session={session} onExpired={expired} onRefresh={async () => { try { setSession(await request<Session>('/auth/me')); } catch (error) { expired(error); throw error; } }} /> : section === 'people' && session.permissions.includes('customers.write') ? <People session={session} onExpired={expired} /> : section === 'products' && session.permissions.includes('inventory.read') ? <Products session={session} onExpired={expired} /> : section === 'accounts' && session.permissions.includes('finance.read') ? <Accounts session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'cash' && session.permissions.includes('shifts.read.own') ? <Cash session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'sales' && session.permissions.includes('sales.write') ? <Sales session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'purchases' && session.permissions.includes('procurement.manage') ? <Procurement key="purchases" mode="purchases" session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'expenses' && session.permissions.includes('procurement.manage') ? <Procurement key="expenses" mode="expenses" session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'collections' && session.permissions.includes('payments.write') ? <Collections session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : <>
           <div className="page-heading"><p className="eyebrow">BIENVENIDO A INDECIA</p><h1>Tu espacio de trabajo</h1><p>Ingresaste como {roleNames[session.user.role].toLocaleLowerCase('es-AR')}.</p></div>
           <section className="welcome-panel" aria-labelledby="welcome-title"><div className="welcome-art" aria-hidden="true"><span className="leaf leaf-one" /><span className="leaf leaf-two" /><span className="leaf leaf-three" /><span className="stem" /></div><div><span className="section-tag">PRIMEROS PASOS</span><h2 id="welcome-title">Vamos construyendo Indecia App</h2><p>Tu acceso ya está preparado. Podés gestionar personas y productos, preparar cuentas, abrir tu turno registrar ventas y cobros, gestionar compras, recepciones, gastos y pagos según tu rol. Los demás módulos se irán incorporando.</p>{session.permissions.includes('users.manage') && <button className="primary-button panel-action" disabled={financialPending} onClick={() => setSection('users')}>Administrar usuarios</button>}</div></section>
         </>}
-        <footer className="page-footer">Indecia · Morteros, Córdoba<span>Una gestión más simple.</span></footer>
       </main>
     </div>
   </div>;

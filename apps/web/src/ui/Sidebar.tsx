@@ -47,6 +47,8 @@ export type SidebarProps = {
   collapsed: boolean;
   /** Solicita expandir o colapsar el sidebar. */
   onCollapsedChange: (collapsed: boolean) => void;
+  /** Fondo neutro o verde de la marca. */
+  tone?: 'neutral' | 'accent';
 };
 
 function NavigationSection({ section, collapsed, activeId, onSelect }: { section: SidebarSection; collapsed: boolean; activeId: string; onSelect: (id: string) => void }) {
@@ -66,7 +68,7 @@ function NavigationSection({ section, collapsed, activeId, onSelect }: { section
   </div>;
 }
 
-export function Sidebar({ brand, sections, activeId, onSelect, user, userActions = [], collapsed, onCollapsedChange }: SidebarProps) {
+export function Sidebar({ brand, sections, activeId, onSelect, user, userActions = [], collapsed, onCollapsedChange, tone = 'neutral' }: SidebarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => {
     const media = window.matchMedia('(min-width: 768px)');
@@ -77,7 +79,7 @@ export function Sidebar({ brand, sections, activeId, onSelect, user, userActions
 
   function content(compact: boolean, mobile: boolean) {
     const userContent = <><span className="ui-avatar" aria-hidden="true">{user.initials}</span>{!compact && <span className="ui-sidebar-user-text"><strong>{user.name}</strong>{user.caption && <small>{user.caption}</small>}</span>}</>;
-    return <div className="ui-sidebar-content" data-collapsed={compact}>
+    return <div className="ui-sidebar-content" data-tone={tone} data-collapsed={compact}>
       {!mobile && <div className="ui-sidebar-brand">{!compact && <div className="ui-sidebar-brand-content">{brand}</div>}
         <Button variant="tertiary" size="sm" aria-label={compact ? 'Expandir navegación' : 'Colapsar navegación'} title={compact ? 'Expandir navegación' : 'Colapsar navegación'} onClick={() => onCollapsedChange(!compact)}>
           {compact ? <PanelLeftOpen size={16} strokeWidth={1.6} aria-hidden="true" /> : <PanelLeftClose size={16} strokeWidth={1.6} aria-hidden="true" />}
@@ -92,8 +94,8 @@ export function Sidebar({ brand, sections, activeId, onSelect, user, userActions
   }
 
   return <>
-    <aside className="ui-sidebar" data-collapsed={collapsed} aria-label="Barra lateral">{content(collapsed, false)}</aside>
-    <div className="ui-mobile-bar"><Button variant="tertiary" aria-label="Abrir navegación" onClick={() => setMobileOpen(true)}><Menu size={16} strokeWidth={1.6} aria-hidden="true" /></Button><div>{brand}</div></div>
-    <SidePanel open={mobileOpen} onClose={() => setMobileOpen(false)} side="left" width={220} title="Navegación principal">{content(false, true)}</SidePanel>
+    <aside className="ui-sidebar" data-tone={tone} data-collapsed={collapsed} aria-label="Barra lateral">{content(collapsed, false)}</aside>
+    <div className="ui-mobile-bar" data-tone={tone}><Button variant="tertiary" aria-label="Abrir navegación" onClick={() => setMobileOpen(true)}><Menu size={16} strokeWidth={1.6} aria-hidden="true" /></Button><div>{brand}</div></div>
+    <SidePanel open={mobileOpen} onClose={() => setMobileOpen(false)} className={tone === 'accent' ? 'ui-nav-drawer-accent' : undefined} side="left" width={220} title="Navegación principal">{content(false, true)}</SidePanel>
   </>;
 }

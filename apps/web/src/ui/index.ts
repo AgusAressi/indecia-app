@@ -9,6 +9,8 @@ export { PhoneCell } from './cells/PhoneCell';
 export { BadgeCell, type BadgeCellProps } from './cells/BadgeCell';
 export { Dropdown, SelectDropdown, type DropdownProps, type DropdownItem, type DropdownTriggerProps, type SelectDropdownProps } from './Dropdown';
 export { SidePanel, type SidePanelProps } from './SidePanel';
+export { Modal, type ModalProps } from './Modal';
+export { ModuleHeader, type ModuleHeaderProps } from './ModuleHeader';
 export { Sidebar, type SidebarProps, type SidebarItem, type SidebarSection } from './Sidebar';
 export { RecordTable, type RecordTableProps, type ColumnDef } from './RecordTable';
 export { sortRows, filterRows, nextSort, type SortState, type SortDirection, type SortColumn } from './tableState';
