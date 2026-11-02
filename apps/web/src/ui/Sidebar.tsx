@@ -85,7 +85,7 @@ export function Sidebar({ brand, sections, activeId, onSelect, user, userActions
       </div>}
       <nav className="ui-sidebar-nav" aria-label="Navegación principal">{sections.filter(section => section.items.length > 0).map(section => <NavigationSection key={section.id} section={section} collapsed={compact} activeId={activeId} onSelect={id => { onSelect(id); if (mobile) setMobileOpen(false); }} />)}</nav>
       <div className="ui-sidebar-footer">{userActions.length > 0
-        ? <Dropdown label="Acciones de usuario" align="start" items={userActions} trigger={props => <button {...props} className="ui-sidebar-user" aria-label={`Acciones de ${user.name}`} title={compact ? user.name : undefined}>{userContent}</button>} />
+        ? <Dropdown label="Acciones de usuario" align="start" items={mobile ? userActions.map(item => item.kind === 'separator' ? item : { ...item, onSelect: () => { setMobileOpen(false); item.onSelect(); } }) : userActions} trigger={props => <button {...props} className="ui-sidebar-user" aria-label={`Acciones de ${user.name}`} title={compact ? user.name : undefined}>{userContent}</button>} />
         : <div className="ui-sidebar-user">{userContent}</div>}
       </div>
     </div>;

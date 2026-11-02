@@ -1,0 +1,7 @@
+@layer components {
+  .ui-app-shell{display:flex;min-height:100vh}.ui-app-shell>.workspace{min-width:0;flex:1}
+  .ui-app-shell>.skip-link{z-index:20}.ui-app-shell:has(>.ui-workspace-people){background:var(--color-gray-1)}
+  .ui-nav-brand{display:block;padding:4px 8px;font-family:var(--font-inter);font-size:20px;font-weight:600;letter-spacing:-.6px;color:var(--color-gray-12)}
+  .ui-workspace-people{background:var(--color-gray-1)}.ui-people-main{max-width:1280px;padding:32px 32px 24px}
+  @media(max-width:767px){.ui-app-shell{display:block}.ui-people-main{padding:24px 16px}.ui-app-shell>.ui-mobile-bar{position:sticky;top:0;z-index:10}}
+}

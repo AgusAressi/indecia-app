@@ -8,12 +8,12 @@ import { Products } from './Products';
 import { Accounts, Cash } from './Treasury';
 import { Sales, Collections } from './Commerce';
 import { Procurement } from './Procurement';
+import { ChartColumn, HandCoins, House, Landmark, LogOut, Package, Receipt, Settings, ShieldCheck, ShoppingCart, Truck, Users, Wallet, LockKeyhole, type LucideIcon } from 'lucide-react';
+import { Sidebar, type SidebarItem, type SidebarSection } from './ui';
+import './app-nav.css';
 
 const roleNames: Record<Role, string> = { SUPERADMIN: 'Superadministrador', ADMIN: 'Administrador', SELLER: 'Vendedor' };
-const modules = [
-  { name: 'Reportes', permission: 'finance.read' },
-  { name: 'Configuración', permission: 'config.manage' },
-];
+type Section = 'home' | 'users' | 'people' | 'products' | 'accounts' | 'cash' | 'sales' | 'collections' | 'purchases' | 'expenses';
 
 function Brand() {
   return <div className="brand"><span className="brand-symbol" aria-hidden="true">i</span><div><span className="brand-name">indecia</span><span className="brand-caption">APP · GESTIÓN DEL LOCAL</span></div></div>;
@@ -26,9 +26,18 @@ function App() {
   const [unavailable, setUnavailable] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [passwordOpen, setPasswordOpen] = useState(false);
-  const [section, setSection] = useState<'home' | 'users' | 'people' | 'products' | 'accounts' | 'cash' | 'sales' | 'collections' | 'purchases' | 'expenses'>('home');
+  const [section, setSection] = useState<Section>('home');
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [financialPending, setFinancialPending] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem('indecia.sidebar.collapsed') === 'true'; }
+    catch { return false; }
+  });
+
+  function changeSidebarCollapsed(value: boolean) {
+    try { localStorage.setItem('indecia.sidebar.collapsed', String(value)); setSidebarCollapsed(value); }
+    catch { setSidebarCollapsed(false); }
+  }
 
   useEffect(() => {
     let active = true;
@@ -66,23 +75,35 @@ function App() {
   if (loading) return <div className="auth-layout"><Brand /><main className="auth-card" aria-busy="true"><h1>Preparando tu espacio</h1><p role="status">Comprobando tu sesión…</p></main></div>;
   if (!session) return <div className="auth-layout"><Brand />{unavailable ? <main className="auth-card"><h1>Volvamos a conectar</h1><p role="alert">{notice}</p><button className="primary-button" onClick={() => setAttempt(value => value + 1)}>Volver a intentar</button></main> : <Login notice={notice} onSuccess={authenticated} /> }<p className="auth-footer">Indecia · Morteros, Córdoba</p></div>;
 
-  return <div className="app-shell">
+  function navItem(id: Section, label: string, icon: LucideIcon, permission?: string): SidebarItem[] {
+    if (permission !== undefined && !session!.permissions.includes(permission)) return [];
+    return [{ id, label, icon, disabled: financialPending }];
+  }
+  const navigation: SidebarSection[] = [
+    { id: 'start', items: navItem('home', 'Inicio', House) },
+    { id: 'operations', title: 'Operación', items: [...navItem('sales', 'Ventas', ShoppingCart, 'sales.write'), ...navItem('collections', 'Cobros', HandCoins, 'payments.write'), ...navItem('cash', 'Caja y turnos', Wallet, 'shifts.read.own')] },
+    { id: 'procurement', title: 'Compras y gastos', items: [...navItem('purchases', 'Compras y proveedores', Truck, 'procurement.manage'), ...navItem('expenses', 'Gastos y pagos', Receipt, 'procurement.manage')] },
+    { id: 'data', title: 'Datos', items: [...navItem('people', 'Personas', Users, 'customers.write'), ...navItem('products', 'Productos y stock', Package, 'inventory.read'), ...navItem('accounts', 'Cuentas', Landmark, 'finance.read')] },
+    { id: 'admin', title: 'Administración', items: navItem('users', 'Usuarios y accesos', ShieldCheck, 'users.manage') },
+    { id: 'soon', title: 'Próximamente', collapsible: true, items: [
+      ...(session.permissions.includes('finance.read') ? [{ id: 'reports', label: 'Reportes', icon: ChartColumn, hint: 'En preparación', disabled: true }] : []),
+      ...(session.permissions.includes('config.manage') ? [{ id: 'settings', label: 'Configuración', icon: Settings, hint: 'En preparación', disabled: true }] : []),
+    ] },
+  ];
+  function selectSection(id: string) {
+    const item = navigation.flatMap(group => group.items).find(candidate => candidate.id === id);
+    if (financialPending || !item || item.disabled) return;
+    if (id === 'home' || id === 'users' || id === 'people' || id === 'products' || id === 'accounts' || id === 'cash' || id === 'sales' || id === 'collections' || id === 'purchases' || id === 'expenses') setSection(id);
+  }
+  const peopleVisible = section === 'people' && session.permissions.includes('customers.write') && !session.user.mustChangePassword && !passwordOpen;
+
+  return <div className="app-shell ui-app-shell">
     <a className="skip-link" href="#main">Ir al contenido</a>
-    <aside className="sidebar" aria-label="Navegación principal"><Brand /><p className="nav-caption">ESPACIO DE TRABAJO</p><nav>
-      <button className={`nav-button ${section === 'home' ? 'nav-current' : ''}`} disabled={financialPending} onClick={() => setSection('home')} aria-current={section === 'home' ? 'page' : undefined}>Inicio</button>
-      {session.permissions.includes('users.manage') && <button className={`nav-button ${section === 'users' ? 'nav-current' : ''}`} disabled={financialPending} onClick={() => setSection('users')} aria-current={section === 'users' ? 'page' : undefined}>Usuarios y accesos</button>}
-      {session.permissions.includes('customers.write') && <button className={`nav-button ${section === 'people' ? 'nav-current' : ''}`} disabled={financialPending} onClick={() => setSection('people')} aria-current={section === 'people' ? 'page' : undefined}>Personas</button>}
-      {session.permissions.includes('inventory.read') && <button className={`nav-button ${section === 'products' ? 'nav-current' : ''}`} disabled={financialPending} onClick={() => setSection('products')} aria-current={section === 'products' ? 'page' : undefined}>Productos y stock</button>}
-      {session.permissions.includes('finance.read') && <button className={`nav-button ${section === 'accounts' ? 'nav-current' : ''}`} disabled={financialPending} onClick={() => setSection('accounts')} aria-current={section === 'accounts' ? 'page' : undefined}>Cuentas</button>}
-      {session.permissions.includes('shifts.read.own') && <button className={`nav-button ${section === 'cash' ? 'nav-current' : ''}`} disabled={financialPending} onClick={() => setSection('cash')} aria-current={section === 'cash' ? 'page' : undefined}>Caja y turnos</button>}
-      {session.permissions.includes('sales.write') && <button className={`nav-button ${section === 'sales' ? 'nav-current' : ''}`} disabled={financialPending} onClick={() => setSection('sales')} aria-current={section === 'sales' ? 'page' : undefined}>Ventas</button>}
-      {session.permissions.includes('payments.write') && <button className={`nav-button ${section === 'collections' ? 'nav-current' : ''}`} disabled={financialPending} onClick={() => setSection('collections')} aria-current={section === 'collections' ? 'page' : undefined}>Cobros</button>}
-      {session.permissions.includes('procurement.manage') && <button className={`nav-button ${section === 'purchases' ? 'nav-current' : ''}`} disabled={financialPending} onClick={() => setSection('purchases')} aria-current={section === 'purchases' ? 'page' : undefined}>Compras y proveedores</button>}
-      {session.permissions.includes('procurement.manage') && <button className={`nav-button ${section === 'expenses' ? 'nav-current' : ''}`} disabled={financialPending} onClick={() => setSection('expenses')} aria-current={section === 'expenses' ? 'page' : undefined}>Gastos y pagos</button>}
-      <ul className="module-list">{modules.filter(module => session.permissions.includes(module.permission)).map(module => <li key={module.name}><span>{module.name}</span><span className="module-status">En preparación</span></li>)}</ul>
-    </nav><div className="sidebar-footer">Cada movimiento, en su lugar.</div></aside>
-    <div className="workspace"><header className="topbar"><span>Indecia App</span><div className="account-controls"><span><strong>{session.user.login}</strong><small>{roleNames[session.user.role]}</small></span><button className="text-button" disabled={financialPending} onClick={() => setPasswordOpen(true)}>Cambiar contraseña</button><button className="text-button" disabled={logoutBusy || financialPending} onClick={() => void logout()}>{logoutBusy ? 'Cerrando…' : 'Salir'}</button></div></header>
-      <main id="main" tabIndex={-1}>{notice && <p className="message" role="status">{notice}</p>}
+    <Sidebar brand={<span className="ui-nav-brand">indecia</span>} sections={navigation} activeId={section} onSelect={selectSection} collapsed={sidebarCollapsed} onCollapsedChange={changeSidebarCollapsed}
+      user={{ name: session.user.login, caption: roleNames[session.user.role], initials: session.user.login.slice(0, 2).toLocaleUpperCase('es-AR') }}
+      userActions={[{ id: 'password', label: 'Cambiar contraseña', icon: LockKeyhole, disabled: financialPending, onSelect: () => { if (!financialPending) setPasswordOpen(true); } }, { id: 'logout', label: logoutBusy ? 'Cerrando…' : 'Salir', icon: LogOut, disabled: logoutBusy || financialPending, onSelect: () => { if (!logoutBusy && !financialPending) void logout(); } }]} />
+    <div className={`workspace${peopleVisible ? ' ui-workspace-people' : ''}`}><header className="topbar"><span>Indecia App</span><div className="account-controls"><span><strong>{session.user.login}</strong><small>{roleNames[session.user.role]}</small></span><button className="text-button" disabled={financialPending} onClick={() => setPasswordOpen(true)}>Cambiar contraseña</button><button className="text-button" disabled={logoutBusy || financialPending} onClick={() => void logout()}>{logoutBusy ? 'Cerrando…' : 'Salir'}</button></div></header>
+      <main id="main" className={peopleVisible ? 'ui-people-main' : undefined} tabIndex={-1}>{notice && <p className="message" role="status">{notice}</p>}
         {session.user.mustChangePassword || passwordOpen ? <PasswordForm session={session} required={session.user.mustChangePassword} onSuccess={authenticated} onExpired={expired} onCancel={() => setPasswordOpen(false)} /> : section === 'users' && session.permissions.includes('users.manage') ? <UserManagement session={session} onExpired={expired} onRefresh={async () => { try { setSession(await request<Session>('/auth/me')); } catch (error) { expired(error); throw error; } }} /> : section === 'people' && session.permissions.includes('customers.write') ? <People session={session} onExpired={expired} /> : section === 'products' && session.permissions.includes('inventory.read') ? <Products session={session} onExpired={expired} /> : section === 'accounts' && session.permissions.includes('finance.read') ? <Accounts session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'cash' && session.permissions.includes('shifts.read.own') ? <Cash session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'sales' && session.permissions.includes('sales.write') ? <Sales session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'purchases' && session.permissions.includes('procurement.manage') ? <Procurement key="purchases" mode="purchases" session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'expenses' && session.permissions.includes('procurement.manage') ? <Procurement key="expenses" mode="expenses" session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'collections' && session.permissions.includes('payments.write') ? <Collections session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : <>
           <div className="page-heading"><p className="eyebrow">BIENVENIDO A INDECIA</p><h1>Tu espacio de trabajo</h1><p>Ingresaste como {roleNames[session.user.role].toLocaleLowerCase('es-AR')}.</p></div>
           <section className="welcome-panel" aria-labelledby="welcome-title"><div className="welcome-art" aria-hidden="true"><span className="leaf leaf-one" /><span className="leaf leaf-two" /><span className="leaf leaf-three" /><span className="stem" /></div><div><span className="section-tag">PRIMEROS PASOS</span><h2 id="welcome-title">Vamos construyendo Indecia App</h2><p>Tu acceso ya está preparado. Podés gestionar personas y productos, preparar cuentas, abrir tu turno registrar ventas y cobros, gestionar compras, recepciones, gastos y pagos según tu rol. Los demás módulos se irán incorporando.</p>{session.permissions.includes('users.manage') && <button className="primary-button panel-action" disabled={financialPending} onClick={() => setSection('users')}>Administrar usuarios</button>}</div></section>
