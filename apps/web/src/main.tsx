@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ApiError, errorMessage, request, type Role, type Session } from './api';
-import './styles.css';
+import './ui/theme.css';
 import { UserManagement } from './UserManagement';
 import { People } from './People';
 import { Products } from './Products';

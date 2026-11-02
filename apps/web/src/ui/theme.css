@@ -1,0 +1,65 @@
+@layer theme, base, legacy, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+/* Sin preflight: las pantallas existentes conservan sus reglas. */
+@import "@fontsource-variable/inter";
+@import "../styles.css" layer(legacy);
+
+@theme {
+  --color-gray-1: #FFFFFF;
+  --color-gray-2: #FCFCFC;
+  --color-gray-3: #F9F9F9;
+  --color-gray-4: #F1F1F1;
+  --color-gray-5: #EBEBEB;
+  --color-gray-6: #D6D6D6;
+  --color-gray-7: #CCCCCC;
+  --color-gray-8: #B3B3B3;
+  --color-gray-9: #999999;
+  --color-gray-10: #838383;
+  --color-gray-11: #666666;
+  --color-gray-12: #333333;
+  --color-background-transparent-light: rgba(0, 0, 0, 0.04);
+  --color-background-row-hover: rgba(0, 0, 0, 0.02);
+  --color-overlay-tertiary: rgba(0, 0, 0, 0.07);
+  --color-overlay-secondary: rgba(0, 0, 0, 0.36);
+  --color-accent: #31533B;
+  --color-accent-hover: #24432D;
+  --color-accent-soft: #EDF3E9;
+
+  --color-tag-gray: #666666;
+  --color-tag-gray-bg: #F9F9F9;
+  --color-tag-green: #00824D;
+  --color-tag-green-bg: #E6F6EB;
+  --color-tag-blue: #3A5BC7;
+  --color-tag-blue-bg: #EDF2FE;
+  --color-tag-purple: #8145B5;
+  --color-tag-purple-bg: #F7EDFD;
+  --color-tag-red: #CE2C31;
+  --color-tag-red-bg: #FEEBEC;
+  --color-tag-orange: #D14E00;
+  --color-tag-orange-bg: #FFEFD6;
+  --color-tag-yellow: #A06E00;
+  --color-tag-yellow-bg: #FFFAB8;
+
+  --font-inter: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
+  --text-xxs: 8.125px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-xxl: 24px;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --leading-paragraph: 1.5;
+  --leading-compact: 1.1;
+  --spacing: 4px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --shadow-light: 0 2px 4px rgba(0, 0, 0, 0.04), 0 0 4px rgba(0, 0, 0, 0.08);
+  --shadow-strong: 2px 4px 16px rgba(0, 0, 0, 0.16), 0 2px 4px rgba(0, 0, 0, 0.08);
+  --shadow-super-heavy: 0 0 8px rgba(0, 0, 0, 0.16), 0 8px 64px -16px rgba(0, 0, 0, 0.48), 0 24px 56px -16px rgba(0, 0, 0, 0.08);
+  --duration-fast: 150ms;
+  --duration-normal: 300ms;
+}
