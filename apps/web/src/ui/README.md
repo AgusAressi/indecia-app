@@ -22,5 +22,6 @@ con ese rol. Los callbacks de éxito conservan los mensajes existentes y recarga
 la lectura. Los hooks exponen `clearError()` para limpiar errores al abrir o
 cancelar operaciones sin mezclar el estado visual con la capa de red.
 
-En la Etapa 3, el contenedor conserva el HTML y CSS legacy. Las columnas nuevas
-quedan preparadas para el piloto de la Etapa 4; no se activa el cambio visual aún.
+Personas usa `RecordTable` sin `onSortChange`, y `SidePanel` con `PersonForm`
+para crear o editar. Los permisos se resuelven antes de armar los menús de fila;
+la biblioteca visual no conoce los roles.
