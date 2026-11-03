@@ -270,6 +270,28 @@ model Shift {
   accountMovement_shift AccountMovement[] @relation("AccountMovement_shift")
 }
 
+// Archivo externo sin relaciones financieras ni de stock.
+model HistoricalSale {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  source String @db.VarChar(40)
+  sourceId BigInt @db.UnsignedBigInt
+  sourceHash String @db.Char(64)
+  importedAt DateTime @default(now()) @db.DateTime(6)
+  businessDate DateTime @db.Date
+  number String @db.VarChar(60)
+  customerSourceId BigInt @db.UnsignedBigInt
+  customerName String @db.VarChar(191)
+  sellerSourceId BigInt @db.UnsignedBigInt
+  sellerName String @db.VarChar(191)
+  paymentCondition String @db.VarChar(40)
+  cancelled Boolean
+  total Decimal @db.Decimal(18,2)
+  pendingReported Decimal @db.Decimal(18,2)
+  @@unique([source, sourceId])
+  @@unique([source, number])
+  @@index([businessDate, id])
+}
+
 model Sale {
   cancelledAt DateTime? @db.DateTime(6)
   id BigInt @id @default(autoincrement()) @db.UnsignedBigInt

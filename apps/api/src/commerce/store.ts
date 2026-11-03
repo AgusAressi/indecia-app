@@ -1,4 +1,5 @@
 import { randomUUID, createHash } from 'node:crypto';
+import { readSales } from './sales-query.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { cancelSale, reversePayment } from './corrections.js';
 import { runOperation, lockAccounts, assertInitializedAccount } from '../treasury/operation.js';
@@ -87,7 +88,7 @@ export function prismaCommerceStore(db:PrismaClient):CommerceStore{return{
   return{sale:saleDto(await tx.sale.findUniqueOrThrow({where:{id:sale.id},include:saleInclude})),payment,stockWarnings:quote.lines.filter(l=>l.negativeStock).map(l=>({skuId:l.skuId,stockAfter:l.stockAfter}))};
  },'sales.write');},
  async collect(input,actor){return runOperation(db,actor,'payment.create',input.idempotencyKey,input,async(tx,ctx)=>{const shift=await tx.shift.findUnique({where:{id:id(input.shiftId)}});if(!shift)fail(409,'OPEN_SHIFT_REQUIRED','Necesitás abrir tu turno.');await lockAccounts(tx,[shift!.accountId,...input.components.map(c=>id(c.accountId))]);await lockShift(tx,input.shiftId,ctx.actor);return{payment:await postPayment(tx,input,ctx.actor,ctx.operationKey)};},'payments.write');},
- async sales(query,actor){const where:Prisma.SaleWhereInput={status:'CONFIRMED',...(actor.role.code==='SELLER'?{sellerId:actor.id,businessDate:dateValue(businessDate())}:{})};const[rows,total]=await db.$transaction([db.sale.findMany({where,include:saleInclude,orderBy:{id:'desc'},skip:(query.page-1)*query.pageSize,take:query.pageSize}),db.sale.count({where})]);return{sales:rows.map(saleDto),total,...query};},
+ sales:(query,actor)=>readSales(db,query,actor),
  async sale(value,actor){const sale=await db.sale.findUnique({where:{id:id(value)},include:saleInclude});if(!sale||(actor.role.code==='SELLER'&&(sale.sellerId!==actor.id||sale.businessDate.getTime()!==dateValue(businessDate()).getTime())))fail(404,'SALE_NOT_FOUND','Venta no encontrada.');return{sale:saleDto(sale)};},
  async collections(query){
   if(!query.customerId&&!query.number)bad('COLLECTION_FILTER_REQUIRED','Elegí un cliente o ingresá el número exacto de venta.');

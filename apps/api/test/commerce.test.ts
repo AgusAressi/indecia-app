@@ -6,12 +6,35 @@ import { registerCommerce } from '../src/commerce/routes.js';
 import { calculateQuote, CommerceError, businessDate, type PricedSku } from '../src/commerce/calculation.js';
 import type { AuthStore } from '../src/auth/store.js';
 import { prismaCommerceStore } from '../src/commerce/store.js';
+import { salesScope } from '../src/commerce/sales-query.js';
 import type { PrismaClient } from '@prisma/client';
 import type { CommerceStore, SaleInput } from '../src/commerce/types.js';
 
 const skus:PricedSku[]=[{id:'1',name:'Synthetic granel',unit:'KG',price:'12345',stock:'0.1001'},{id:'2',name:'Synthetic unidad',unit:'UNIT',price:'2000',stock:'3.5'}];
 const base:SaleInput={lines:[{skuId:'1',quantity:'0.125',manualDiscountPercent:'10'},{skuId:'2',quantity:'2'}],payments:[]};
 const throwsCode=(code:string)=>(e:unknown)=>e instanceof CommerceError&&e.code===code;
+
+test('sales query routes validate filters and preserve authenticated seller scope',async()=>{
+ for(const role of ['ADMIN','SELLER'] as const){
+  const auth=authFixture(role),commerce=commerceFixture();
+  commerce.store.sales=async(query,actor)=>{const scope=salesScope(query,actor,'2026-11-03');return{scope:{...scope,ownSellerId:scope.ownSellerId?.toString()},sales:[]};};
+  const app=buildApp({checkDatabase:async()=>{},auth:{store:auth.store,publicOrigin:'https://indecia.test',secureCookies:true},commerce:commerce.store});
+  try{
+   assert.equal((await app.inject({method:'GET',url:'/sales'})).statusCode,401);
+   const filtered=await app.inject({method:'GET',url:'/sales?from=2026-10-01&to=2026-11-30&state=active&page=2',headers:auth.headers});
+   assert.equal(filtered.statusCode,200);
+   const scope=filtered.json().scope;
+   assert.equal(scope.page,2);
+   assert.equal(scope.from,role==='SELLER'?'2026-11-03':'2026-10-01');
+   assert.equal((await app.inject({method:'GET',url:'/sales?source=archive',headers:auth.headers})).statusCode,role==='SELLER'?403:200);
+   for(const query of ['state=unknown','source=all','pageSize=101','from=2026-02-30','from=2026-11-03&to=2026-11-01'])assert.equal((await app.inject({method:'GET',url:`/sales?${query}`,headers:auth.headers})).statusCode,400,query);
+   // AJV elimina campos extra; un sellerId inventado nunca reemplaza al actor.
+   const extra=await app.inject({method:'GET',url:'/sales?sellerId=123',headers:auth.headers});
+   assert.equal(extra.statusCode,200);
+   assert.equal(extra.json().scope.sellerId,undefined);
+  }finally{await app.close();}
+ }
+});
 
 test('sale calculation uses exact granel quantities and greatest eligible per-line discount, then rounds total once',()=>{
  const quote=calculateQuote(base,skus,'5','0');
