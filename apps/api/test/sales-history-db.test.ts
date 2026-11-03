@@ -19,7 +19,7 @@ test('MySQL: totaliza toda la consulta, distingue anuladas y revierte sus cabece
         { total: '4.75', pendingReported: '0.00', cancelled: true },
       ];
       const baseId = BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 15)}`);
-      await tx.historicalSale.createMany({ data: rows.map((row, i) => ({ ...row, source: 'loguisoft', sourceId: baseId + BigInt(i), sourceHash: '0'.repeat(64), businessDate: new Date('2090-01-01T00:00:00.000Z'), number: `${marker}-${i}`, customerSourceId: 1n, customerName: marker, sellerSourceId: 1n, sellerName: 'Vendedor sintético', paymentCondition: 'CONTADO' })) });
+      await tx.historicalSale.createMany({ data: rows.map((row, i) => ({ ...row, source: 'loguisoft', sourceId: baseId + BigInt(i), sourceHash: '0'.repeat(64), businessDate: new Date('2090-01-01T00:00:00.000Z'), number: `${marker}-${2-i}`, customerSourceId: 1n, customerName: marker, sellerSourceId: 1n, sellerName: 'Vendedor sintético', paymentCondition: 'CONTADO' })) });
       // Reutiliza la transacción externa para que ninguna cabecera quede persistida.
       const scoped = { $transaction: (fn: (client: typeof tx) => unknown) => fn(tx) } as unknown as PrismaClient;
       const actor = { id: 1n, role: { code: 'ADMIN' as const } };
@@ -27,6 +27,7 @@ test('MySQL: totaliza toda la consulta, distingue anuladas y revierte sus cabece
       const first = await readSales(scoped, query, actor);
       assert.equal(first.sales.length, 1);
       assert.equal(first.total, 3);
+      assert.equal(first.sales[0]!.total, '10.25'); // Comprobante descendente, no orden de importación.
       assert.deepEqual(first.summary, { activeCount: 2, cancelledCount: 1, activeTotal: '30.75', cancelledTotal: '4.75', pendingTotal: '2.00' });
       const second = await readSales(scoped, { ...query, page: 2 }, actor);
       assert.deepEqual(second.summary, first.summary);

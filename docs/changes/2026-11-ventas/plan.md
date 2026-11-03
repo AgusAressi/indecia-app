@@ -18,9 +18,9 @@ Fecha: 03/11/2026. Alcance acordado en el chat, posterior al piloto de UI.
 2. Listado principal y detalle: origen sistema/histórico, filtros, totalizado y acciones según permisos. El histórico no ofrece anulación ni productos inexistentes.
 3. Pantalla de nueva venta y carga rápida. Verificar permisos y circuito financiero, revisar el resultado visual con el usuario.
 
-## Entrega 1: preparada
+## Entrega 1: completada e importada
 
-La migración `202611030001_sales_history` crea exclusivamente `HistoricalSale`, sin claves foráneas a entidades operativas. Fue aplicada en la base local para verificar SQL; la tabla permanece vacía.
+La migración `202611030001_sales_history` crea exclusivamente `HistoricalSale`, sin claves foráneas a entidades operativas. Fue aplicada en la base local para verificar SQL. En el primer checkpoint estaba vacía; después de la confirmación del usuario se cargaron las cabeceras del archivo.
 
 El endpoint existente `GET /sales` admite `source=system|archive`, `from` y `to` en formato ISO, `state=all|active|cancelled`, `customer`, `seller`, `number`, `page` y `pageSize` (hasta 100). Conserva las propiedades existentes para el historial actual y agrega `summary` con cantidades vigentes/anuladas, importe vigente, anulado y pendiente. Los textos se buscan como fragmentos literales, mediante parámetros SQL. Página y resumen usan la misma transacción RepeatableRead. SELLER no puede consultar archive ni ampliar el alcance propio del día con filtros.
 
@@ -57,7 +57,7 @@ Desde la raíz, previsualización sin conexión a la base:
 node --import tsx apps/api/src/imports/sales-history-cli.ts C:/Users/<usuario>/Desktop/ventas.txt --dry-run
 ```
 
-Aplicación, pendiente de revisión del usuario:
+Aplicación confirmada y ejecutada por indicación del usuario:
 
 ```powershell
 node --env-file=apps/api/.env --import tsx apps/api/src/imports/sales-history-cli.ts C:/Users/<usuario>/Desktop/ventas.txt --apply --checksum=<sha256-del-archivo>
@@ -73,7 +73,31 @@ node --env-file=apps/api/.env --import tsx apps/api/src/imports/sales-history-cl
 
 La prueba MySQL se activa con `SALES_HISTORY_DB_TEST=1` y `--env-file=apps/api/.env`; comprueba que sea una base local `_dev` antes de abrirla. No forma parte de las pruebas unitarias por defecto.
 
+## Importación confirmada
+
+Resultado: todas las cabeceras insertadas, 0 existentes. Una segunda ejecución del mismo archivo y checksum no insertó nada y las reconoció sin cambios. Los importes y el período coinciden con la previsualización. El archivo privado no se copió al repositorio.
+
+## Entrega 2: listado y detalle
+
+- `Sales.tsx` pasa a ser la entrada a Ventas. Distingue sistema/histórico y muestra filtros de período, estado, cliente, vendedor y comprobante; consulta paginada de 25 filas y totalizados del servidor, separados entre vigentes y anuladas.
+- Administración comienza en el mes actual. SELLER comienza en su día de Córdoba, sin selector de histórico, vendedor ni edición de fechas. La API mantiene la restricción independientemente del navegador.
+- `features/sales/` contiene tipos, cliente API, lectura cancelable y acción de anulación. Los resultados obsoletos se ignoran. CSRF, cookies y 401 siguen pasando por el cliente común.
+- El detalle se abre en un modal accesible y muestra los renglones solo para ventas operativas. El histórico informa expresamente que no hay detalle y no ofrece acciones financieras.
+- La anulación operativa conserva endpoint, motivo, CSRF y una clave idempotente por intento lógico. Una respuesta incierta conserva cuerpo y clave y bloquea cierre/navegación hasta reintentar. No se anularon ventas reales durante la verificación.
+- Nueva venta abre el editor actual en una vista independiente. Al volver se conservan filtros y página y se actualiza la consulta. El editor de Commerce no se modificó; su reorganización y el escaneo pertenecen a la entrega 3.
+- El histórico se ordena por fecha y número de comprobante descendente, evitando invertirlo por el orden en que se insertaron las cabeceras.
+
+### Verificación de la entrega 2
+
+- Build web (incluye typecheck): correcto. Typecheck web separado también correcto.
+- `node --import tsx --test apps/web/test/*.test.ts`: 18 aprobadas, 0 fallos. Incluye fechas de Córdoba y año bisiesto, importes sin conversión a float, filtros, CSRF, idempotencyKey, 401 y cancelación.
+- Pruebas de consultas y MySQL: 5 aprobadas. La fixture MySQL se revierte; verifica totalizado independiente de página, orden por comprobante, anuladas y restricción del vendedor.
+- Navegador, SUPERADMIN: consulta de todas las cabeceras del archivo en varias páginas, con el total vigente estable entre páginas e igual a la sumatoria de origen (cifras no versionadas); una anulada; filtro por vendedor; búsqueda por comprobante; estado vacío del origen sistema; apertura/cierre de detalle; regreso desde nueva venta conservando filtros.
+- Móvil a 375 × 812: controles sin desbordamiento de página, tabla con scroll propio, modal a pantalla completa, Escape restaura foco al comprobante. Se restauró el viewport.
+- No hay ventas operativas disponibles para una prueba visual de detalle/anulación real. Se conserva pendiente la prueba autenticada con ADMIN y SELLER por falta de credenciales; no se cambiaron contraseñas ni se crearon usuarios.
+- Capturas fuera del repositorio, en el directorio de artefactos de esta sesión: `ventas-listado-escritorio.jpg`, `ventas-listado-detalle.jpg`, `ventas-listado-mobile.jpg`, `ventas-detalle-mobile.jpg`.
+
 ## Pendiente
 
-- Aprobación de la previsualización y aplicación del archivo real.
-- Entregas 2 y 3, incluida la validación visual y con roles reales. Esta entrega no cambia todavía la pantalla de Ventas.
+- Revisión del listado por el usuario.
+- Entrega 3: los tres bloques de nueva venta y carga por lector. Validación final visual y con roles reales.
