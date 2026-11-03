@@ -27,7 +27,7 @@ function cents(value: string): bigint { const normalized = decimal(value, true);
 function money(value: string | null | undefined): string {
   if (value == null) return 'Sin saldo inicial';
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value); if (!match) return value;
-  return `ARS ${match[1]}${match[2]!.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${(match[3] ?? '').padEnd(2, '0')}`;
+  return `$ ${match[1]}${match[2]!.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${(match[3] ?? '').padEnd(2, '0')}`;
 }
 function localDateTime(): string { const now = new Date(); const pad = (n: number) => String(n).padStart(2, '0'); return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`; }
 function instant(value: string): string { const date = new Date(value); if (!value || Number.isNaN(date.getTime())) throw new InputError('Elegí una fecha y hora de corte válidas.'); return date.toISOString(); }

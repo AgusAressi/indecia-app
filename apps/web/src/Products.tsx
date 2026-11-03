@@ -33,7 +33,7 @@ function decimalText(value: string | null | undefined, money = false): string {
   const integer = (match[2] ?? '0').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   let fraction = (match[3] ?? '').replace(/0+$/, '');
   if (money) fraction = fraction.padEnd(2, '0');
-  return `${money ? 'ARS ' : ''}${sign}${integer}${fraction ? `,${fraction}` : ''}`;
+  return `${money ? '$ ' : ''}${sign}${integer}${fraction ? `,${fraction}` : ''}`;
 }
 
 export function Products({ session, onExpired }: Props) {
@@ -146,7 +146,7 @@ export function Products({ session, onExpired }: Props) {
       <label htmlFor="product-name">Nombre del producto</label><input id="product-name" required maxLength={191} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
       <label htmlFor="product-brand">Marca</label><input id="product-brand" maxLength={191} value={form.brandName} onChange={e => setForm({ ...form, brandName: e.target.value })} />
       <label htmlFor="product-unit">Modalidad</label><select id="product-unit" value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value as ProductSummary['unit'] })}><option value="UNIT">Unidad</option><option value="KG">Granel (kg)</option><option value="PENDING">Pendiente</option></select><small>La modalidad solo puede cambiarse sin stock inicial ni operaciones vinculadas.</small>
-      <label htmlFor="product-price">Precio (ARS)</label><input id="product-price" required inputMode="decimal" pattern="[0-9]+([.][0-9]{1,6})?" value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} />
+      <label htmlFor="product-price">Precio ($)</label><input id="product-price" required inputMode="decimal" pattern="[0-9]+([.][0-9]{1,6})?" value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} />
       <label htmlFor="product-reason">Motivo</label><input id="product-reason" required minLength={3} maxLength={500} value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} /><div className="form-actions"><button className="primary-button">Guardar producto</button><button type="button" className="secondary-button" onClick={() => setForm(null)}>Cancelar</button></div>
     </fieldset></form></section></Modal>}
     {pending && <Modal open width={560} title={pending.remove ? "Borrar producto" : "Cambiar estado del producto"} preventClose={saving} onClose={() => { if (!saving) setPending(null); }}>{error && <p className="error-message" role="alert">{error}</p>}<section className="form-panel narrow-panel"><h2>{pending.remove ? 'Borrar' : pending.product.active === false ? 'Reactivar' : 'Deshabilitar'} {pending.product.name}</h2><p>{pending.remove ? 'El producto dejará de aparecer en el catálogo. Las ventas, precios y demás referencias históricas se conservan.' : 'Los productos deshabilitados no pueden venderse y pueden reactivarse desde este catálogo.'}</p><form onSubmit={event => void changeState(event)}><fieldset disabled={saving}><label htmlFor="product-state-reason">Motivo del cambio</label><input id="product-state-reason" required minLength={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} /><div className="form-actions"><button className="primary-button">Confirmar cambio</button><button type="button" className="secondary-button" onClick={() => setPending(null)}>Cancelar</button></div></fieldset></form></section></Modal>}

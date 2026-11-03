@@ -20,6 +20,6 @@ export function initialSalesFilters(seller: boolean, now = new Date()): SalesFil
 export function salesMoney(value: string): string {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
   if (!match) return 'Sin dato';
-  return `ARS ${match[1]}${match[2]!.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${(match[3] ?? '').padEnd(2, '0')}`;
+  return `$ ${match[1]}${match[2]!.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${(match[3] ?? '').padEnd(2, '0')}`;
 }
 export function salesDate(value: string): string { return value.split('-').reverse().join('/'); }

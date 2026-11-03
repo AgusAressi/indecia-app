@@ -2,7 +2,7 @@ import { ApiError, request } from '../../api';
 
 export type Product = { id: string; code: string; name: string; barcodes: string[]; active?: boolean; unit: 'UNIT' | 'KG' | 'PENDING'; price: string | null; sourceStock: string | null };
 export type CartLine = { product: Product; quantity: string; discount: string };
-export type SaleInput = { customerId?: string; lines: { skuId: string; quantity: string; manualDiscountPercent?: string }[]; payments: { method: 'CASH' | 'TRANSFER' | 'DEBIT' | 'CREDIT' | 'QR'; accountId: string; amount: string; reference?: string; installments?: number }[] };
+export type SaleInput = { customerId?: string; businessDate?: string; saleDiscountPercent?: string; lines: { skuId: string; quantity: string; manualDiscountPercent?: string }[]; payments: { method: 'CASH' | 'TRANSFER' | 'DEBIT' | 'CREDIT' | 'QR'; accountId: string; amount: string; reference?: string; installments?: number }[] };
 export type Quote = { quoteHash: string; subtotal: string; roundingAdjustment: string; total: string; paid: string; pending: string; overpaid: string; cashDiscountEligible: boolean; lines: { skuId: string; name: string; unit: 'UNIT' | 'KG'; quantity: string; unitPrice: string; discountPercent: string; discountAmount: string; netAmount: string; stockAvailable: string; stockAfter: string; negativeStock: boolean; discountSource: string }[] };
 
 export function canSellProduct(product: Product): boolean {

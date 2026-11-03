@@ -139,3 +139,25 @@ El usuario aprobó el listado y autorizó esta entrega. Para granel confirmó se
 - Capturas externas al repositorio: `nueva-venta-escritorio.jpg` y `nueva-venta-cobro-mobile.jpg`, en el directorio de artefactos de la sesión.
 
 Se detiene aquí para la revisión visual del usuario antes de continuar con otros cambios.
+
+## Ajustes de Nueva venta aprobados el 03/11/2026
+
+- Cobro y revisión pasan al panel lateral derecho. Al abrir un cobro nuevo aparece el primer medio en efectivo, con cuenta del turno y total calculado precargados, editables. Se conservan medios combinados y cuenta corriente. Se quitó «Calcular importe sin cobro»; la vista previa recalcula automáticamente y la confirmación exige una nueva revisión del servidor.
+- Cliente y producto muestran coincidencias automáticamente desde tres caracteres, con espera de 250 ms, cancelación e ignorando respuestas anteriores. Productos usa un único campo: Enter consulta el código de barras exacto; la búsqueda por nombre solo ofrece opciones para seleccionar. Granel mantiene el peso obligatorio.
+- El detalle ocupa menos ancho; la columna izquierda gana espacio. Se oculta el vendedor no editable. El estado normal de turno no se muestra; errores, falta de turno o cuentas siguen visibles y bloquean según las reglas existentes.
+- Se elimina la configuración de reglas generales desde el editor. Todos los perfiles con permiso de venta pueden aplicar un porcentaje a esta venta desde el panel de cobro. Compite por renglón con lista, descuento manual y regla de pago: solo gana el mayor. El servidor lo valida y conserva su origen y autor en los ajustes de precio, más el porcentaje solicitado en auditoría.
+- Todos esos perfiles pueden elegir hoy o cualquier fecha pasada para un comprobante nuevo. No edita ventas confirmadas. No hay límite comercial de antigüedad; se respeta el rango técnico de MySQL DATE desde 1000-01-01. Se rechazan fechas imposibles y futuras en el servidor.
+- Fecha elegida y descuento forman parte de la cotización y de la identidad del intento. Stock, recibo y movimientos mantienen sus instantes actuales y el turno abierto del operador. Se conserva `Sale.createdAt` y se auditan fecha de comprobante, instante de carga y usuario. El detalle de la consulta expone la fecha real de registro.
+- SELLER consulta solo lo registrado por él en el día real de carga de Córdoba, incluyendo comprobantes que acaba de cargar con fecha anterior. No accede al histórico externo ni amplía el alcance mediante filtros. La misma distinción evita rechazar el cobro inmediato de un consumidor final con comprobante fechado en el pasado.
+- Los formatos y etiquetas monetarias del frontend muestran `$` en Ventas, Cobros, Caja, Compras/Gastos y Productos. La moneda interna y los contratos de API siguen siendo ARS.
+- Se usan los campos existentes de Sale y PriceAdjustment: no hace falta migración ni se agregan dependencias. Se mantienen CSRF, expiración de sesión, permisos, turno, validación de cuentas, idempotencia y bloqueo de navegación ante un resultado financiero incierto.
+
+### Comprobaciones
+
+- Builds de web y API correctos (incluyen TypeScript). Suite conjunta: 110 aprobadas, 0 fallos y 1 prueba MySQL omitida por defecto. Prueba específica de consultas repetida tras ampliar el rango de fechas: 4 aprobadas.
+- La nueva prueba del store ejecuta confirmación, cobro anónimo, auditoría y reintento contra un doble de persistencia, sin escribir en la base del usuario. Comprueba fechas de movimientos actuales, descuento no acumulado y conflicto idempotente al alterar la fecha.
+- Navegador SUPERADMIN: coincidencias de clientes/productos sin botón de búsqueda; dos caracteres no muestran resultados; código exacto + Enter; cliente seleccionado; granel con 0,250 kg; cobro precargado; descuento de 10 % y total recalculado; fecha del comprobante elegida en la revisión. No se confirmó ninguna venta real ni se alteraron reglas generales.
+- Móvil 375 × 812: panel a pantalla completa, foco restaurado al cerrar y página sin desbordamiento horizontal; el scroll de productos queda dentro de su tabla. Viewport restaurado.
+- Capturas externas al repositorio: `ventas-ajustes-nueva-venta.jpg`, `ventas-ajustes-panel-cobro.jpg` y `ventas-ajustes-panel-mobile.jpg`. La comprobación manual con cuentas ADMIN/SELLER y lector físico sigue pendiente por falta de acceso a esas sesiones/dispositivo.
+
+Se detiene para revisión del usuario.

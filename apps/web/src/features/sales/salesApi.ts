@@ -5,7 +5,7 @@ export type SalesFilters = { source: SalesSource; from: string; to: string; stat
 export type SalesQuery = SalesFilters & { page: number; pageSize: number };
 export type SaleLine = { skuId: string; name: string; unit: 'UNIT' | 'KG'; quantity: string; unitPrice: string; netAmount: string };
 export type SaleRow = {
-  id: string; source: SalesSource; number: string; businessDate: string;
+  id: string; source: SalesSource; number: string; businessDate: string; createdAt?: string;
   customerName: string; sellerName: string; total: string; pending: string;
   cancelled: boolean; readOnly: boolean; hasLineDetails: boolean;
   sourceId?: string; paid?: string; paymentCondition?: string; lines?: SaleLine[];

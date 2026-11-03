@@ -5,7 +5,7 @@ import type { Actor, SalesQuery } from './types.js';
 function validDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value && value >= '1900-01-01';
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value && value >= '1000-01-01';
 }
 /** Los filtros del navegador nunca pueden ampliar el alcance del vendedor. */
 export function salesScope(query: SalesQuery, actor: Actor, today = businessDate()) {
@@ -25,8 +25,14 @@ export async function readSales(db: PrismaClient, query: SalesQuery, actor: Acto
   const archive = scope.source === 'archive';
   const clauses: Prisma.Sql[] = archive ? [Prisma.sql`s.source='loguisoft'`] : [Prisma.sql`s.status='CONFIRMED'`];
   const cancelled = archive ? Prisma.sql`s.cancelled` : Prisma.sql`(s.cancelledAt IS NOT NULL)`;
-  if (scope.from) clauses.push(Prisma.sql`s.businessDate>=${new Date(`${scope.from}T00:00:00.000Z`)}`);
-  if (scope.to) clauses.push(Prisma.sql`s.businessDate<=${new Date(`${scope.to}T00:00:00.000Z`)}`);
+  // SELLER consulta lo registrado por él hoy, aun con fecha de comprobante anterior.
+  if (scope.ownSellerId !== undefined) {
+    const start = new Date(`${scope.from}T03:00:00.000Z`);
+    clauses.push(Prisma.sql`s.createdAt>=${start}`, Prisma.sql`s.createdAt<${new Date(start.getTime()+86400000)}`);
+  } else {
+    if (scope.from) clauses.push(Prisma.sql`s.businessDate>=${new Date(`${scope.from}T00:00:00.000Z`)}`);
+    if (scope.to) clauses.push(Prisma.sql`s.businessDate<=${new Date(`${scope.to}T00:00:00.000Z`)}`);
+  }
   if (scope.ownSellerId !== undefined) clauses.push(Prisma.sql`s.sellerId=${scope.ownSellerId}`);
   if (scope.state !== 'all') clauses.push(scope.state === 'cancelled' ? Prisma.sql`${cancelled}=TRUE` : Prisma.sql`${cancelled}=FALSE`);
   if (scope.number?.trim()) clauses.push(Prisma.sql`s.number LIKE ${like(scope.number.trim())} ESCAPE '!'`);
@@ -46,7 +52,7 @@ export async function readSales(db: PrismaClient, query: SalesQuery, actor: Acto
       ? (await tx.historicalSale.findMany({ where: { id: { in: wanted } }, orderBy: [{ businessDate: 'desc' }, { number: 'desc' }, { id: 'desc' }] })).map(row => ({ id: String(row.id), source: 'archive', sourceId: String(row.sourceId), number: row.number, businessDate: row.businessDate.toISOString().slice(0, 10), customerName: row.customerName, sellerName: row.sellerName, paymentCondition: row.paymentCondition, total: cents(row.total), pending: row.cancelled ? '0.00' : cents(row.pendingReported), cancelled: row.cancelled, readOnly: true, hasLineDetails: false }))
       : (await tx.sale.findMany({ where: { id: { in: wanted } }, orderBy: [{ businessDate: 'desc' }, { id: 'desc' }], include: { customer: { include: { person: true } }, seller: { include: { person: true } }, saleLine_sale: true, collectible_sale: { include: { paymentAllocation_collectible: { where: { receipt: { reversedAt: null } } } } } } })).map(row => {
         const paidAmount = row.collectible_sale?.paymentAllocation_collectible.reduce((sum, allocation) => sum.plus(allocation.amount), new Prisma.Decimal(0)) ?? new Prisma.Decimal(0);
-        return { id: String(row.id), source: 'system', number: row.number, businessDate: row.businessDate.toISOString().slice(0, 10), customerId: row.customerId ? String(row.customerId) : null, customerName: row.customer?.person.name ?? 'Consumidor final', sellerId: String(row.sellerId), sellerName: row.seller.person?.name ?? row.seller.login, shiftId: String(row.shiftId), total: cents(row.total), paid: cents(paidAmount), pending: row.cancelledAt ? '0.00' : cents(row.total.minus(paidAmount)), cancelled: row.cancelledAt !== null, cancelledAt: row.cancelledAt?.toISOString() ?? null, readOnly: false, hasLineDetails: true,
+        return { id: String(row.id), source: 'system', number: row.number, businessDate: row.businessDate.toISOString().slice(0, 10), createdAt: row.createdAt.toISOString(), customerId: row.customerId ? String(row.customerId) : null, customerName: row.customer?.person.name ?? 'Consumidor final', sellerId: String(row.sellerId), sellerName: row.seller.person?.name ?? row.seller.login, shiftId: String(row.shiftId), total: cents(row.total), paid: cents(paidAmount), pending: row.cancelledAt ? '0.00' : cents(row.total.minus(paidAmount)), cancelled: row.cancelledAt !== null, cancelledAt: row.cancelledAt?.toISOString() ?? null, readOnly: false, hasLineDetails: true,
           lines: row.saleLine_sale.map(line => ({ skuId: String(line.skuId), name: line.nameSnapshot, unit: line.unitSnapshot, quantity: line.quantity.toString(), unitPrice: line.unitPrice.toString(), netAmount: line.netAmount.toString() })),
         };
       });

@@ -6,7 +6,7 @@ const identifier={type:'string',pattern:'^[1-9][0-9]{0,19}$'};
 const decimal={type:'string',pattern:'^\\d{1,12}(?:\\.\\d{1,2})?$'};
 const component={type:'object',additionalProperties:false,required:['method','accountId','amount'],properties:{method:{type:'string',enum:['CASH','TRANSFER','DEBIT','CREDIT','QR']},accountId:identifier,amount:decimal,reference:{type:'string',maxLength:191},installments:{type:'integer',minimum:1,maximum:36}}};
 const line={type:'object',additionalProperties:false,required:['skuId','quantity'],properties:{skuId:identifier,quantity:{type:'string',pattern:'^\\d{1,12}(?:\\.\\d{1,3})?$'},manualDiscountPercent:{type:'string',pattern:'^\\d{1,3}(?:\\.\\d{1,6})?$'}}};
-const saleProperties={customerId:identifier,lines:{type:'array',minItems:1,maxItems:100,items:line},payments:{type:'array',maxItems:10,items:component}};
+const saleProperties={customerId:identifier,businessDate:{type:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'},saleDiscountPercent:{type:'string',pattern:'^\\d{1,3}(?:\\.\\d{1,6})?$'},lines:{type:'array',minItems:1,maxItems:100,items:line},payments:{type:'array',maxItems:10,items:component}};
 const pages={type:'object',additionalProperties:false,properties:{page:{type:'integer',minimum:1,maximum:1000000},pageSize:{type:'integer',minimum:1,maximum:100}}};
 const key={type:'string',minLength:8,maxLength:120,pattern:'^[A-Za-z0-9._:-]+$'};
 function actor(request:FastifyRequest,reply:FastifyReply,currentUser:CommerceOptions['currentUser']):Actor|undefined{const u=currentUser(request);if(!u||!isRole(u.role.code)){reply.code(401).send({message:'Iniciá sesión para continuar.'});return;}return{id:u.id,role:{code:u.role.code}};}
@@ -18,7 +18,7 @@ function strictBody(kind:'quote'|'sale'|'payment'|'policy'|'correction') {
   const valid=(value:Record<string,unknown>,allowed:string[],strings:string[])=>Object.keys(value).every(k=>allowed.includes(k))&&strings.every(k=>value[k]===undefined||typeof value[k]==='string');
   if(!object(request.body))return;
   const data=request.body;
-  const fields=kind==='correction'?['reason','idempotencyKey','shiftId']:kind==='policy'?['cashDiscountPercent','reason']:kind==='payment'?['customerId','shiftId','idempotencyKey','components','allocations']:kind==='sale'?['customerId','shiftId','idempotencyKey','quoteHash','lines','payments']:['customerId','lines','payments'];
+  const fields=kind==='correction'?['reason','idempotencyKey','shiftId']:kind==='policy'?['cashDiscountPercent','reason']:kind==='payment'?['customerId','shiftId','idempotencyKey','components','allocations']:kind==='sale'?['customerId','businessDate','saleDiscountPercent','shiftId','idempotencyKey','quoteHash','lines','payments']:['customerId','businessDate','saleDiscountPercent','lines','payments'];
   if(!valid(data,fields,fields.filter(k=>!['components','allocations','lines','payments'].includes(k))))return reject();
   if(Array.isArray(data.lines)&&data.lines.some(value=>object(value)&&!valid(value,['skuId','quantity','manualDiscountPercent'],['skuId','quantity','manualDiscountPercent'])))return reject();
   for(const key of ['components','payments']){

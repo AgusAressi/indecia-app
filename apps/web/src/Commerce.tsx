@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, errorMessage, request, type Session } from './api';
 import './commerce.css';
-import { CreditCard, Plus, Search, ShoppingCart, Trash2 } from 'lucide-react';
-import { Button, Modal, ModuleHeader } from './ui';
+import { CreditCard, Plus, ShoppingCart, Trash2 } from 'lucide-react';
+import { Button, Modal, ModuleHeader, SidePanel } from './ui';
 import { addCartProduct, canSellProduct, lookupBarcode, previewPaymentsReady, validCart, type Product, type CartLine, type SaleInput, type Quote } from './features/sales/newSale';
 import { useSalePreview } from './features/sales/useSalePreview';
+import { useSaleSuggestions } from './features/sales/useSaleSuggestions';
 import { businessToday, salesDate } from './features/sales/salesPresentation';
 import './sale-editor.css';
 
@@ -29,7 +30,7 @@ function money(value: string | null | undefined) {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
   if (!match) return value;
   const integer = match[2]!.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return `ARS ${match[1]}${integer},${(match[3] ?? '').padEnd(2, '0')}`;
+  return `$ ${match[1]}${integer},${(match[3] ?? '').padEnd(2, '0')}`;
 }
 function cents(value: string): bigint | null {
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(decimal(value));
@@ -49,13 +50,14 @@ function newPayment(accounts: Account[], shift: Shift | null): PaymentRow {
 
 function CustomerPicker({ selected, onChange, disabled, onError, allowAnonymous = true, embedded = false }: { selected: Customer | null; onChange: (customer: Customer | null) => void; disabled: boolean; onError: (error: unknown) => void; allowAnonymous?: boolean; embedded?: boolean }) {
   const [search, setSearch] = useState(''); const [customers, setCustomers] = useState<Customer[]>([]); const [busy, setBusy] = useState(false); const [searched, setSearched] = useState(false);
+  const suggestions = useSaleSuggestions<Customer>(search, embedded && !selected && !disabled, '/commerce/customers', 'customers', onError);
   const Heading = embedded ? 'h3' : 'h2';
   async function find(event: FormEvent) {
     event.preventDefault(); setBusy(true);
     try { const response = await request<{ customers: Customer[] }>(`/commerce/customers?q=${encodeURIComponent(search.trim())}`); setCustomers(response.customers); setSearched(true); }
     catch (error) { onError(error); } finally { setBusy(false); }
   }
-  return <section className={embedded ? "commerce-customer sale-customer-embedded" : "form-panel commerce-customer"}><Heading>Cliente</Heading>{selected ? <div className="commerce-selected"><p><strong>{selected.name}</strong><small>{selected.creditEnabled ? 'Cuenta corriente habilitada' : 'Solo ventas completamente pagadas'} · Lista: {selected.discountPercent}%</small></p><button type="button" className="secondary-button" disabled={disabled} onClick={() => { onChange(null); setCustomers([]); setSearched(false); }}>Cambiar cliente</button></div> : <><p className="form-description">{allowAnonymous ? 'Sin seleccionar cliente, la venta será a consumidor final y debe cobrarse completa.' : 'Buscá el cliente para recuperar sus comprobantes pendientes.'}</p><form className="commerce-search" onSubmit={event => void find(event)}><div><label htmlFor={allowAnonymous ? 'sale-customer-search' : 'collection-customer-search'}>Buscar cliente</label><input id={allowAnonymous ? 'sale-customer-search' : 'collection-customer-search'} value={search} onChange={event => setSearch(event.target.value)} maxLength={100} disabled={disabled || busy} /></div><button className="secondary-button" disabled={disabled || busy}>{busy ? 'Buscando…' : 'Buscar cliente'}</button></form>{searched && !customers.length && <p role="status">No encontramos clientes.</p>}{!!customers.length && <ul className="commerce-results">{customers.map(customer => <li key={customer.id}><span>{customer.name}<small>{customer.creditEnabled ? 'Cuenta corriente habilitada' : 'Sin cuenta corriente'}</small></span><button type="button" className="text-button" disabled={disabled} onClick={() => { onChange(customer); setCustomers([]); }}>Seleccionar</button></li>)}</ul>}</>}</section>;
+  return <section className={embedded ? "commerce-customer sale-customer-embedded" : "form-panel commerce-customer"}><Heading>Cliente</Heading>{selected ? <div className="commerce-selected"><p><strong>{selected.name}</strong><small>{selected.creditEnabled ? 'Cuenta corriente habilitada' : 'Solo ventas completamente pagadas'} · Lista: {selected.discountPercent}%</small></p><button type="button" className="secondary-button" disabled={disabled} onClick={() => { onChange(null); setCustomers([]); setSearched(false); }}>Cambiar cliente</button></div> : <><p className="form-description">{allowAnonymous ? 'Sin seleccionar cliente, la venta será a consumidor final y debe cobrarse completa.' : 'Buscá el cliente para recuperar sus comprobantes pendientes.'}</p><form className="commerce-search" onSubmit={event => { if (embedded) event.preventDefault(); else void find(event); }}><div><label htmlFor={allowAnonymous ? 'sale-customer-search' : 'collection-customer-search'}>Buscar cliente</label><input id={allowAnonymous ? 'sale-customer-search' : 'collection-customer-search'} value={search} onChange={event => setSearch(event.target.value)} maxLength={100} disabled={disabled || (!embedded && busy)} /></div>{!embedded && <button className="secondary-button" disabled={disabled || busy}>{busy ? 'Buscando…' : 'Buscar cliente'}</button>}</form>{embedded && <div aria-live="polite">{suggestions.loading && <p className="sale-hint">Buscando clientes…</p>}{suggestions.error && <p className="error-message" role="alert">{suggestions.error}</p>}{suggestions.searched && !suggestions.rows.length && <p>No encontramos clientes.</p>}</div>}{embedded && !!suggestions.rows.length && <ul className="commerce-results" aria-label="Clientes encontrados">{suggestions.rows.map(customer => <li key={customer.id}><span>{customer.name}<small>{customer.creditEnabled ? 'Cuenta corriente habilitada' : 'Contado'}</small></span><button type="button" className="text-button" disabled={disabled} onClick={() => { onChange(customer); setSearch(''); }}>Seleccionar</button></li>)}</ul>}{!embedded && searched && !customers.length && <p role="status">No encontramos clientes.</p>}{!embedded && !!customers.length && <ul className="commerce-results">{customers.map(customer => <li key={customer.id}><span>{customer.name}<small>{customer.creditEnabled ? 'Cuenta corriente habilitada' : 'Sin cuenta corriente'}</small></span><button type="button" className="text-button" disabled={disabled} onClick={() => { onChange(customer); setCustomers([]); }}>Seleccionar</button></li>)}</ul>}</>}</section>;
 }
 
 function PaymentEditor({ rows, accounts, shift, onChange, disabled, fillAmount }: { rows: PaymentRow[]; accounts: Account[]; shift: Shift | null; onChange: (rows: PaymentRow[]) => void; disabled: boolean; fillAmount?: string }) {
@@ -65,29 +67,6 @@ function PaymentEditor({ rows, accounts, shift, onChange, disabled, fillAmount }
     update(row.key, { method, accountId: available.length === 1 ? available[0]!.id : '', installments: '', reference: '' });
   }
   return <><p className="form-description">Podés combinar medios. Tarjeta y QR se registran como fondos pendientes de Payway, sin acreditar otra vez una venta. No se procesan cargos en la tarjeta desde esta pantalla.</p>{rows.map((row, index) => <fieldset key={row.key} disabled={disabled} className="commerce-payment-row"><legend>Medio de pago {index + 1}</legend><div className="commerce-fields"><div><label htmlFor={`method-${row.key}`}>Medio</label><select id={`method-${row.key}`} value={row.method} onChange={event => methodChanged(row, event.target.value as Method)}>{Object.entries(methods).map(([method, label]) => <option key={method} value={method}>{label}</option>)}</select></div><div><label htmlFor={`account-${row.key}`}>Cuenta destino</label><select id={`account-${row.key}`} required value={row.accountId} onChange={event => update(row.key, { accountId: event.target.value })}><option value="">Seleccionar cuenta</option>{accounts.filter(account => account.methods.includes(row.method) && (row.method !== 'CASH' || account.id === shift?.accountId)).map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</select></div><div><label htmlFor={`amount-${row.key}`}>Importe</label><input id={`amount-${row.key}`} inputMode="decimal" value={row.amount} onChange={event => update(row.key, { amount: event.target.value })} required pattern="[0-9]+([.,][0-9]{1,2})?" maxLength={18} /></div><div><label htmlFor={`reference-${row.key}`}>Referencia de operación (opcional)</label><input id={`reference-${row.key}`} value={row.reference} onChange={event => update(row.key, { reference: event.target.value })} maxLength={191} /><small className="commerce-note">No ingreses números completos de tarjeta ni códigos de seguridad.</small></div>{row.method === 'CREDIT' && <div><label htmlFor={`installments-${row.key}`}>Cuotas (opcional)</label><input id={`installments-${row.key}`} inputMode="numeric" pattern="[1-9][0-9]*" maxLength={3} value={row.installments} onChange={event => update(row.key, { installments: event.target.value })} /></div>}</div><div className="commerce-row-actions">{fillAmount && rows.length === 1 && <button type="button" className="text-button" onClick={() => update(row.key, { amount: fillAmount })}>Usar total calculado: {money(fillAmount)}</button>}<button type="button" className="text-button" onClick={() => onChange(rows.filter(payment => payment.key !== row.key))}>Quitar medio</button></div></fieldset>)}<button type="button" className="secondary-button" disabled={disabled || rows.length >= 10} onClick={() => onChange([...rows, newPayment(accounts, shift)])}>Agregar medio de pago</button></>;
-}
-
-function CashDiscountPolicy({ session, disabled, onError, onBusyChange, onPolicyChange }: { session: Session; disabled: boolean; onError: (error: unknown) => void; onBusyChange: (busy: boolean) => void; onPolicyChange: () => void }) {
-  const [value, setValue] = useState(''); const [current, setCurrent] = useState<string | null>(null); const [reason, setReason] = useState(''); const [loading, setLoading] = useState(true); const [saving, setSaving] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [refresh, setRefresh] = useState(0);
-  const reportError = useRef(onError); reportError.current = onError;
-  useEffect(() => {
-    let active = true; const controller = new AbortController(); setLoading(true); setError('');
-    void request<{ cashDiscountPercent: string }>('/commerce/policy', { signal: controller.signal }).then(data => { if (active) { setCurrent(data.cashDiscountPercent); setValue(data.cashDiscountPercent); } }).catch(failure => { if (active) { reportError.current(failure); setError(errorMessage(failure)); } }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; controller.abort(); };
-  }, [refresh]);
-  async function save(event: FormEvent) {
-    event.preventDefault(); setError(''); setNotice(''); const percent = decimal(value); const note = reason.trim();
-    const match = /^(\d{1,3})(?:\.(\d{1,6}))?$/.exec(percent);
-    if (!match || BigInt(match[1]!) > 100n || (BigInt(match[1]!) === 100n && BigInt(match[2] ?? '0') !== 0n)) { setError('Ingresá un porcentaje entre 0 y 100, con hasta seis decimales.'); return; }
-    if (note.length < 3) { setError('Ingresá un motivo de al menos tres caracteres.'); return; }
-    setSaving(true); onBusyChange(true); onPolicyChange();
-    try {
-      const result = await request<{ cashDiscountPercent: string }>('/commerce/policy', { method: 'PATCH', csrfToken: session.csrfToken, body: { cashDiscountPercent: percent, reason: note } });
-      setCurrent(result.cashDiscountPercent); setValue(result.cashDiscountPercent); setReason(''); setNotice('Regla guardada. Volvé a calcular cualquier venta que estuvieras preparando.');
-    } catch (failure) { reportError.current(failure); setError(errorMessage(failure)); }
-    finally { setSaving(false); onBusyChange(false); }
-  }
-  return <details className="form-panel commerce-policy"><summary>Descuento por pago completo en efectivo/transferencia</summary><p className="form-description">Regla vigente: {current === null ? 'pendiente de consulta' : `${current}%`}. Cero significa sin descuento por medio de pago. Se compara con los demás descuentos elegibles; no se acumula. Solo participa cuando el pago completo usa efectivo y/o transferencia.</p>{error && <p className="error-message" role="alert">{error}</p>}{notice && <p className="message" role="status">{notice}</p>}<form onSubmit={event => void save(event)} aria-busy={saving}><fieldset disabled={disabled || loading || saving}><div className="commerce-fields"><div><label htmlFor="cash-discount-policy">Porcentaje por pago completo</label><input id="cash-discount-policy" inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,6})?" maxLength={10} value={value} onChange={event => setValue(event.target.value)} required /></div><div><label htmlFor="cash-discount-reason">Motivo del cambio de descuento</label><input id="cash-discount-reason" minLength={3} maxLength={255} value={reason} onChange={event => setReason(event.target.value)} required /></div></div><button className="secondary-button" type="submit">{saving ? 'Guardando regla…' : 'Guardar regla de descuento'}</button><button className="text-button" type="button" onClick={() => setRefresh(previous => previous + 1)}>Actualizar regla</button></fieldset></form></details>;
 }
 
 function useCommerceContext(onExpired: Props['onExpired']) {
@@ -106,25 +85,23 @@ function ContextStatus({ context, disabled }: { context: ReturnType<typeof useCo
 
 export function Sales({ session, onExpired, onPendingChange }: Props) {
   const context = useCommerceContext(onExpired);
-  const [customer, setCustomer] = useState<Customer | null>(null); const [productSearch, setProductSearch] = useState(''); const [products, setProducts] = useState<Product[]>([]); const [searchBusy, setSearchBusy] = useState(false); const [searched, setSearched] = useState(false);
-  const [lines, setLines] = useState<CartLine[]>([]); const [payments, setPayments] = useState<PaymentRow[]>([]); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [busy, setBusy] = useState(false); const [uncertain, setUncertain] = useState(false); const [policyBusy, setPolicyBusy] = useState(false);
+  const [customer, setCustomer] = useState<Customer | null>(null); const [productSearch, setProductSearch] = useState('');
+  const [saleDate, setSaleDate] = useState(businessToday); const [saleDiscount, setSaleDiscount] = useState('0'); const [discountOpen, setDiscountOpen] = useState(false);
+  const [lines, setLines] = useState<CartLine[]>([]); const [payments, setPayments] = useState<PaymentRow[]>([]); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [busy, setBusy] = useState(false); const [uncertain, setUncertain] = useState(false);
   const [review, setReview] = useState<{ input: SaleInput; quote: Quote } | null>(null); const [lastSale, setLastSale] = useState<Sale | null>(null); const [calculatedTotal, setCalculatedTotal] = useState<string | null>(null); const operationKey = useRef('');
   const [paymentOpen, setPaymentOpen] = useState(false);
-  const [barcode, setBarcode] = useState(''); const [scanBusy, setScanBusy] = useState(false);
+  const [scanBusy, setScanBusy] = useState(false);
   const [weightProduct, setWeightProduct] = useState<Product | null>(null); const [weight, setWeight] = useState(''); const [weightError, setWeightError] = useState('');
   const scanner = useRef<HTMLInputElement>(null); const scanRequest = useRef<AbortController | null>(null);
   useEffect(() => () => scanRequest.current?.abort(), []);
-  const locked = busy || uncertain || policyBusy || scanBusy;
+  const locked = busy || uncertain || scanBusy;
   usePendingOperation(locked, onPendingChange);
   function fail(failure: unknown) { onExpired(failure); setError(operationError(failure)); }
   function change(clearAmount = false) { setReview(null); operationKey.current = ''; setError(''); setNotice(''); if (clearAmount) setCalculatedTotal(null); }
   function customerChanged(value: Customer | null) { change(true); setCustomer(value); }
   function paymentsChanged(value: PaymentRow[]) { change(); setPayments(value); }
-  async function findProducts(event: FormEvent) {
-    event.preventDefault(); setSearchBusy(true); setError('');
-    try { const result = await request<{ products: Product[] }>(`/products?q=${encodeURIComponent(productSearch.trim())}&page=1&pageSize=20`); setProducts(result.products); setSearched(true); }
-    catch (failure) { fail(failure); } finally { setSearchBusy(false); }
-  }
+  const suggestions = useSaleSuggestions<Product>(productSearch, !locked, '/products', 'products', onExpired);
+  const products = suggestions.rows;
   function append(product: Product, quantity: string): boolean {
     try { const next = addCartProduct(lines, product, quantity); change(true); setLines(next); return true; }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'Revis\u00e1 la cantidad del producto.'); return false; }
@@ -132,19 +109,19 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
   function add(product: Product) {
     if (locked || !canSellProduct(product)) return;
     if (product.unit === 'KG') { setWeightProduct(product); setWeight(''); setWeightError(''); }
-    else append(product, '1');
+    else if (append(product, '1')) setProductSearch('');
   }
   async function scanProduct(event: FormEvent) {
     event.preventDefault();
-    if (locked || scanRequest.current || !barcode.trim()) return;
+    if (locked || scanRequest.current || !productSearch.trim()) return;
     const controller = new AbortController(); scanRequest.current = controller;
     setScanBusy(true); setError('');
     try {
-      const product = await lookupBarcode(barcode, controller.signal);
+      const product = await lookupBarcode(productSearch, controller.signal);
       if (controller.signal.aborted) return;
       if (!product) { setError('No encontramos un producto con ese c\u00f3digo de barras.'); return; }
       if (!canSellProduct(product)) { setError('El producto debe estar activo, con modalidad definida y precio mayor a cero.'); return; }
-      setBarcode('');
+      setProductSearch('');
       if (product.unit === 'KG') { setWeightProduct(product); setWeight(''); setWeightError(''); }
       else append(product, '1');
     } catch (failure) { if (!controller.signal.aborted) fail(failure); }
@@ -156,14 +133,13 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
     catch (failure) { setWeightError(failure instanceof Error ? failure.message : 'Revis\u00e1 el peso ingresado.'); }
   }
   function updateLine(id: string, values: Partial<CartLine>) { change(true); setLines(previous => previous.map(line => line.product.id === id ? { ...line, ...values } : line)); }
-  async function quote(event?: FormEvent, withoutPayment = false) {
+  async function quote(event?: FormEvent) {
     event?.preventDefault(); setBusy(true); setError(''); setNotice(''); setReview(null); operationKey.current = '';
-    const input: SaleInput = { ...(customer ? { customerId: customer.id } : {}), lines: lines.map(line => ({ skuId: line.product.id, quantity: decimal(line.quantity), manualDiscountPercent: decimal(line.discount || '0') })), payments: withoutPayment ? [] : paymentComponents(payments) };
+    const input: SaleInput = { businessDate: saleDate, saleDiscountPercent: decimal(saleDiscount || '0'), ...(customer ? { customerId: customer.id } : {}), lines: lines.map(line => ({ skuId: line.product.id, quantity: decimal(line.quantity), manualDiscountPercent: decimal(line.discount || '0') })), payments: paymentComponents(payments) };
     try {
       const result = await request<Quote>('/sales/quote', { method: 'POST', csrfToken: session.csrfToken, body: input });
       setCalculatedTotal(result.total);
-      if (withoutPayment) { setNotice('Importe calculado sin cobro. Completá los medios de pago y usá Calcular y revisar venta antes de confirmar.'); }
-      else { setReview({ input, quote: result }); operationKey.current = crypto.randomUUID(); }
+      setReview({ input, quote: result }); operationKey.current = crypto.randomUUID();
     }
     catch (failure) { fail(failure); } finally { setBusy(false); }
   }
@@ -172,7 +148,7 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
     setBusy(true); setError(''); setNotice('');
     try {
       const response = await request<{ sale: Sale }>('/sales', { method: 'POST', csrfToken: session.csrfToken, body: { ...review.input, quoteHash: review.quote.quoteHash, shiftId: context.shift.id, idempotencyKey: operationKey.current } });
-      setPaymentOpen(false); setLastSale(response.sale); setCalculatedTotal(null); setLines([]); setPayments([]); setReview(null); setCustomer(null); setProducts([]); setSearched(false); operationKey.current = ''; setUncertain(false); setNotice(`Venta ${response.sale.number} confirmada.`);
+      setPaymentOpen(false); setLastSale(response.sale); setCalculatedTotal(null); setLines([]); setPayments([]); setReview(null); setCustomer(null); setProductSearch(''); setSaleDate(businessToday()); setSaleDiscount('0'); setDiscountOpen(false); operationKey.current = ''; setUncertain(false); setNotice(`Venta ${response.sale.number} confirmada.`);
     } catch (failure) {
       if (failure instanceof ApiError && (failure.status === 0 || failure.status >= 500)) { setUncertain(true); setError('No recibimos la confirmación. No armes otra venta ni recargues la página: reintentá la misma confirmación para recuperar su resultado sin duplicarla.'); }
       else { setUncertain(false); fail(failure); if (!(failure instanceof ApiError && failure.status === 401)) { setReview(null); operationKey.current = ''; } }
@@ -181,8 +157,9 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
   const overpaid = review ? cents(review.quote.overpaid) ?? 0n : 0n;
   const owing = review ? cents(review.quote.pending) ?? 0n : 0n;
   const mayConfirm = !!review && !!context.shift && overpaid === 0n && (owing === 0n || !!customer?.creditEnabled);
-  const cartValid = validCart(lines);
-  const previewInput: SaleInput | null = cartValid && previewPaymentsReady(paymentComponents(payments)) ? { ...(customer ? { customerId: customer.id } : {}), lines: lines.map(line => ({ skuId: line.product.id, quantity: decimal(line.quantity), manualDiscountPercent: decimal(line.discount || '0') })), payments: paymentComponents(payments) } : null;
+  const discountValid = /^(?:[0-9]{1,2}(?:[.,][0-9]{1,6})?|100(?:[.,]0{1,6})?)$/.test(saleDiscount || '0');
+  const cartValid = validCart(lines) && discountValid && !!saleDate && saleDate <= businessToday();
+  const previewInput: SaleInput | null = cartValid ? { businessDate: saleDate, saleDiscountPercent: decimal(saleDiscount || '0'), ...(customer ? { customerId: customer.id } : {}), lines: lines.map(line => ({ skuId: line.product.id, quantity: decimal(line.quantity), manualDiscountPercent: decimal(line.discount || '0') })), payments: previewPaymentsReady(paymentComponents(payments)) ? paymentComponents(payments) : [] } : null;
   const preview = useSalePreview(previewInput, locked || review !== null, session.csrfToken, onExpired);
   const displayedQuote = review?.quote ?? preview.data;
   return <div className="sale-editor">
@@ -194,20 +171,18 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
         <section className="sale-card sale-general" aria-labelledby="sale-general-title">
           <header className="sale-card-heading"><span className="sale-step" aria-hidden="true">1</span><h2 id="sale-general-title">Datos generales</h2></header>
           <div className="sale-card-body">
-            <div className="sale-general-fields"><div><label htmlFor="sale-date">Fecha del sistema</label><input id="sale-date" readOnly value={salesDate(businessToday())} /></div><div><label htmlFor="sale-seller">Vendedor</label><input id="sale-seller" readOnly value={session.user.login} /></div></div>
+            <div className="sale-general-fields"><div><label htmlFor="sale-date">Fecha del comprobante</label><input id="sale-date" type="date" min="1000-01-01" max={businessToday()} value={saleDate} disabled={locked} required onChange={event => { change(true); setSaleDate(event.target.value); }} /></div></div>
             <CustomerPicker selected={customer} onChange={customerChanged} disabled={locked} onError={fail} embedded />
             <div className="sale-condition"><span>Condición disponible</span><strong>{customer?.creditEnabled ? 'Contado o cuenta corriente' : 'Contado'}</strong><small>{customer?.creditEnabled ? 'El saldo pendiente se determina al revisar el cobro.' : 'La venta debe quedar completamente pagada.'}</small></div>
           </div>
-          <ContextStatus context={context} disabled={locked} />
-          {session.permissions.includes('commerce.manage') && <CashDiscountPolicy session={session} disabled={locked} onError={fail} onBusyChange={setPolicyBusy} onPolicyChange={() => change(true)} />}
+          {(!context.shift || context.error || !context.accounts.length) && <ContextStatus context={context} disabled={locked} />}
         </section>
         <section className="sale-card sale-products" aria-labelledby="sale-products-title">
           <header className="sale-card-heading"><span className="sale-step" aria-hidden="true">2</span><h2 id="sale-products-title">Carga de productos</h2></header>
           <div className="sale-card-body">
-            <form className="sale-search" onSubmit={event => void scanProduct(event)}><div><label htmlFor="sale-barcode">Escanear código de barras</label><input ref={scanner} id="sale-barcode" value={barcode} onChange={event => setBarcode(event.target.value)} maxLength={100} autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={locked} placeholder="Escaneá y presioná Enter" required /></div><Button type="submit" disabled={locked || !barcode.trim()} aria-label="Agregar por código de barras"><Plus size={16} aria-hidden="true" />{scanBusy ? 'Buscando…' : 'Agregar'}</Button></form>
-            <p className="sale-hint">Unidad: agrega 1. Granel: pide el peso. Repetir un producto suma su cantidad en el mismo renglón.</p>
-            <form className="sale-search sale-name-search" onSubmit={event => void findProducts(event)}><div><label htmlFor="sale-product-search">Buscar producto o código</label><input id="sale-product-search" value={productSearch} maxLength={100} disabled={locked || searchBusy} onChange={event => setProductSearch(event.target.value)} placeholder="Nombre, marca o código" /></div><Button type="submit" disabled={locked || searchBusy} aria-label="Buscar productos"><Search size={16} aria-hidden="true" />{searchBusy ? 'Buscando…' : 'Buscar'}</Button></form>
-            {searched && !products.length && <p role="status">No encontramos productos.</p>}
+            <form className="sale-search" onSubmit={event => void scanProduct(event)}><div><label htmlFor="sale-product-search">Buscar producto o escanear código</label><input ref={scanner} id="sale-product-search" value={productSearch} onChange={event => setProductSearch(event.target.value)} maxLength={100} autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={locked} placeholder="Escribí 3 caracteres o escaneá y presioná Enter" required /></div><Button type="submit" disabled={locked || !productSearch.trim()} aria-label="Agregar código exacto"><Plus size={16} aria-hidden="true" />Agregar</Button></form>
+            <p className="sale-hint">Elegí una coincidencia por nombre o agregá un código exacto con Enter. Para granel se pedirá el peso.</p>
+            <div aria-live="polite">{suggestions.loading && <p className="sale-hint">Buscando productos…</p>}{suggestions.error && <p className="error-message" role="alert">{suggestions.error}</p>}{suggestions.searched && !products.length && <p>No encontramos productos.</p>}</div>
             {!!products.length && <ul className="sale-product-results">{products.map(product => <li key={product.id}><div><strong>{product.name}</strong><small>Código {product.code} · {product.unit === 'KG' ? 'Granel (kg)' : product.unit === 'UNIT' ? 'Unidad' : 'Modalidad pendiente'}</small><small>{money(product.price)}{product.unit === 'KG' ? ' por kg' : ' por unidad'}{product.active === false ? ' · Inactivo' : ''}</small></div><Button size="sm" disabled={locked || !canSellProduct(product)} onClick={() => add(product)} aria-label={`Agregar ${product.name}`}><Plus size={14} aria-hidden="true" />Agregar</Button></li>)}</ul>}
           </div>
         </section>
@@ -227,7 +202,7 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
             {preview.error && <p className="error-message" role="alert">{preview.error}</p>}
             {lines.length > 0 && !cartValid && <p className="sale-hint">Completá las cantidades y revisá los porcentajes para calcular el total.</p>}
             <dl className="sale-live-totals"><div><dt>Subtotal con descuentos</dt><dd>{displayedQuote ? money(displayedQuote.subtotal) : lines.length ? '—' : money('0')}</dd></div><div><dt>Ajuste de redondeo</dt><dd>{displayedQuote ? money(displayedQuote.roundingAdjustment) : '—'}</dd></div><div className="sale-live-total"><dt>Total de la venta</dt><dd>{displayedQuote ? money(displayedQuote.total) : lines.length ? '—' : money('0')}</dd></div></dl>
-            <div className="sale-detail-actions"><span>Importes calculados por el sistema. Revisá el cobro antes de confirmar.</span><Button variant="primary" disabled={locked || !cartValid} onClick={() => { if (preview.data) setCalculatedTotal(preview.data.total); setPaymentOpen(true); }}><CreditCard size={16} aria-hidden="true" />Cobrar y revisar</Button></div>
+            <div className="sale-detail-actions"><span>Importes calculados por el sistema. Revisá el cobro antes de confirmar.</span><Button variant="primary" disabled={locked || !cartValid} onClick={() => { if (preview.data) setCalculatedTotal(preview.data.total); if (!payments.length) setPayments([{ ...newPayment(context.accounts, context.shift), amount: preview.data?.total ?? '' }]); setPaymentOpen(true); }}><CreditCard size={16} aria-hidden="true" />Cobrar y revisar</Button></div>
           </div>
         </form>
       </section>
@@ -236,10 +211,10 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
       <p className="form-description">{weightProduct?.name}. Ingresá el peso real en kilogramos; no se agrega 1 kg automáticamente.</p>
       <form onSubmit={addWeight}><label htmlFor="sale-weight">Peso en kg</label><input id="sale-weight" value={weight} onChange={event => setWeight(event.target.value)} required inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,3})?" maxLength={18} disabled={locked} placeholder="Ej.: 0,250" />{weightError && <p className="error-message" role="alert">{weightError}</p>}<div className="form-actions"><Button disabled={locked} onClick={() => setWeightProduct(null)}>Cancelar</Button><Button variant="primary" type="submit" disabled={locked}>Agregar al detalle</Button></div></form>
     </Modal>
-    <Modal open={paymentOpen || review !== null} title={review ? 'Revisar y confirmar venta' : 'Cobro de la venta'} width={960} preventClose={locked} onClose={() => { if (!locked) { setPaymentOpen(false); setReview(null); operationKey.current = ''; } }}>
+    <SidePanel className="sale-payment-panel" open={paymentOpen || review !== null} title={review ? 'Revisar y confirmar venta' : 'Cobro de la venta'} width={680} preventClose={locked} onClose={() => { if (!locked) { setPaymentOpen(false); setReview(null); operationKey.current = ''; } }}>
       {error && <p className="error-message" role="alert">{error}</p>}{notice && <p className="message" role="status">{notice}</p>}
-      {review ? <section className="sale-confirmation"><h3>Revisar antes de confirmar</h3><div className="table-scroll"><table><caption className="sr-only">Cálculo de la venta</caption><thead><tr><th scope="col">Producto</th><th scope="col">Cantidad</th><th scope="col">Precio</th><th scope="col">Descuento</th><th scope="col">Importe</th></tr></thead><tbody>{review.quote.lines.map(line => <tr key={line.skuId}><td>{line.name}{line.negativeStock && <small className="commerce-warning">Quedará stock negativo: {line.stockAfter}. Permitido en esta etapa.</small>}</td><td>{line.quantity} {line.unit === 'KG' ? 'kg' : 'un.'}</td><td>{money(line.unitPrice)}</td><td>{line.discountPercent}%</td><td>{money(line.netAmount)}</td></tr>)}</tbody></table></div><dl className="commerce-totals"><div><dt>Subtotal después de descuentos</dt><dd>{money(review.quote.subtotal)}</dd></div><div><dt>Ajuste de redondeo final</dt><dd>{money(review.quote.roundingAdjustment)}</dd></div><div className="commerce-total"><dt>Total</dt><dd>{money(review.quote.total)}</dd></div><div><dt>Cobro</dt><dd>{money(review.quote.paid)}</dd></div><div><dt>Saldo pendiente</dt><dd>{money(review.quote.pending)}</dd></div></dl>{overpaid > 0n && <p className="error-message">El cobro supera el total en {money(review.quote.overpaid)}. Ajustá los importes; no se permiten sobrantes.</p>}{owing > 0n && !customer?.creditEnabled && <p className="error-message">Elegí un cliente con cuenta corriente habilitada o completá el pago antes de confirmar.</p>}<p className="sale-hint">{review.quote.cashDiscountEligible ? 'La condición de efectivo/transferencia participa entre los descuentos elegibles.' : 'No se aplicó una condición de descuento por medio de pago.'}</p><div className="form-actions"><Button disabled={locked} onClick={() => { change(); setPaymentOpen(true); }}>Modificar cobro</Button><Button variant="primary" disabled={busy || !mayConfirm} onClick={() => void confirm()}>{busy ? 'Confirmando…' : uncertain ? 'Reintentar la misma confirmación' : 'Confirmar venta'}</Button></div></section> : <form onSubmit={event => void quote(event)} aria-busy={busy}><fieldset disabled={locked}><p className="form-description">Podés combinar medios de pago. Dejar saldo pendiente requiere un cliente con cuenta corriente habilitada.</p><button type="button" className="secondary-button" disabled={locked || !cartValid} onClick={() => void quote(undefined, true)}>Calcular importe sin cobro</button>{calculatedTotal && <p className="commerce-note">Último total calculado: {money(calculatedTotal)}. Sirve para completar el cobro; revisá nuevamente antes de confirmar.</p>}<PaymentEditor rows={payments} accounts={context.accounts} shift={context.shift} onChange={paymentsChanged} disabled={locked} fillAmount={preview.data?.total ?? calculatedTotal ?? undefined} /><p className="commerce-note">El descuento por efectivo/transferencia exige que todo el pago use esos medios. Si cambia el total al calcular, ajustá el cobro y volvé a calcular.</p><div className="form-actions"><Button disabled={locked} onClick={() => setPaymentOpen(false)}>Volver al detalle</Button><Button variant="primary" type="submit" disabled={locked || !cartValid}>{busy ? 'Calculando…' : 'Calcular y revisar venta'}</Button></div></fieldset></form>}
-    </Modal>
+      {review ? <section className="sale-confirmation"><p className="sale-hint">Fecha del comprobante: {salesDate(review.input.businessDate ?? businessToday())}. Stock y cobro se registran en el turno actual.</p><h3>Revisar antes de confirmar</h3><div className="table-scroll"><table><caption className="sr-only">Cálculo de la venta</caption><thead><tr><th scope="col">Producto</th><th scope="col">Cantidad</th><th scope="col">Precio</th><th scope="col">Descuento</th><th scope="col">Importe</th></tr></thead><tbody>{review.quote.lines.map(line => <tr key={line.skuId}><td>{line.name}{line.negativeStock && <small className="commerce-warning">Quedará stock negativo: {line.stockAfter}. Permitido en esta etapa.</small>}</td><td>{line.quantity} {line.unit === 'KG' ? 'kg' : 'un.'}</td><td>{money(line.unitPrice)}</td><td>{line.discountPercent}%</td><td>{money(line.netAmount)}</td></tr>)}</tbody></table></div><dl className="commerce-totals"><div><dt>Subtotal después de descuentos</dt><dd>{money(review.quote.subtotal)}</dd></div><div><dt>Ajuste de redondeo final</dt><dd>{money(review.quote.roundingAdjustment)}</dd></div><div className="commerce-total"><dt>Total</dt><dd>{money(review.quote.total)}</dd></div><div><dt>Cobro</dt><dd>{money(review.quote.paid)}</dd></div><div><dt>Saldo pendiente</dt><dd>{money(review.quote.pending)}</dd></div></dl>{overpaid > 0n && <p className="error-message">El cobro supera el total en {money(review.quote.overpaid)}. Ajustá los importes; no se permiten sobrantes.</p>}{owing > 0n && !customer?.creditEnabled && <p className="error-message">Elegí un cliente con cuenta corriente habilitada o completá el pago antes de confirmar.</p>}<p className="sale-hint">{review.quote.cashDiscountEligible ? 'La condición de efectivo/transferencia participa entre los descuentos elegibles.' : 'No se aplicó una condición de descuento por medio de pago.'}</p><div className="form-actions"><Button disabled={locked} onClick={() => { change(); setPaymentOpen(true); }}>Modificar cobro</Button><Button variant="primary" disabled={busy || !mayConfirm} onClick={() => void confirm()}>{busy ? 'Confirmando…' : uncertain ? 'Reintentar la misma confirmación' : 'Confirmar venta'}</Button></div></section> : <form onSubmit={event => void quote(event)} aria-busy={busy}><fieldset disabled={locked}><p className="form-description">Podés combinar medios de pago. Dejar saldo pendiente requiere un cliente con cuenta corriente habilitada.</p><p className="sale-payment-total">Total actual: <strong>{displayedQuote ? money(displayedQuote.total) : calculatedTotal ? money(calculatedTotal) : 'Calculando…'}</strong></p>{!discountOpen ? <Button disabled={locked} onClick={() => setDiscountOpen(true)}>Aplicar descuento a esta venta</Button> : <div className="sale-discount"><label htmlFor="sale-discount">Descuento de esta venta (%)</label><input id="sale-discount" inputMode="decimal" value={saleDiscount} disabled={locked} pattern="[0-9]+([.,][0-9]{1,6})?" maxLength={10} onChange={event => { change(true); setSaleDiscount(event.target.value); }} /><p className="sale-hint">Se compara con los descuentos de cada producto y se aplica el mayor, sin acumular. No cambia las reglas generales.</p>{!discountValid && <p className="error-message">Ingresá un porcentaje entre 0 y 100.</p>}</div>}{preview.error && <p className="error-message" role="alert">{preview.error}</p>}<PaymentEditor rows={payments} accounts={context.accounts} shift={context.shift} onChange={paymentsChanged} disabled={locked} fillAmount={preview.data?.total ?? calculatedTotal ?? undefined} /><p className="commerce-note">El descuento por efectivo/transferencia exige que todo el pago use esos medios. Si cambia el total al calcular, ajustá el cobro y volvé a calcular.</p><div className="form-actions"><Button disabled={locked} onClick={() => setPaymentOpen(false)}>Volver al detalle</Button><Button variant="primary" type="submit" disabled={locked || !cartValid}>{busy ? 'Calculando…' : 'Calcular y revisar venta'}</Button></div></fieldset></form>}
+    </SidePanel>
   </div>;
 }
 

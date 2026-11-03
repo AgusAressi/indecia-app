@@ -22,10 +22,10 @@ test('el período inicial respeta Córdoba, fin de mes y alcance diario de SELLE
 });
 
 test('presentación conserva importes grandes exactos y fechas sin desplazamiento horario', () => {
-  assert.equal(salesMoney('1234567.89'), 'ARS 1.234.567,89');
-  assert.equal(salesMoney('1234567890123456.01'), 'ARS 1.234.567.890.123.456,01');
-  assert.equal(salesMoney('0'), 'ARS 0,00');
-  assert.equal(salesMoney('-0.5'), 'ARS -0,50');
+  assert.equal(salesMoney('1234567.89'), '$ 1.234.567,89');
+  assert.equal(salesMoney('1234567890123456.01'), '$ 1.234.567.890.123.456,01');
+  assert.equal(salesMoney('0'), '$ 0,00');
+  assert.equal(salesMoney('-0.5'), '$ -0,50');
   assert.equal(salesDate('2026-10-01'), '01/10/2026');
 });
 

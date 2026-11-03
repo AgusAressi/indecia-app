@@ -18,6 +18,7 @@ test('SELLER no amplía alcance con fechas o filtro de vendedor y no consulta el
 });
 
 test('el período rechaza fechas imposibles o rangos invertidos', () => {
+  assert.equal(salesScope({ ...query, from: '1000-01-01' }, admin).from,'1000-01-01');
   assert.throws(() => salesScope({ ...query, from: '2026-02-30' }, admin), { statusCode: 400 });
   assert.throws(() => salesScope({ ...query, from: '2026-11-03', to: '2026-11-01' }, admin));
 });
@@ -40,6 +41,9 @@ test('la página y sus totales comparten filtros, instantánea y alcance; los fi
   assert.deepEqual(result.summary, { activeCount: 69, cancelledCount: 1, activeTotal: '1234.56', cancelledTotal: '10.00', pendingTotal: '20.50' });
   assert.deepEqual(options, { isolationLevel: 'RepeatableRead' });
   for (const statement of sql) {
+    assert.ok(statement.sql.includes('s.createdAt>=?'));
+    assert.ok(statement.sql.includes('s.createdAt<?'));
+    assert.equal(statement.sql.includes('s.businessDate>='),false);
     assert.ok(statement.sql.includes('s.sellerId=?'));
     assert.ok(statement.values.includes(8n));
     assert.ok(statement.values.includes("%!%' OR 1=1 --%"));

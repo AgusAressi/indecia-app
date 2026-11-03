@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { buildApp } from '../src/app.js';
 import { registerCommerce } from '../src/commerce/routes.js';
-import { calculateQuote, CommerceError, businessDate, type PricedSku } from '../src/commerce/calculation.js';
+import { calculateQuote, CommerceError, businessDate, saleBusinessDate, registeredToday, type PricedSku } from '../src/commerce/calculation.js';
 import type { AuthStore } from '../src/auth/store.js';
 import { prismaCommerceStore } from '../src/commerce/store.js';
 import { salesScope } from '../src/commerce/sales-query.js';
@@ -13,6 +13,43 @@ import type { CommerceStore, SaleInput } from '../src/commerce/types.js';
 const skus:PricedSku[]=[{id:'1',name:'Synthetic granel',unit:'KG',price:'12345',stock:'0.1001'},{id:'2',name:'Synthetic unidad',unit:'UNIT',price:'2000',stock:'3.5'}];
 const base:SaleInput={lines:[{skuId:'1',quantity:'0.125',manualDiscountPercent:'10'},{skuId:'2',quantity:'2'}],payments:[]};
 const throwsCode=(code:string)=>(e:unknown)=>e instanceof CommerceError&&e.code===code;
+
+test('fecha de comprobante admite pasado sin límite de antigüedad y rechaza futuro o días imposibles',()=>{
+ for(const date of ['1000-01-01','1990-02-28','2024-02-29','2026-11-03']) assert.equal(saleBusinessDate(date,'2026-11-03'),date);
+ for(const date of ['0999-01-01','2026-02-29','2026-11-04','2026-1-01','']) assert.throws(()=>saleBusinessDate(date,'2026-11-03'),throwsCode('INVALID_SALE_DATE'));
+ assert.equal(saleBusinessDate(undefined,'2026-11-03'),'2026-11-03');
+ assert.equal(registeredToday(new Date('2026-11-03T03:00:00Z'),'2026-11-03'),true);
+ assert.equal(registeredToday(new Date('2026-11-03T02:59:59Z'),'2026-11-03'),false);
+ const quote=calculateQuote({...base,businessDate:'2020-01-01'},skus,'0','0');
+ assert.notEqual(quote.quoteHash,calculateQuote({...base,businessDate:'2020-01-02'},skus,'0','0').quoteHash);
+});
+
+test('descuento de venta compite con lista, manual y efectivo sin acumular y queda ligado a la cotización',()=>{
+ const input={...base,saleDiscountPercent:'15'};
+ const quote=calculateQuote(input,skus,'5','0');
+ assert.ok(quote.lines.every(line=>line.discountPercent==='15'&&line.discountSource==='SALE_MANUAL'));
+ assert.equal(quote.lines[1]!.netAmount,'3400');
+ const best=calculateQuote({...input,lines:[{skuId:'2',quantity:'1',manualDiscountPercent:'20'}]},skus,'5','0');
+ assert.equal(best.lines[0]!.discountPercent,'20');
+ const cash=calculateQuote({...input,lines:[{skuId:'2',quantity:'1'}],payments:[{method:'CASH',accountId:'1',amount:'1600'}]},skus,'5','20');
+ assert.equal(cash.lines[0]!.discountSource,'CASH_POLICY');assert.equal(cash.total,'1600.00');
+ assert.notEqual(quote.quoteHash,calculateQuote({...input,saleDiscountPercent:'16'},skus,'5','0').quoteHash);
+ for(const value of ['101','-1','1.0000001'])assert.throws(()=>calculateQuote({...base,saleDiscountPercent:value},skus,'0','0'),throwsCode('INVALID_PERCENT'));
+});
+
+test('ADMIN y SELLER cotizan fechas pasadas y descuento puntual sin permiso de reglas generales',async()=>{
+ for(const role of ['ADMIN','SELLER'] as const){
+  const auth=authFixture(role),commerce=commerceFixture();
+  const app=buildApp({checkDatabase:async()=>{},auth:{store:auth.store,publicOrigin:'https://indecia.test',secureCookies:true},commerce:commerce.store});
+  try{
+   const payload={...base,businessDate:'2020-01-01',saleDiscountPercent:'12'};
+   const result=await app.inject({method:'POST',url:'/sales/quote',headers:auth.headers,payload});
+   assert.equal(result.statusCode,200);assert.equal(result.json().lines[0].discountPercent,'12');
+   for(const fields of [{businessDate:20200101},{saleDiscountPercent:12},{businessDate:'2099-01-01'},{businessDate:'2026-02-30'},{saleDiscountPercent:'101'}]) assert.equal((await app.inject({method:'POST',url:'/sales/quote',headers:auth.headers,payload:{...payload,...fields}})).statusCode,400);
+   assert.equal((await app.inject({method:'POST',url:'/sales',headers:auth.headers,payload:{...payload,shiftId:'1',idempotencyKey:'date-discount-123',quoteHash:result.json().quoteHash}})).statusCode,200);
+  } finally {await app.close();}
+ }
+});
 
 test('sales query routes validate filters and preserve authenticated seller scope',async()=>{
  for(const role of ['ADMIN','SELLER'] as const){
