@@ -12,13 +12,11 @@ import { ChartColumn, HandCoins, House, Landmark, LogOut, Package, Receipt, Sett
 import { Sidebar, type SidebarItem, type SidebarSection } from './ui';
 import './app-nav.css';
 import './modules.css';
+import './login.css';
+import { Brand } from './Brand';
 
 const roleNames: Record<Role, string> = { SUPERADMIN: 'Superadministrador', ADMIN: 'Administrador', SELLER: 'Vendedor' };
 type Section = 'home' | 'users' | 'people' | 'products' | 'accounts' | 'cash' | 'sales' | 'collections' | 'purchases' | 'expenses';
-
-function Brand() {
-  return <div className="brand"><span className="brand-symbol" aria-hidden="true">i</span><div><span className="brand-name">indecia</span><span className="brand-caption">APP · GESTIÓN DEL LOCAL</span></div></div>;
-}
 
 function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -98,7 +96,7 @@ function App() {
   }
   return <div className="app-shell ui-app-shell">
     <a className="skip-link" href="#main">Ir al contenido</a>
-    <Sidebar tone="accent" brand={<span className="ui-nav-brand">indecia</span>} sections={navigation} activeId={section} onSelect={selectSection} collapsed={sidebarCollapsed} onCollapsedChange={changeSidebarCollapsed}
+    <Sidebar tone="accent" brand={<Brand />} sections={navigation} activeId={section} onSelect={selectSection} collapsed={sidebarCollapsed} onCollapsedChange={changeSidebarCollapsed}
       user={{ name: session.user.login, caption: roleNames[session.user.role], initials: session.user.login.slice(0, 2).toLocaleUpperCase('es-AR') }}
       userActions={[{ id: 'password', label: 'Cambiar contraseña', icon: LockKeyhole, disabled: financialPending, onSelect: () => { if (!financialPending) setPasswordOpen(true); } }, { id: 'logout', label: logoutBusy ? 'Cerrando…' : 'Salir', icon: LogOut, disabled: logoutBusy || financialPending, onSelect: () => { if (!logoutBusy && !financialPending) void logout(); } }]} />
     <div className="workspace ui-workspace"><main id="main" className="ui-main" tabIndex={-1}>{notice && <p className="message" role="status">{notice}</p>}
