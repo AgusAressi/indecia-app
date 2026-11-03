@@ -117,3 +117,25 @@ Por indicación del usuario, se detiene el trabajo aquí hasta su OK para la ven
 El usuario descartó el fondo verde: se restauró el fondo blanco en todas las vistas y el acceso. Se reforzaron ligeramente los grises compartidos de encabezados, separadores, bordes y textos auxiliares para distinguir los componentes sobre blanco. Se mantienen los totales arriba de la tabla y «Esta semana». Nueva venta sigue pendiente de su OK.
 
 Se excluyeron los botones del refuerzo de grises para recuperar su aspecto anterior (bordes, estados y textos). El verde de los botones primarios no había cambiado.
+
+## Entrega 3: nueva venta
+
+El usuario aprobó el listado y autorizó esta entrega. Para granel confirmó seleccionar el producto y pedir el peso real, sin asumir un kilogramo.
+
+- Editor independiente con Datos generales y Carga de productos a la izquierda y Detalle de la venta a la derecha. Conserva cliente y condiciones existentes; fecha y vendedor son del sistema.
+- Búsqueda manual y lectura de código de barras con Enter. Unidad agrega uno; repetir suma en el mismo renglón. Granel abre un modal con peso vacío y admite hasta tres decimales. La suma usa milésimos enteros, sin errores de coma flotante.
+- Ampliación puntual de GET `/products`: filtro opcional `barcode` exacto, conservando permisos, productos activos para SELLER y exclusión de costos. No hay cambios de esquema ni dependencias nuevas.
+- Cantidad y descuento editables, eliminación de renglones y previsualización cancelable mediante la cotización existente del servidor. La previsualización no registra ventas ni genera claves de operación.
+- Cobro y revisión en modal, con los medios existentes. La confirmación conserva hash de cotización, CSRF, turno, clave idempotente, recuperación de resultado incierto, 401 y bloqueo de navegación. Las correcciones auditadas siguen en el listado.
+- Cobros, su editor de pagos y las correcciones no se reorganizaron. Una comparación del AST verificó que sus funciones y las 14 llamadas anteriores a `request` en Commerce se conservaron.
+
+### Verificación de la entrega 3
+
+- Typecheck web, build web y build API: correctos.
+- `node --import tsx --test apps/web/test/*.test.ts apps/api/test/products.test.ts apps/api/test/commerce.test.ts`: 44 aprobadas, 0 fallos. Incluye cantidades exactas, repetición, límites, granel, búsqueda exacta, permisos del catálogo y reglas financieras existentes. Continúa la incompatibilidad del flag del script npm con Node 22.14; no se modificó el script.
+- Navegador SUPERADMIN: dos escaneos agregan una sola fila con cantidad 2; búsqueda manual, peso inicialmente vacío, carga de 0,125 kg, precios y total del servidor, revisión y confirmación deshabilitada sin turno/sin cobro. Escape cierra el modal y devuelve el foco a Cobrar y revisar.
+- Móvil 375 × 812: página sin desbordamiento horizontal y modal de cobro a pantalla completa. Viewport restaurado al terminar.
+- No se confirmó ninguna venta ni se movieron stock, caja o cuentas corrientes. La lectura se simuló con teclado/Enter; falta probar el dispositivo físico. Continúa pendiente la comprobación visual autenticada con ADMIN y SELLER por falta de credenciales.
+- Capturas externas al repositorio: `nueva-venta-escritorio.jpg` y `nueva-venta-cobro-mobile.jpg`, en el directorio de artefactos de la sesión.
+
+Se detiene aquí para la revisión visual del usuario antes de continuar con otros cambios.

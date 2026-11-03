@@ -28,7 +28,7 @@ function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
       mutations++; return { kind: 'updated', product: row };
     },
     async list(query) {
-      const selected = rows.filter(r => !query.q || [r.name, r.code, ...r.barcodes].some(v => v.includes(query.q!)));
+      const selected = rows.filter(r => (!query.q || [r.name, r.code, ...r.barcodes].some(v => v.includes(query.q!))) && (!query.barcode || r.barcodes.includes(query.barcode)));
       return { products: selected.slice((query.page - 1) * query.pageSize, query.page * query.pageSize), total: selected.length };
     },
     async replaceBarcode(id, barcode) {
@@ -109,6 +109,31 @@ test('seller ORM selection excludes sourceCost instead of merely hiding it in JS
   await store.list({ page: 1, pageSize: 25 }, { id: 1n, role: { code: 'SELLER' } });
   await store.list({ page: 1, pageSize: 25 }, { id: 2n, role: { code: 'ADMIN' } });
   assert.equal('sourceCost' in selects[0]!, false); assert.equal(selects[1]!.sourceCost, true);
+});
+
+test('barcode lookup is exact, authenticated and never exposes seller cost', async () => {
+  const { app, headers } = fixture('SELLER');
+  try {
+    assert.equal((await app.inject('/products?barcode=ABC-123')).statusCode, 401);
+    const result = await app.inject({ url: '/products?barcode=ABC-123', headers });
+    assert.equal(result.statusCode, 200);
+    assert.equal(result.json().total, 1);
+    assert.equal(result.json().products[0].id, '2');
+    assert.equal('cost' in result.json().products[0], false);
+    assert.equal((await app.inject({ url: '/products?barcode=ABC', headers })).json().total, 0);
+    for (const barcode of ['has%20space', '%00', '', 'A'.repeat(101)]) assert.equal((await app.inject({ url: `/products?barcode=${barcode}`, headers })).statusCode, 400);
+  } finally { await app.close(); }
+});
+
+test('exact barcode adds an equality predicate while keeping seller activity and deletion guards', async () => {
+  let selection: Record<string, any> = {};
+  const db = { sku: { findMany: async (options: Record<string, any>) => { selection = options; return []; }, count: async () => 0 }, $transaction: (promises: Promise<unknown>[]) => Promise.all(promises) } as unknown as PrismaClient;
+  await prismaProductsStore(db).list({ page: 1, pageSize: 2, barcode: '00123' }, { id: 1n, role: { code: 'SELLER' } });
+  assert.deepEqual(selection.where.barcode_sku, { some: { code: '00123' } });
+  assert.equal(selection.where.deletedAt, null);
+  assert.equal(selection.where.active, true);
+  assert.deepEqual(selection.where.product, { active: true });
+  assert.equal('sourceCost' in selection.select, false);
 });
 
 test('current inventory adds operational movements without changing precise imported stock', async () => {
