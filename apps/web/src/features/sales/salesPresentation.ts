@@ -3,6 +3,14 @@ import type { SalesFilters } from './salesApi';
 export function businessToday(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Cordoba', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
+/** Semana calendario de Córdoba: lunes incluido a domingo incluido. */
+export function currentSalesWeek(now = new Date()): { from: string; to: string } {
+  const monday = new Date(`${businessToday(now)}T00:00:00.000Z`);
+  monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+  const sunday = new Date(monday);
+  sunday.setUTCDate(sunday.getUTCDate() + 6);
+  return { from: monday.toISOString().slice(0, 10), to: sunday.toISOString().slice(0, 10) };
+}
 export function initialSalesFilters(seller: boolean, now = new Date()): SalesFilters {
   const today = businessToday(now);
   const [year, month] = today.split('-').map(Number);

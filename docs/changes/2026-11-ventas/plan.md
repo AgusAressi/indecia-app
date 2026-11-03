@@ -101,3 +101,13 @@ Resultado: todas las cabeceras insertadas, 0 existentes. Una segunda ejecución 
 
 - Revisión del listado por el usuario.
 - Entrega 3: los tres bloques de nueva venta y carga por lector. Validación final visual y con roles reales.
+
+## Ajustes solicitados sobre el listado
+
+- Totales del período reubicados inmediatamente después de los filtros, antes de la tabla.
+- Fondo general verde suave `#EEF4EC`, compartido por todos los módulos y las pantallas de acceso. Formularios, tablas y tarjetas conservan superficies blancas.
+- Acceso rápido «Esta semana», con lunes y domingo incluidos según la fecha de Córdoba. Conserva el comportamiento de los otros accesos rápidos: completa el período y «Buscar ventas» aplica la consulta. SELLER mantiene la consulta propia del día.
+- Build web correcto y 19 tests aprobados, incluida cobertura de lunes, domingo, cambio de año y medianoche UTC respecto de Córdoba. Se verificaron el rango 02/11–08/11, la posición del total y el fondo en Ventas, Personas y Compras.
+- Captura: `ventas-ajustes-listado.jpg` en el directorio de artefactos de la sesión.
+
+Por indicación del usuario, se detiene el trabajo aquí hasta su OK para la ventana de Nueva venta.

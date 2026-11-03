@@ -1,7 +1,7 @@
 @layer components {
   .sales-sources { display:flex; gap:8px; margin-bottom:20px; flex-wrap:wrap; }
   .sales-sources [aria-pressed="true"] { background:var(--color-accent-soft); color:var(--color-accent); border-color:var(--color-accent-soft); }
-  .sales-filters { margin:0 0 16px; padding:16px; border:1px solid var(--color-gray-5); border-radius:8px; }
+  .sales-filters { margin:0 0 16px; padding:16px; border:1px solid var(--color-gray-5); border-radius:8px; background:white; }
   .sales-filter-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
   .sales-filters label { margin:0 0 6px; }
   .sales-filter-customer,.sales-filter-seller { grid-column:span 2; }
@@ -19,7 +19,8 @@
   .sales-list .ui-record-table td:nth-child(3),.sales-list .ui-record-table td:nth-child(4) { min-width:160px; }
   .sales-pagination { display:flex; align-items:center; justify-content:space-between; gap:16px; font-size:12px; color:var(--color-gray-11); margin:16px 0 20px; }
   .sales-pagination p { margin:0; }.sales-pagination>div { display:flex; align-items:center; gap:12px; }.sales-pagination span { white-space:nowrap; }
-  .sales-summary { display:grid; grid-template-columns:1fr 1fr 1fr 1.5fr; gap:20px; padding:16px; margin:0; border:1px solid var(--color-gray-5); border-radius:8px; }
+  .sales-summary { display:grid; grid-template-columns:1fr 1fr 1fr 1.5fr; gap:20px; padding:16px; margin:0; border:1px solid var(--color-gray-5); border-radius:8px; background:white; }
+  .sales-summary-block { margin-bottom:20px; }
   .sales-summary dt,.sales-detail dt { color:var(--color-gray-9); font-size:12px; font-weight:400; margin:0 0 6px; }
   .sales-summary dd { margin:0; font-size:16px; font-weight:500; font-variant-numeric:tabular-nums; }
   .sales-summary-total { border-left:1px solid var(--color-gray-5); padding-left:20px; }.sales-summary-total dd { color:var(--color-accent); font-size:22px; font-weight:600; }

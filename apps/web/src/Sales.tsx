@@ -4,7 +4,7 @@ import type { Session } from './api';
 import { Sales as SaleEditor } from './Commerce';
 import { Badge, Button, Modal, ModuleHeader, RecordTable, type ColumnDef } from './ui';
 import type { SaleRow, SalesFilters, SalesSource } from './features/sales/salesApi';
-import { businessToday, initialSalesFilters, salesDate, salesMoney } from './features/sales/salesPresentation';
+import { businessToday, currentSalesWeek, initialSalesFilters, salesDate, salesMoney } from './features/sales/salesPresentation';
 import { useSaleCancellation, useSales } from './features/sales/useSales';
 import './sales.css';
 
@@ -37,8 +37,8 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey }
     if (cancellation.pending || (seller && source === 'archive')) return;
     const next = { ...draft, source }; setDraft(next); setFilters(next); setPage(1); setSelected(null); setNotice('');
   }
-  function preset(kind: 'today' | 'month') {
-    const next = { ...draft, ...(kind === 'today' ? { from: businessToday(), to: businessToday() } : { from: initialSalesFilters(false).from, to: initialSalesFilters(false).to }) };
+  function preset(kind: 'today' | 'week' | 'month') {
+    const next = { ...draft, ...(kind === 'today' ? { from: businessToday(), to: businessToday() } : kind === 'week' ? currentSalesWeek() : { from: initialSalesFilters(false).from, to: initialSalesFilters(false).to }) };
     setDraft(next);
   }
   function openCancellation(row: SaleRow) {
@@ -82,11 +82,15 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey }
           {!seller && <div className="sales-filter-seller"><label htmlFor="sales-seller">Vendedor</label><input id="sales-seller" placeholder="Nombre del vendedor" maxLength={191} value={draft.seller} onChange={e => setDraft({ ...draft, seller: e.target.value })} /></div>}
         </div>
         <div className="sales-filter-actions"><div className="sales-presets">
-          {!seller && <><Button size="sm" variant="tertiary" onClick={() => preset('today')}>Hoy</Button><Button size="sm" variant="tertiary" onClick={() => preset('month')}>Este mes</Button></>}
+          {!seller && <><Button size="sm" variant="tertiary" onClick={() => preset('today')}>Hoy</Button><Button size="sm" variant="tertiary" onClick={() => preset('week')}>Esta semana</Button><Button size="sm" variant="tertiary" onClick={() => preset('month')}>Este mes</Button></>}
           <Button size="sm" variant="tertiary" onClick={() => { const next = { ...initialSalesFilters(seller), source: filters.source }; setDraft(next); setFilters(next); setPage(1); setNotice(''); }}>Limpiar filtros</Button>
         </div><Button variant="primary" type="submit"><Search size={16} aria-hidden="true" />Buscar ventas</Button></div>
       </fieldset>
     </form>
+    <div className="sales-summary-block">
+      <dl className="sales-summary" aria-label="Totales del período"><div><dt>Finalizadas{summary ? ` (${summary.activeCount})` : ''}</dt><dd>{summary ? salesMoney(summary.activeTotal) : '—'}</dd></div><div><dt>Anuladas{summary ? ` (${summary.cancelledCount})` : ''}</dt><dd>{summary ? salesMoney(summary.cancelledTotal) : '—'}</dd></div><div><dt>{filters.source === 'archive' ? 'Pendiente informado' : 'Saldo pendiente'}</dt><dd>{summary ? salesMoney(summary.pendingTotal) : '—'}</dd></div><div className="sales-summary-total"><dt>Total de ventas vigentes</dt><dd>{summary ? salesMoney(summary.activeTotal) : '—'}</dd></div></dl>
+      <p className="sales-summary-help">Totales de todos los resultados filtrados, no solo de esta página. Las anuladas se muestran por separado.</p>
+    </div>
     <div className="sales-applied"><p>{filters.source === 'archive' ? 'Histórico Loguisoft' : 'Ventas del sistema'} <span>· {salesDate(filters.from)} al {salesDate(filters.to)}</span></p>{seller && <span>Solo tus ventas de hoy</span>}</div>
     {filters.source === 'archive' && <p className="sales-archive-note">Archivo de consulta importado de Loguisoft. No incluye productos vendidos ni genera movimientos de stock, caja o cuenta corriente. Los pendientes son informativos.</p>}
     {sales.error && <p className="error-message" role="alert">{sales.error}</p>}{notice && <p className="message" role="status">{notice}</p>}
@@ -96,8 +100,7 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey }
     ]} />
     <div className="sales-bottom">
       <nav className="sales-pagination" aria-label="Páginas de ventas"><p>{sales.loading ? 'Consultando…' : sales.data ? `${sales.data.total} ${sales.data.total === 1 ? 'comprobante' : 'comprobantes'}` : 'Sin resultados disponibles'}</p><div><Button disabled={sales.loading || cancellation.pending || page <= 1} onClick={() => setPage(value => value - 1)}>Anterior</Button><span>Página {page}{pages !== null && <> de {pages}</>}</span><Button disabled={sales.loading || cancellation.pending || page >= (pages ?? 1) || !sales.data} onClick={() => setPage(value => value + 1)}>Siguiente</Button></div></nav>
-      <dl className="sales-summary" aria-label="Totales del período"><div><dt>Finalizadas{summary ? ` (${summary.activeCount})` : ''}</dt><dd>{summary ? salesMoney(summary.activeTotal) : '—'}</dd></div><div><dt>Anuladas{summary ? ` (${summary.cancelledCount})` : ''}</dt><dd>{summary ? salesMoney(summary.cancelledTotal) : '—'}</dd></div><div><dt>{filters.source === 'archive' ? 'Pendiente informado' : 'Saldo pendiente'}</dt><dd>{summary ? salesMoney(summary.pendingTotal) : '—'}</dd></div><div className="sales-summary-total"><dt>Total de ventas vigentes</dt><dd>{summary ? salesMoney(summary.activeTotal) : '—'}</dd></div></dl>
-      <p className="sales-summary-help">Totales de todos los resultados filtrados, no solo de esta página. Las anuladas se muestran por separado.</p>
+
     </div>
     <Modal open={selected !== null} title={selected ? `Venta ${selected.number}` : 'Detalle de venta'} width={960} onClose={() => setSelected(null)} footer={<Button onClick={() => setSelected(null)}>Cerrar</Button>}>
       {selected && <SaleDetail sale={selected} mayCancel={mayCancel} onCancel={() => openCancellation(selected)} />}

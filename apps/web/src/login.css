@@ -3,7 +3,7 @@
     min-height: 100dvh;
     justify-content: center;
     padding: 40px 24px;
-    background: var(--color-gray-1);
+    background: var(--color-background-app);
     color: var(--color-gray-12);
     font-family: var(--font-inter);
   }

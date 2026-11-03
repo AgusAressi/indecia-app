@@ -1,5 +1,5 @@
 @layer components {
-  .ui-app-shell,.ui-app-shell>.ui-workspace{background:var(--color-gray-1)}
+  .ui-app-shell,.ui-app-shell>.ui-workspace,.ui-main{background:var(--color-background-app)}
   .ui-main{width:100%;max-width:none;margin:0;padding:32px;font-family:var(--font-inter);font-size:13px;line-height:1.5;color:var(--color-gray-12)}
   .ui-module-header{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin:0 0 28px}.ui-module-header>div:first-child{min-width:0}.ui-module-header h1,.ui-main .page-heading h1{margin:0;font-family:var(--font-inter);font-size:20px;font-weight:600;line-height:1.4;letter-spacing:-.3px;color:var(--color-gray-12)}
   .ui-module-header p,.ui-main .page-heading>p:last-child{margin:6px 0 0;font-size:13px;line-height:1.5;color:var(--color-gray-11)}.ui-module-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;flex-shrink:0}.ui-main .page-heading{margin-bottom:28px}.ui-main .eyebrow{display:none}

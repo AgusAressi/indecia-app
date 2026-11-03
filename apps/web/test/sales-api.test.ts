@@ -2,7 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError } from '../src/api.ts';
 import { cancelSale, listSales } from '../src/features/sales/salesApi.ts';
-import { businessToday, initialSalesFilters, salesDate, salesMoney } from '../src/features/sales/salesPresentation.ts';
+import { businessToday, currentSalesWeek, initialSalesFilters, salesDate, salesMoney } from '../src/features/sales/salesPresentation.ts';
+
+test('Esta semana incluye lunes a domingo y respeta el día de Córdoba al cruzar mes y año', () => {
+  for (const date of ['2026-11-02T12:00:00Z', '2026-11-03T12:00:00Z', '2026-11-08T23:00:00Z']) {
+    assert.deepEqual(currentSalesWeek(new Date(date)), { from: '2026-11-02', to: '2026-11-08' });
+  }
+  assert.deepEqual(currentSalesWeek(new Date('2027-01-01T12:00:00Z')), { from: '2026-12-28', to: '2027-01-03' });
+  assert.deepEqual(currentSalesWeek(new Date('2026-11-02T02:00:00Z')), { from: '2026-10-26', to: '2026-11-01' });
+});
 
 test('el período inicial respeta Córdoba, fin de mes y alcance diario de SELLER', () => {
   const instant = new Date('2026-11-01T01:00:00.000Z');
