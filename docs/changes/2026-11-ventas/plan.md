@@ -111,3 +111,7 @@ Resultado: todas las cabeceras insertadas, 0 existentes. Una segunda ejecución 
 - Captura: `ventas-ajustes-listado.jpg` en el directorio de artefactos de la sesión.
 
 Por indicación del usuario, se detiene el trabajo aquí hasta su OK para la ventana de Nueva venta.
+
+### Corrección de contraste
+
+El usuario descartó el fondo verde: se restauró el fondo blanco en todas las vistas y el acceso. Se reforzaron ligeramente los grises compartidos de encabezados, separadores, bordes y textos auxiliares para distinguir los componentes sobre blanco. Se mantienen los totales arriba de la tabla y «Esta semana». Nueva venta sigue pendiente de su OK.

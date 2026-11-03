@@ -7,14 +7,14 @@
 
 @theme {
   --color-gray-1: #FFFFFF;
-  --color-gray-2: #FCFCFC;
-  --color-gray-3: #F9F9F9;
-  --color-gray-4: #F1F1F1;
-  --color-gray-5: #EBEBEB;
+  --color-gray-2: #F5F5F5;
+  --color-gray-3: #F3F3F3;
+  --color-gray-4: #EAEAEA;
+  --color-gray-5: #DDDDDD;
   --color-gray-6: #D6D6D6;
   --color-gray-7: #CCCCCC;
   --color-gray-8: #B3B3B3;
-  --color-gray-9: #999999;
+  --color-gray-9: #858585;
   --color-gray-10: #838383;
   --color-gray-11: #666666;
   --color-gray-12: #333333;
@@ -25,7 +25,7 @@
   --color-accent: #31533B;
   --color-accent-hover: #24432D;
   --color-accent-soft: #EDF3E9;
-  --color-background-app: #EEF4EC;
+  --color-background-app: #FFFFFF;
 
   --color-tag-gray: #666666;
   --color-tag-gray-bg: #F9F9F9;
