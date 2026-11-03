@@ -5,6 +5,17 @@
 @import "@fontsource-variable/inter";
 @import "../styles.css" layer(legacy);
 
+/* Los botones conservan su paleta previa al ajuste general de contraste. */
+@layer components {
+  :where(button) {
+    --color-gray-2: #FCFCFC;
+    --color-gray-3: #F9F9F9;
+    --color-gray-4: #F1F1F1;
+    --color-gray-5: #EBEBEB;
+    --color-gray-9: #999999;
+  }
+}
+
 @theme {
   --color-gray-1: #FFFFFF;
   --color-gray-2: #F5F5F5;

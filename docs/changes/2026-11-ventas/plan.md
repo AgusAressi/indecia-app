@@ -115,3 +115,5 @@ Por indicación del usuario, se detiene el trabajo aquí hasta su OK para la ven
 ### Corrección de contraste
 
 El usuario descartó el fondo verde: se restauró el fondo blanco en todas las vistas y el acceso. Se reforzaron ligeramente los grises compartidos de encabezados, separadores, bordes y textos auxiliares para distinguir los componentes sobre blanco. Se mantienen los totales arriba de la tabla y «Esta semana». Nueva venta sigue pendiente de su OK.
+
+Se excluyeron los botones del refuerzo de grises para recuperar su aspecto anterior (bordes, estados y textos). El verde de los botones primarios no había cambiado.
