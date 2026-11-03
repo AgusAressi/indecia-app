@@ -161,3 +161,12 @@ Se detiene aquí para la revisión visual del usuario antes de continuar con otr
 - Capturas externas al repositorio: `ventas-ajustes-nueva-venta.jpg`, `ventas-ajustes-panel-cobro.jpg` y `ventas-ajustes-panel-mobile.jpg`. La comprobación manual con cuentas ADMIN/SELLER y lector físico sigue pendiente por falta de acceso a esas sesiones/dispositivo.
 
 Se detiene para revisión del usuario.
+
+### Resumen de descuentos y medios de pago
+
+- El panel de cobro muestra el total sin descuentos tachado, los descuentos realmente cotizados destacados y el total final. El total original suma neto y descuento de los renglones del servidor con enteros de precisión fija y redondea una sola vez; no cambia los cálculos de la venta. Si todos los renglones tienen el mismo porcentaje se muestra ese porcentaje; en otro caso se indica «Descuentos aplicados».
+- Control de descuento compacto, con etiqueta e importe en una línea y una explicación breve debajo.
+- La revisión final muestra cada medio, cuenta destino, importe y cuotas cuando corresponda, usando el cuerpo congelado de la cotización. Informa también saldo a cuenta corriente o ausencia de cobro.
+- Typecheck y build web correctos; 25 pruebas de frontend aprobadas, incluyendo importes de alta precisión, descuentos mixtos, ausencia de descuento y redondeo conjunto del total original. Sin cambios de API, esquema ni dependencias.
+- Verificación visual sobre un borrador: total original, descuento del 10 % y total final coherentes; control de 72 px de alto; revisión con Efectivo / Caja Ventas y el total final. No se confirmó la venta ni se modificaron sus productos o pagos.
+- Capturas externas: `ventas-descuento-compacto.jpg` y `ventas-revision-medios.jpg`.

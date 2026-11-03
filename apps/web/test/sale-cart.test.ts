@@ -1,9 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addCartProduct, canSellProduct, lookupBarcode, previewPaymentsReady, quantityUnits, validCart, type Product } from '../src/features/sales/newSale.ts';
+import { addCartProduct, canSellProduct, lookupBarcode, previewPaymentsReady, quantityUnits, validCart, saleDiscountSummary, type Product, type Quote } from '../src/features/sales/newSale.ts';
 
 const unit: Product = { id: '1', code: '001', name: 'Producto', barcodes: ['00123'], unit: 'UNIT', price: '10.50', sourceStock: '4' };
 const kg: Product = { ...unit, id: '2', unit: 'KG' };
+
+test('resumen visual usa los descuentos cotizados exactos y redondea una sola vez el total original', () => {
+  const line = (netAmount: string, discountAmount: string, discountPercent: string) => ({ netAmount, discountAmount, discountPercent }) as Quote['lines'][number];
+  assert.equal(saleDiscountSummary(null), null);
+  assert.equal(saleDiscountSummary({ lines: [line('12.5', '0', '0')] }), null);
+  assert.deepEqual(saleDiscountSummary({ lines: [line('11594.871', '1288.319', '10')] }), { originalTotal: '12883.00', discountAmount: '1288.319', percent: '10' });
+  assert.deepEqual(saleDiscountSummary({ lines: [line('0.225', '0.025', '10'), line('0.2', '0.05', '20')] }), { originalTotal: '1.00', discountAmount: '0.075', percent: null });
+  assert.deepEqual(saleDiscountSummary({ lines: [line('0', '123456789012345.123456789012345', '100')] }), { originalTotal: '123456789012345.00', discountAmount: '123456789012345.123456789012345', percent: '100' });
+});
 
 test('repetir un producto agrupa cantidades y conserva el descuento sin mutar el carrito', () => {
   const original = [{ product: unit, quantity: '2', discount: '5' }];
