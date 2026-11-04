@@ -8,6 +8,7 @@ import { useSalePreview } from './features/sales/useSalePreview';
 import { useSaleSuggestions } from './features/sales/useSaleSuggestions';
 import { businessToday, salesDate } from './features/sales/salesPresentation';
 import './sale-editor.css';
+import { SaleTicketScreen, type Ticket } from './features/sales/SaleTicket';
 
 type Props = { session: Session; onExpired: (error: unknown) => void; onPendingChange?: (pending: boolean) => void };
 function usePendingOperation(pending: boolean, notify?: (pending: boolean) => void) {
@@ -20,7 +21,6 @@ type Account = { id: string; name: string; code: string; kind: string; methods: 
 type Shift = { id: string; accountId: string; accountName?: string; status: string };
 type PaymentRow = { key: string; method: Method; accountId: string; amount: string; reference: string; installments: string };
 type Component = { method: Method; accountId: string; amount: string; reference?: string; installments?: number };
-type Sale = { id: string; number: string; total: string; paid: string; pending: string; customerName?: string | null };
 type Collectible = { id: string; number: string; customerId: string | null; name: string | null; amount: string; pending: string };
 type CollectiblesPage = { collectibles: Collectible[]; hasMore?: boolean; nextCursor?: string | null };
 const methods: Record<Method, string> = { CASH: 'Efectivo', TRANSFER: 'Transferencia', DEBIT: 'Débito', CREDIT: 'Crédito', QR: 'QR' };
@@ -88,7 +88,7 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
   const [customer, setCustomer] = useState<Customer | null>(null); const [productSearch, setProductSearch] = useState('');
   const [saleDate, setSaleDate] = useState(businessToday); const [saleDiscount, setSaleDiscount] = useState('0'); const [discountOpen, setDiscountOpen] = useState(false);
   const [lines, setLines] = useState<CartLine[]>([]); const [payments, setPayments] = useState<PaymentRow[]>([]); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [busy, setBusy] = useState(false); const [uncertain, setUncertain] = useState(false);
-  const [review, setReview] = useState<{ input: SaleInput; quote: Quote } | null>(null); const [lastSale, setLastSale] = useState<Sale | null>(null); const [calculatedTotal, setCalculatedTotal] = useState<string | null>(null); const operationKey = useRef('');
+  const [review, setReview] = useState<{ input: SaleInput; quote: Quote } | null>(null); const [lastTicket, setLastTicket] = useState<Ticket | null>(null); const [calculatedTotal, setCalculatedTotal] = useState<string | null>(null); const operationKey = useRef('');
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [scanBusy, setScanBusy] = useState(false);
   const [weightProduct, setWeightProduct] = useState<Product | null>(null); const [weight, setWeight] = useState(''); const [weightError, setWeightError] = useState('');
@@ -147,8 +147,8 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
     if (!review || !context.shift) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const response = await request<{ sale: Sale }>('/sales', { method: 'POST', csrfToken: session.csrfToken, body: { ...review.input, quoteHash: review.quote.quoteHash, shiftId: context.shift.id, idempotencyKey: operationKey.current } });
-      setPaymentOpen(false); setLastSale(response.sale); setCalculatedTotal(null); setLines([]); setPayments([]); setReview(null); setCustomer(null); setProductSearch(''); setSaleDate(businessToday()); setSaleDiscount('0'); setDiscountOpen(false); operationKey.current = ''; setUncertain(false); setNotice(`Venta ${response.sale.number} confirmada.`);
+      const response = await request<{ sale: { id:string;number:string }; ticket:Ticket }>('/sales', { method: 'POST', csrfToken: session.csrfToken, body: { ...review.input, quoteHash: review.quote.quoteHash, shiftId: context.shift.id, idempotencyKey: operationKey.current } });
+      setPaymentOpen(false); setLastTicket(response.ticket); setCalculatedTotal(null); setLines([]); setPayments([]); setReview(null); setCustomer(null); setProductSearch(''); setSaleDate(businessToday()); setSaleDiscount('0'); setDiscountOpen(false); operationKey.current = ''; setUncertain(false); setNotice(`Venta ${response.sale.number} confirmada.`);
     } catch (failure) {
       if (failure instanceof ApiError && (failure.status === 0 || failure.status >= 500)) { setUncertain(true); setError('No recibimos la confirmación. No armes otra venta ni recargues la página: reintentá la misma confirmación para recuperar su resultado sin duplicarla.'); }
       else { setUncertain(false); fail(failure); if (!(failure instanceof ApiError && failure.status === 401)) { setReview(null); operationKey.current = ''; } }
@@ -163,10 +163,11 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
   const preview = useSalePreview(previewInput, locked || review !== null, session.csrfToken, onExpired);
   const displayedQuote = review?.quote ?? preview.data;
   const discountSummary = saleDiscountSummary(displayedQuote);
+  if (lastTicket) return <SaleTicketScreen saleId={lastTicket.saleId} initialTicket={lastTicket} csrfToken={session.csrfToken} onExpired={onExpired} onNewSale={() => { setLastTicket(null); setNotice(''); }} />;
   return <div className="sale-editor">
     <ModuleHeader title="Nueva venta" description="Elegí el cliente, cargá los productos y revisá el comprobante antes de confirmar." />
     {error && <p className="error-message" role="alert">{error}</p>}{notice && <p className="message" role="status">{notice}</p>}
-    {lastSale && <section className="form-panel commerce-success"><h2>Última venta confirmada</h2><p><strong>{lastSale.number}</strong> · Total {money(lastSale.total)} · Cobrado {money(lastSale.paid)} · Pendiente {money(lastSale.pending)}</p><p>Este comprobante ya quedó registrado. No vuelvas a cargarlo para corregirlo.</p></section>}
+
     <div className="sale-editor-grid">
       <div className="sale-editor-left">
         <section className="sale-card sale-general" aria-labelledby="sale-general-title">

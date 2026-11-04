@@ -138,7 +138,9 @@ function PasswordForm({ session, required, onSuccess, onExpired, onCancel }: { s
 }
 
 const root = createRoot(document.getElementById('root')!);
-if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('ui-playground')) {
+if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('ticket-preview')) {
+  void import('./features/sales/TicketPreview').then(({ TicketPreview }) => root.render(<StrictMode><TicketPreview /></StrictMode>));
+} else if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('ui-playground')) {
   void import('./ui/Playground').then(({ Playground }) => root.render(<StrictMode><Playground /></StrictMode>));
 } else {
   root.render(<StrictMode><App /></StrictMode>);

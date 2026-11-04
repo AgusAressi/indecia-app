@@ -1,5 +1,6 @@
-import { randomUUID, createHash } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { readSales } from './sales-query.js';
+import { ticketNumber, makeTicket, validTicketEmail } from './ticket.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { cancelSale, reversePayment } from './corrections.js';
 import { runOperation, lockAccounts, assertInitializedAccount } from '../treasury/operation.js';
@@ -67,7 +68,7 @@ export async function postPayment(tx:Tx,input:Omit<PaymentInput,'idempotencyKey'
 }
 function saleDto(s:any){const paid=s.collectible_sale?.paymentAllocation_collectible.reduce((sum:Prisma.Decimal,p:{amount:Prisma.Decimal})=>sum.plus(p.amount),new Prisma.Decimal(0))??new Prisma.Decimal(0);return{id:String(s.id),number:s.number,businessDate:s.businessDate.toISOString().slice(0,10),createdAt:s.createdAt.toISOString(),customerId:s.customerId?String(s.customerId):null,customerName:s.customer?.person.name??'Consumidor final',sellerId:String(s.sellerId),shiftId:String(s.shiftId),total:cents(s.total),paid:cents(paid),pending:s.cancelledAt?'0.00':cents(s.total.minus(paid)),cancelledAt:s.cancelledAt?.toISOString()??null,lines:s.saleLine_sale?.map((l:any)=>({skuId:String(l.skuId),name:l.nameSnapshot,unit:l.unitSnapshot,quantity:l.quantity.toString(),unitPrice:l.unitPrice.toString(),netAmount:l.netAmount.toString()}))??[]};}
 const saleInclude={customer:{include:{person:true}},saleLine_sale:true,collectible_sale:{include:{paymentAllocation_collectible:{where:{receipt:{reversedAt:null}}}}}} as const;
-export function prismaCommerceStore(db:PrismaClient):CommerceStore{return{
+export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = false):CommerceStore{return{
  cancelSale:(value,input,actor)=>cancelSale(db,value,input,actor),
  reversePayment:(value,input,actor)=>reversePayment(db,value,input,actor),
  quote:(input)=>db.$transaction(tx=>quoteData(tx,input)),
@@ -79,18 +80,47 @@ export function prismaCommerceStore(db:PrismaClient):CommerceStore{return{
   const quote=await quoteData(tx,input);if(quote.quoteHash!==input.quoteHash)fail(409,'QUOTE_CHANGED','Los precios o condiciones cambiaron. Revisá la venta nuevamente.');if(new Prisma.Decimal(quote.overpaid).gt(0))bad('OVERPAYMENT','El pago supera el total. Ajustá los medios de pago.');
   if(new Prisma.Decimal(quote.pending).gt(0)){if(!input.customerId)bad('CUSTOMER_REQUIRED','Seleccioná un cliente habilitado para dejar saldo pendiente.');const customer=await tx.customer.findUnique({where:{id:id(input.customerId!)},include:{person:true}});if(!customer?.creditEnabled||!customer.person.active)bad('CREDIT_NOT_ENABLED','El cliente no tiene cuenta corriente habilitada.');}
   await paymentAccounts(tx,input.payments,shift);
-  const sale=await tx.sale.create({data:{number:`V-${randomUUID()}`,businessDate:dateValue(saleBusinessDate(input.businessDate)),status:'CONFIRMED',currency:'ARS',subtotal:new Prisma.Decimal(quote.subtotal),roundingAdjustment:new Prisma.Decimal(quote.roundingAdjustment),total:new Prisma.Decimal(quote.total),idempotencyKey:ctx.operationKey,requestHash:input.quoteHash,customerId:input.customerId?id(input.customerId):null,sellerId:ctx.actor.id,shiftId:shift.id}});
+  await tx.$executeRaw`INSERT INTO SaleSequence (id,lastValue) VALUES ('MAIN',0) ON DUPLICATE KEY UPDATE id=id`;
+  const sequence=await tx.saleSequence.update({where:{id:'MAIN'},data:{lastValue:{increment:1}}});
+  const sale=await tx.sale.create({data:{number:ticketNumber(sequence.lastValue),businessDate:dateValue(saleBusinessDate(input.businessDate)),status:'CONFIRMED',currency:'ARS',subtotal:new Prisma.Decimal(quote.subtotal),roundingAdjustment:new Prisma.Decimal(quote.roundingAdjustment),total:new Prisma.Decimal(quote.total),idempotencyKey:ctx.operationKey,requestHash:input.quoteHash,customerId:input.customerId?id(input.customerId):null,sellerId:ctx.actor.id,shiftId:shift.id}});
   await tx.$executeRaw`INSERT INTO Warehouse (name) VALUES ('Depósito principal') ON DUPLICATE KEY UPDATE id=id`;
   const warehouse=await tx.warehouse.findUniqueOrThrow({where:{name:'Depósito principal'}});
   for(let position=0;position<quote.lines.length;position++){const l=quote.lines[position]!;const line=await tx.saleLine.create({data:{saleId:sale.id,position,skuId:id(l.skuId),nameSnapshot:l.name,unitSnapshot:l.unit,quantity:new Prisma.Decimal(l.quantity),unitPrice:new Prisma.Decimal(l.unitPrice),netAmount:new Prisma.Decimal(l.netAmount)}});if(new Prisma.Decimal(l.discountPercent).gt(0))await tx.priceAdjustment.create({data:{lineId:line.id,authorId:ctx.actor.id,kind:'DISCOUNT',percent:new Prisma.Decimal(l.discountPercent),baseAmount:exactProduct(l.quantity,l.unitPrice),amount:new Prisma.Decimal(l.discountAmount),ruleSnapshot:{source:l.discountSource,percent:l.discountPercent},reason:'Mayor descuento elegible'}});const sku=await tx.sku.findUniqueOrThrow({where:{id:id(l.skuId)},select:{tracksStock:true}});if(sku.tracksStock)await tx.stockMovement.create({data:{skuId:id(l.skuId),warehouseId:warehouse.id,quantity:new Prisma.Decimal(l.quantity).negated(),postedAt:new Date(),originKey:`sale:${sale.id}:line:${line.id}`,saleLineId:line.id}});}
   const collectible=await tx.collectible.create({data:{saleId:sale.id,customerId:input.customerId?id(input.customerId):null,amount:new Prisma.Decimal(quote.total),currency:'ARS'}});
   const payment=input.payments.length?await postPayment(tx,{customerId:input.customerId,shiftId:input.shiftId,components:input.payments,allocations:[{collectibleId:String(collectible.id),amount:quote.paid}]},ctx.actor,`${ctx.operationKey}:payment`):null;
   await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'sale.confirmed',entity:'Sale',entityId:String(sale.id),changes:{businessDate:sale.businessDate.toISOString().slice(0,10),registeredAt:sale.createdAt.toISOString(),saleDiscountPercent:input.saleDiscountPercent??'0',total:quote.total,negativeStock:quote.lines.some(l=>l.negativeStock)}}});
-  return{sale:saleDto(await tx.sale.findUniqueOrThrow({where:{id:sale.id},include:saleInclude})),payment,stockWarnings:quote.lines.filter(l=>l.negativeStock).map(l=>({skuId:l.skuId,stockAfter:l.stockAfter}))};
+  const contact=input.customerId?await tx.customer.findUnique({where:{id:id(input.customerId)},include:{person:true}}):null;
+  const ticket=makeTicket(sale,contact?.person.name??'Consumidor final',quote,input);
+  const recipient=contact?.person.email?.trim();
+  await tx.saleTicket.create({data:{saleId:sale.id,payload:ticket as unknown as Prisma.InputJsonValue,email:{create:{recipient:validTicketEmail(recipient)?recipient:null,status:validTicketEmail(recipient)?'PENDING':'NO_RECIPIENT'}}}});
+  return{ticket,sale:saleDto(await tx.sale.findUniqueOrThrow({where:{id:sale.id},include:saleInclude})),payment,stockWarnings:quote.lines.filter(l=>l.negativeStock).map(l=>({skuId:l.skuId,stockAfter:l.stockAfter}))};
  },'sales.write');},
  async collect(input,actor){return runOperation(db,actor,'payment.create',input.idempotencyKey,input,async(tx,ctx)=>{const shift=await tx.shift.findUnique({where:{id:id(input.shiftId)}});if(!shift)fail(409,'OPEN_SHIFT_REQUIRED','Necesitás abrir tu turno.');await lockAccounts(tx,[shift!.accountId,...input.components.map(c=>id(c.accountId))]);await lockShift(tx,input.shiftId,ctx.actor);return{payment:await postPayment(tx,input,ctx.actor,ctx.operationKey)};},'payments.write');},
  sales:(query,actor)=>readSales(db,query,actor),
  async sale(value,actor){const sale=await db.sale.findUnique({where:{id:id(value)},include:saleInclude});if(!sale||(actor.role.code==='SELLER'&&(sale.sellerId!==actor.id||!registeredToday(sale.createdAt))))fail(404,'SALE_NOT_FOUND','Venta no encontrada.');return{sale:saleDto(sale)};},
+ async ticket(value,actor){
+  const saleId=id(value);const row=await db.saleTicket.findUnique({where:{saleId},include:{sale:true,email:true}});
+  if(!row||(actor.role.code==='SELLER'&&(row.sale.sellerId!==actor.id||!registeredToday(row.sale.createdAt))))fail(404,'TICKET_NOT_FOUND','Ticket no disponible.');
+  return{ticket:row.payload,cancelledAt:row.sale.cancelledAt?.toISOString()??null,email:{recipient:row.email?.recipient??null,status:row.email?.status??'NO_RECIPIENT',sentAt:row.email?.sentAt?.toISOString()??null,configured:ticketMailConfigured}};
+ },
+ async requestTicketEmail(value,input,actor){
+  const saleId=id(value);
+  return db.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT id FROM User WHERE id=${actor.id} FOR UPDATE`;
+   const user=await tx.user.findUnique({where:{id:actor.id},include:{role:true}});
+   if(!user?.active||user.mustChangePassword||!['ADMIN','SUPERADMIN','SELLER'].includes(user.role.code))fail(403,'FORBIDDEN','No tenés permiso para enviar el ticket.');
+   await tx.$queryRaw`SELECT saleId FROM TicketEmail WHERE saleId=${saleId} FOR UPDATE`;
+   const row=await tx.ticketEmail.findUnique({where:{saleId},include:{ticket:{include:{sale:true}}}});
+   if(!row||row.ticket.sale.cancelledAt||(user.role.code==='SELLER'&&(row.ticket.sale.sellerId!==actor.id||!registeredToday(row.ticket.sale.createdAt))))fail(404,'TICKET_NOT_FOUND','Ticket no disponible.');
+   if(['SENT','PENDING','SENDING'].includes(row.status))return{status:row.status};
+   if(row.status==='UNKNOWN'&&!input.retry)fail(409,'EMAIL_UNCERTAIN','Revisá el correo antes de reintentar un envío incierto.');
+   const recipient=input.recipient?.trim()??row.recipient;
+   if(!validTicketEmail(recipient))bad('EMAIL_RECIPIENT_REQUIRED','Ingresá un correo válido para enviar el ticket.');
+   await tx.ticketEmail.update({where:{saleId},data:{recipient,status:'PENDING',errorCode:null,nextAttemptAt:new Date(),attemptToken:null,leaseUntil:null}});
+   await tx.auditEvent.create({data:{actorId:actor.id,action:'sale.ticket.email.queued',entity:'Sale',entityId:String(saleId),changes:{previousStatus:row.status,recipientChanged:recipient!==row.recipient}}});
+   return{status:'PENDING'};
+  });
+ },
  async collections(query){
   if(!query.customerId&&!query.number)bad('COLLECTION_FILTER_REQUIRED','Elegí un cliente o ingresá el número exacto de venta.');
   return db.$transaction(async tx=>{

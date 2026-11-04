@@ -123,6 +123,21 @@ function commerceFixture(){
  return{store,calls};
 }
 
+test('tickets y correo requieren sesión, alcance del actor, CSRF y cuerpo estricto',async()=>{
+ const auth=authFixture(),commerce=commerceFixture();let queued=0;
+ commerce.store.ticket=async(id,actor)=>({ticket:{saleId:id},actor:String(actor.id)});
+ commerce.store.requestTicketEmail=async()=>{queued++;return{status:'PENDING'};};
+ const app=buildApp({checkDatabase:async()=>{},auth:{store:auth.store,publicOrigin:'https://indecia.test',secureCookies:true},commerce:commerce.store});
+ try{
+  assert.equal((await app.inject({method:'GET',url:'/sales/1/ticket'})).statusCode,401);
+  const viewed=await app.inject({method:'GET',url:'/sales/1/ticket',headers:auth.headers});assert.equal(viewed.statusCode,200);assert.equal(viewed.json().actor,'1');
+  assert.equal((await app.inject({method:'POST',url:'/sales/1/ticket/email',headers:{...auth.headers,'x-csrf-token':'bad'},payload:{}})).statusCode,403);
+  for(const payload of [{recipient:123},{retry:'true'},{actorId:'7'},{from:'attacker@example.com'}])assert.equal((await app.inject({method:'POST',url:'/sales/1/ticket/email',headers:auth.headers,payload})).statusCode,400);
+  assert.equal(queued,0);
+  assert.equal((await app.inject({method:'POST',url:'/sales/1/ticket/email',headers:auth.headers,payload:{recipient:'a@example.com'}})).statusCode,200);assert.equal(queued,1);
+ }finally{await app.close();}
+});
+
 test('commerce routes require session, Origin and CSRF before monetary operations',async()=>{
  const auth=authFixture(),commerce=commerceFixture();const app=buildApp({checkDatabase:async()=>{},auth:{store:auth.store,publicOrigin:'https://indecia.test',secureCookies:true}});
  registerCommerce(app,{store:commerce.store,currentUser:()=>({id:1n,role:{code:'SELLER'}})});

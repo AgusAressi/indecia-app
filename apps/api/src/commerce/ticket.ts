@@ -1,0 +1,40 @@
+import { Prisma } from '@prisma/client';
+import { bad } from './calculation.js';
+import type { Quote, SaleInput } from './types.js';
+
+export type Ticket = {
+  version: 1; saleId: string; number: string; businessDate: string; registeredAt: string;
+  customerName: string; subtotal: string; discountAmount: string; roundingAdjustment: string;
+  total: string; paid: string; pending: string;
+  lines: { name: string; unit: 'UNIT'|'KG'; quantity: string; unitPrice: string; discountPercent: string; discountAmount: string; netAmount: string }[];
+  payments: { method: string; amount: string; installments?: number }[];
+};
+export function ticketNumber(sequence: bigint): string {
+  if (sequence < 1n || sequence > 99999999n) bad('TICKET_SEQUENCE_EXHAUSTED','No se pudo asignar un número de comprobante.');
+  return `0001-${sequence.toString().padStart(8,'0')}`;
+}
+export function validTicketEmail(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 254 && /^[^\s@<>,;:"\\]+@[^\s@<>,;:"\\]+\.[^\s@<>,;:"\\]+$/.test(value);
+}
+export function makeTicket(sale: { id: bigint; number: string; businessDate: Date; createdAt: Date }, customerName: string, quote: Quote, input: SaleInput): Ticket {
+  const Decimal = Prisma.Decimal.clone({ precision:50 });
+  return { version:1, saleId:String(sale.id), number:sale.number, businessDate:sale.businessDate.toISOString().slice(0,10), registeredAt:sale.createdAt.toISOString(), customerName,
+    subtotal:new Decimal(quote.subtotal).toFixed(), discountAmount:quote.lines.reduce((sum,line)=>sum.plus(line.discountAmount),new Decimal(0)).toFixed(), roundingAdjustment:new Decimal(quote.roundingAdjustment).toFixed(),
+    total:quote.total, paid:quote.paid, pending:quote.pending,
+    lines:quote.lines.map(({name,unit,quantity,unitPrice,discountPercent,discountAmount,netAmount})=>({name,unit,quantity:new Decimal(quantity).toFixed(),unitPrice:new Decimal(unitPrice).toFixed(),discountPercent:new Decimal(discountPercent).toFixed(),discountAmount:new Decimal(discountAmount).toFixed(),netAmount:new Decimal(netAmount).toFixed()})),
+    payments:input.payments.map(({method,amount,installments})=>({method,amount,...(installments ? {installments} : {})})),
+  };
+}
+
+const escape = (text: string) => text.replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]!));
+const money = (value: string) => {const [whole,fraction='00']=value.split('.');return `$ ${whole!.replace(/\B(?=(\d{3})+(?!\d))/g,'.')},${fraction.padEnd(2,'0')}`;};
+const methods: Record<string,string> = {CASH:'Efectivo',TRANSFER:'Transferencia',DEBIT:'Débito',CREDIT:'Crédito',QR:'QR'};
+/** HTML autocontenido, sin imágenes remotas ni recursos privados. */
+export function ticketEmailContent(ticket: Ticket): { subject:string; text:string; html:string } {
+  const subject = `Tu compra en Indecia · ${ticket.number}`;
+  const rows = ticket.lines.map(line=>`<tr><td style="padding:12px 0;border-bottom:1px solid #eee">${escape(line.name)}<br><small>${escape(line.quantity)} ${line.unit==='KG'?'kg':'un.'} × ${money(line.unitPrice)}${line.discountPercent!=='0'?` · ${escape(line.discountPercent)}% de descuento`:''}</small></td><td style="text-align:right;white-space:nowrap">${money(line.netAmount)}</td></tr>`).join('');
+  const paymentText = ticket.payments.map(payment=>`${methods[payment.method]??payment.method}: ${money(payment.amount)}${payment.installments?` (${payment.installments} cuotas)`:''}`).join(' · ') || 'Sin cobro en esta venta';
+  const text = ['INDECIA · Tienda de Hábitos',`Compra ${ticket.number}`,`Fecha: ${ticket.businessDate}`,ticket.customerName,...ticket.lines.map(line=>`${line.name} · ${line.quantity} ${line.unit==='KG'?'kg':'un.'} × ${money(line.unitPrice)} · ${line.discountPercent}% desc. · ${money(line.netAmount)}`),`Descuentos: ${money(ticket.discountAmount)}`,`Redondeo: ${money(ticket.roundingAdjustment)}`,`TOTAL: ${money(ticket.total)}`,paymentText,`Saldo pendiente: ${money(ticket.pending)}`,'Gracias por elegir Indecia.','Resumen de compra · No válido como factura.'].join('\n');
+  const html = `<div style="background:#f5f5f5;padding:28px 12px;font-family:Arial,sans-serif;color:#263a2e"><div style="max-width:600px;margin:auto;background:white;padding:32px;border-top:5px solid #31533b"><h1 style="margin:0;color:#31533b">Indecia</h1><p>Tienda de Hábitos</p><h2>¡Gracias por tu compra!</h2><p>Ticket ${escape(ticket.number)} · ${escape(ticket.businessDate)}</p><p>${escape(ticket.customerName)}</p><table style="width:100%;border-collapse:collapse">${rows}</table><p>Descuentos aplicados: ${money(ticket.discountAmount)}<br>Ajuste de redondeo: ${money(ticket.roundingAdjustment)}</p><p style="font-size:28px;color:#31533b"><strong>Total ${money(ticket.total)}</strong></p><p>${escape(paymentText)}</p><p>Saldo pendiente: ${money(ticket.pending)}</p><p>Gracias por elegir hábitos que te hacen bien.</p><small>Resumen de compra · No válido como factura.</small></div></div>`;
+  return { subject, text, html };
+}

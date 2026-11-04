@@ -170,3 +170,15 @@ Se detiene para revisión del usuario.
 - Typecheck y build web correctos; 25 pruebas de frontend aprobadas, incluyendo importes de alta precisión, descuentos mixtos, ausencia de descuento y redondeo conjunto del total original. Sin cambios de API, esquema ni dependencias.
 - Verificación visual sobre un borrador: total original, descuento del 10 % y total final coherentes; control de 72 px de alto; revisión con Efectivo / Caja Ventas y el total final. No se confirmó la venta ni se modificaron sus productos o pagos.
 - Capturas externas: `ventas-descuento-compacto.jpg` y `ventas-revision-medios.jpg`.
+
+## Ticket final y correo (04/11/2026)
+
+Implementados el cierre con ticket en la misma pantalla, consulta del ticket desde el listado y serie propia `0001-00000001` para ventas nuevas. Las ventas anteriores y el histórico conservan sus números. Se agregó un snapshot inmutable y una cola de correo transaccional; el envío ocurre después de confirmar la venta.
+
+El destinatario se toma del cliente o se indica solo para ese ticket cuando falta. Remitente acordado: `tickets@example.com`. Se autorizaron e instalaron `nodemailer@10.3.1` y `@types/nodemailer@8.0.2`. El envío real queda deshabilitado hasta completar la credencial local de Gmail; no se enviaron correos de prueba.
+
+Prisma válido y migración aditiva disponible/aplicada en la base local. Builds web/API correctos. Suite conjunta: 119 pruebas aprobadas, 0 fallos y 2 pruebas MySQL omitidas por defecto. La integración MySQL de tickets se ejecutó aparte y pasó, con todos sus datos sintéticos revertidos. Verifica correlativos consecutivos, idempotencia, lectura desde el listado del vendedor, snapshot de cliente y destinatario individual sin modificar Personas.
+
+Diseño revisado con datos ficticios en escritorio y móvil 375 × 812, sin desbordamiento de página; el detalle tiene scroll propio en móvil. Capturas externas: `ticket-indecia-escritorio.jpg` y `ticket-indecia-mobile.jpg`. No se confirmó ninguna venta real durante la verificación. Continúa pendiente probar Gmail con un destinatario controlado después de autenticar el remitente.
+
+Detalle de diseño, estados y activación: [tickets.md](tickets.md).

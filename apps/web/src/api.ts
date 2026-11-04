@@ -33,6 +33,10 @@ export async function request<T>(path: string, options: { method?: string; body?
 export function errorMessage(error: unknown, login = false): string {
   const status = error instanceof ApiError ? error.status : 0;
   const messages: Record<string, string> = {
+    TICKET_NOT_FOUND: 'Este comprobante no tiene un ticket disponible para tu sesión.',
+    EMAIL_RECIPIENT_REQUIRED: 'Ingresá un correo válido para enviar este ticket.',
+    EMAIL_UNCERTAIN: 'Revisá si llegó el correo antes de reintentar el envío.',
+    TICKET_SEQUENCE_EXHAUSTED: 'No se pudo asignar el número de comprobante. Contactá a administración.',
     SALE_HAS_PAYMENTS: 'Revertí primero los cobros vinculados; después anulá la venta.',
     SALE_ALREADY_CANCELLED: 'La venta ya está anulada. Actualizá el historial.',
     PAYMENT_ALREADY_REVERSED: 'El cobro ya está revertido. Actualizá el historial.',

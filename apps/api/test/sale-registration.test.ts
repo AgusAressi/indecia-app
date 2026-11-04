@@ -12,6 +12,7 @@ test('venta fechada en el pasado cobra al consumidor final en el turno actual, a
   const shift = { id: 3n, userId: actor.id, accountId: account.id, status: 'OPEN' };
   const sku = { id: 2n, unit: 'UNIT', sourceStock: new Prisma.Decimal(5), tracksStock: true, product: { name: 'Producto sintético' }, basePrice_sku: [{ amount: new Prisma.Decimal(100) }] };
   const stock: any[] = [], movements: any[] = [], receipts: any[] = [], audits: any[] = [], adjustments: any[] = [];
+  const tickets: any[] = []; let sequence = 0n;
   let sale: any, operation: any, input: ConfirmSaleInput;
   const tx: any = {
     $queryRaw: async () => [], $executeRaw: async () => 1,
@@ -22,6 +23,8 @@ test('venta fechada en el pasado cobra al consumidor final en el turno actual, a
     },
     account: { findMany: async () => [account], findUnique: async () => account },
     accountOpening: { count: async () => 1 }, shift: { findUnique: async () => shift },
+    saleSequence: { update: async () => ({ lastValue: ++sequence }) },
+    saleTicket: { create: async ({data}:any) => { tickets.push(data); return data; } },
     sku: { findMany: async () => [sku], findUniqueOrThrow: async () => ({ tracksStock: true }) },
     commercePolicy: { findUnique: async () => null }, stockOpening: { findMany: async () => [] },
     stockMovement: { groupBy: async () => [], create: async ({ data }: any) => { stock.push(data); return data; } },
@@ -50,6 +53,8 @@ test('venta fechada en el pasado cobra al consumidor final en el turno actual, a
   input = { ...body, shiftId: '3', idempotencyKey: 'synthetic-date-123', quoteHash: quote.quoteHash };
   const result: any = await store.confirm(input, actor);
   assert.equal(result.sale.businessDate, '2000-01-01'); assert.equal(result.sale.pending, '0.00');
+  assert.equal(result.sale.number,'0001-00000001'); assert.equal(result.ticket.number,result.sale.number);
+  assert.equal(tickets[0].email.create.status,'NO_RECIPIENT'); assert.equal(result.ticket.lines[0].discountPercent,'10');
   assert.equal(sale.sellerId, actor.id); assert.equal(sale.shiftId, shift.id);
   assert.ok(stock[0].postedAt >= sale.createdAt); assert.ok(receipts[0].receivedAt >= sale.createdAt);
   assert.ok(movements[0].postedAt >= sale.createdAt); assert.equal(movements[0].shiftId, shift.id);
@@ -58,6 +63,7 @@ test('venta fechada en el pasado cobra al consumidor final en el turno actual, a
   assert.equal(audit.changes.businessDate, '2000-01-01'); assert.equal(audit.changes.registeredAt, sale.createdAt.toISOString()); assert.equal(audit.changes.saleDiscountPercent, '10');
   assert.equal((await store.confirm(input, actor) as any).sale.id, result.sale.id);
   assert.equal(stock.length, 1); assert.equal(movements.length, 1); assert.equal(receipts.length, 1);
+  assert.equal(tickets.length,1); assert.equal(sequence,1n);
   input = { ...input, businessDate: '2000-01-02' };
   await assert.rejects(() => store.confirm(input, actor), { code: 'IDEMPOTENCY_CONFLICT' });
   assert.equal(movements.length, 1);

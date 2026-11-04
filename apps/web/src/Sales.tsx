@@ -7,21 +7,23 @@ import type { SaleRow, SalesFilters, SalesSource } from './features/sales/salesA
 import { businessToday, currentSalesWeek, initialSalesFilters, salesDate, salesMoney } from './features/sales/salesPresentation';
 import { useSaleCancellation, useSales } from './features/sales/useSales';
 import './sales.css';
+import { SaleTicketScreen } from './features/sales/SaleTicket';
 
 type Props = { session: Session; onExpired: (error: unknown) => void; onPendingChange?: (pending: boolean) => void };
 
 /** Mantiene la entrada de consulta y la carga separadas sin desmontar una operación pendiente. */
 export function Sales({ session, onExpired, onPendingChange }: Props) {
   const [creating, setCreating] = useState(false), [pending, setPending] = useState(false);
+  const [ticketId, setTicketId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const reportPending = useCallback((value: boolean) => { setPending(value); onPendingChange?.(value); }, [onPendingChange]);
-  return <><div hidden={creating} inert={creating}><SalesList session={session} onExpired={onExpired} onPendingChange={reportPending} refreshKey={refreshKey} onCreate={() => { if (!pending) setCreating(true); }} /></div>{creating && <div className="sales-workspace">
+  return <><div hidden={creating || ticketId !== null} inert={creating || ticketId !== null}><SalesList session={session} onExpired={onExpired} onPendingChange={reportPending} refreshKey={refreshKey} onCreate={() => { if (!pending) setCreating(true); }} onViewTicket={setTicketId} /></div>{ticketId && <SaleTicketScreen saleId={ticketId} csrfToken={session.csrfToken} onExpired={onExpired} onBack={() => setTicketId(null)} onNewSale={() => { setTicketId(null); setCreating(true); }} />}{creating && <div className="sales-workspace">
     <Button className="sales-back" disabled={pending} onClick={() => { if (!pending) { setCreating(false); setRefreshKey(value => value + 1); } }}><ArrowLeft size={16} aria-hidden="true" />Volver a ventas</Button>
     <SaleEditor session={session} onExpired={onExpired} onPendingChange={reportPending} />
   </div>}</>;
 }
 
-function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey }: Props & { onCreate: () => void; refreshKey: number }) {
+function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey, onViewTicket }: Props & { onCreate: () => void; refreshKey: number; onViewTicket: (id:string) => void }) {
   const seller = session.user.role === 'SELLER';
   const [draft, setDraft] = useState(() => initialSalesFilters(seller));
   const [filters, setFilters] = useState(draft), [page, setPage] = useState(1);
@@ -96,6 +98,7 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey }
     {sales.error && <p className="error-message" role="alert">{sales.error}</p>}{notice && <p className="message" role="status">{notice}</p>}
     <RecordTable columns={columns} rows={sales.data?.sales ?? []} getRowId={row => `${row.source}-${row.id}`} onRowClick={row => { if (!cancellation.pending) setSelected(row); }} loading={sales.loading} caption="Ventas del período consultado" emptyMessage={sales.error ? 'No se pudo consultar el listado. Volvé a intentar.' : 'No hay ventas que coincidan con estos filtros.'} rowActions={row => [
       { id: 'detail', label: 'Ver detalle', icon: Eye, disabled: cancellation.pending, onSelect: () => setSelected(row) },
+      ...(row.hasTicket ? [{ id: 'ticket', label: 'Ver ticket', icon: Eye, disabled: cancellation.pending, onSelect: () => onViewTicket(row.id) }] : []),
       ...(mayCancel && row.source === 'system' && !row.readOnly ? [{ id: 'cancel', label: 'Anular venta', icon: XCircle, danger: true, disabled: cancellation.pending || row.cancelled, onSelect: () => openCancellation(row) }] : []),
     ]} />
     <div className="sales-bottom">

@@ -8,7 +8,7 @@ export type SaleRow = {
   id: string; source: SalesSource; number: string; businessDate: string; createdAt?: string;
   customerName: string; sellerName: string; total: string; pending: string;
   cancelled: boolean; readOnly: boolean; hasLineDetails: boolean;
-  sourceId?: string; paid?: string; paymentCondition?: string; lines?: SaleLine[];
+  sourceId?: string; paid?: string; paymentCondition?: string; lines?: SaleLine[]; hasTicket?: boolean;
 };
 export type SalesResult = {
   sales: SaleRow[]; total: number; page: number; pageSize: number; source: SalesSource;

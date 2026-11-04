@@ -22,6 +22,8 @@ export interface CommerceStore {
  collect(input:PaymentInput,actor:Actor):Promise<unknown>;
  sales(query:SalesQuery,actor:Actor):Promise<unknown>;
  sale(id:string,actor:Actor):Promise<unknown>;
+ ticket?(id:string,actor:Actor):Promise<unknown>;
+ requestTicketEmail?(id:string,input:{recipient?:string;retry?:boolean},actor:Actor):Promise<unknown>;
  collections(query:{customerId?:string;number?:string;afterId?:string},actor:Actor):Promise<unknown>;
  payments(query:{page:number;pageSize:number},actor:Actor):Promise<unknown>;
  customers(q:string,actor:Actor):Promise<unknown>;
