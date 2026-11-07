@@ -1,0 +1,53 @@
+# TP2 · Fase 0 · Dudas y decisiones
+
+> Respuestas de Agus del 07/11/2026. Lo marcado **pendiente** se decide en la fase que se indica.
+
+## Fase 1
+
+| # | Duda | Decisión |
+|---|---|---|
+| D-1 | RF-CAJ-04/05, RF-COB-03, el tope de RF-PRE-04, M-13 y el email sin consentimiento cambiaban el prototipo y no figuraban en la tabla de cambios de `03` | Se agregan a la tabla (hecho en `03` v1.18) y entran en la Fase 1 |
+| D-2 | ¿Una caja menor o varias? ¿Estado "en cierre"? | **Una sola caja menor.** El estado "en cierre" va: mientras se cuenta, se rechaza el efectivo (RT-29) |
+| D-3 | Con turno compartido, ¿quién cierra y cómo corrige la administración? | Cierra quien termina su turno, y queda registrado. La administración corrige con auditoría **sin** necesitar un turno propio abierto |
+| D-4 | Convenciones de `06` §4.1 contra el prototipo: idempotencia en el cuerpo, 400 contra 422, `quoteHash` contra `total_visto`, 409 sin el total nuevo | **Se mantienen las del prototipo.** Hay que corregir `06` (ver "Pendiente de llevar al diseño") |
+| D-5 | Descuento por medio de pago | Solo efectivo y transferencia, que cuentan como **un mismo medio**: un pago mixto entre esos dos califica; con tarjeta o QR, no. Reglas actuales: **jueves y viernes 5 %; miércoles 10 % si la compra supera $30.000** (monto antes de otras promociones); el resto de los días, sin descuento. **Configurables** (días, %, monto mínimo), no fijos en el código. Compiten por renglón (RN-PRE-01) |
+| D-6 | ¿Anular una venta pagada en uno o dos pasos? | **Un paso** (M-13). No se revierte solo el cobro de un consumidor final |
+| D-7 | Vuelto: ¿se guarda el efectivo entregado? | **Sí, se guarda** |
+
+## Fase 2
+
+| # | Duda | Decisión |
+|---|---|---|
+| D-8 | Stock inicial (`sourceStock` + movimientos) | Lotes de apertura "desconocidos", con ensayo en `*_dev`, **conciliación de totales antes y después (mostrársela a Agus)** y migración inversa |
+| D-9 | Tipo de vencimiento inicial por categoría | "Normal" por defecto. Vencimiento corto: panificados, lácteos y frescos. **Agus lo confirma con la dueña antes de la Fase 2** |
+| D-10 | La tabla de `03` decía que el prototipo sugería el lote | Corregido en `03` v1.17 (`a1c43dd`) |
+| D-11 | Vincular una recepción a un pedido en la tanda 1 | En la tanda 1 alcanza con la recepción sin pedido y el vínculo a factura. **El vínculo a pedido pasa a la tanda 2** |
+| D-12 | Pasar RF-VTO-02, RF-VTO-08 y RF-COM-08 a la Fase 2 | Sí |
+| D-14 | Permisos de "cargar costo pendiente" y "corregir fecha de lote" | Administración y Superadmin en las dos |
+| D-15 | Deduplicación de tareas | Una por tipo y por día, más `TaskLot` único por (lote, tipo) |
+| D-16 | Costo de la baja por merma | Costo de la recepción del lote. Si el stock es migrado, `sourceCost`. Si el costo está pendiente, la baja queda "costo pendiente" y se completa al cargarlo |
+| D-17 | Ajuste por conteo con varios lotes | Faltante: primero el balde sin lote y después FEFO. Sobrante: va a un lote desconocido |
+
+## Fase 3
+
+| # | Duda | Decisión |
+|---|---|---|
+| D-13 | El historial de ventas solo tiene cabeceras | Agus revisa si Loguisoft exporta renglones. No bloquea la tanda 1 |
+| D-18 | Ticket por email | Se manda si el cliente lo pide en el momento o si tiene consentimiento de mensajes (se implementa en F1.6) |
+| D-19 | "Saldo solo al cobrar" y lo que ve la vendedora en `/people` | `/collections` se limita al cobro en curso y queda auditado. **Pendiente (Fase 3):** qué ve la vendedora en `/people` |
+| D-20 | Anonimizar frente a la auditoría de solo altas; campos extra de `Person` | La auditoría **nunca guarda valores personales**. **Pendiente (Fase 3):** los campos extra de `Person` |
+| D-21 | Listas con recargo (por ejemplo, crédito en 3 cuotas con 10 %) | **Pendiente (Fase 3)** |
+| D-22 | Librería para escanear con la cámara | La elige la IA y se prueba en iPhone y Android |
+| D-23 | Procedimiento de la migración real | CLI más un acta de aprobación de saldos firmada por la dueña. **La corrida real la hace Agus** |
+| D-24 | Seguridad: `08` contra el código | Se confirma `08` §4.3: 30 min de inactividad, 12 h como máximo, bloqueo tras 5 intentos fallidos. Los usuarios se desactivan y se quita `DELETE /admin/users`. La vendedora puede crear la ficha básica de un cliente |
+| D-25 | ¿"Vegano" es una etiqueta sensible? | Sí, se trata como sensible |
+
+## Pendiente de llevar al diseño (`docs/tp1/`)
+Lo decide y edita Agus. Queda anotado para no perderlo:
+- **`06` §4.1 (D-4):** documentar las convenciones del prototipo: `idempotencyKey` en el cuerpo, 400/409 con `{code, message}`, `quoteHash` en lugar de `total_visto` y 409 `QUOTE_CHANGED` sin el total nuevo.
+- **`03` §9 y `06` §4 (D-11):** la tanda 1 de RF-COM-07 y RF-COM-08 cubre la recepción sin pedido y el vínculo a factura. El vínculo a pedido, la sugerencia y los pedidos van en la tanda 2.
+- **`03` RN-PRE-07 y `05` (D-5):** las reglas de descuento por medio, con día, % y monto mínimo, y efectivo y transferencia como un solo medio.
+- **`05` (D-7):** columna del efectivo entregado en el componente de pago.
+- **`08` §4.2 (D-14):** filas para "cargar costo pendiente" y "corregir fecha de lote" (Administración y Superadmin).
+- **`03` RF-CLI-02 y D-022 (D-25):** "vegano" pasa a sensible.
+- **`docs/23` y `docs/24` (prototipo):** quedan desactualizados en turno por responsable, apertura bloqueante, anulación en dos pasos y borrado de usuarios. Manda `docs/tp1/`.

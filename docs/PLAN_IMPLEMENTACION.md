@@ -1,6 +1,20 @@
 # Plan de implementación de Indecia App
 
-**Archivo principal de seguimiento. Actualizado: 02/11/2026.** Este plan reúne alcance, estado, dependencias y condiciones para empezar a trabajar en el local. Los documentos numerados conservan el detalle y la historia de cada decisión; si contienen preguntas antiguas, prevalecen las decisiones confirmadas aquí o una actualización posterior explícita.
+**Archivo principal de seguimiento. Actualizado: 07/11/2026.**
+
+> **TP2 (desde el 07/11/2026):** el diseño del TP1 (`docs/tp1/`) es la fuente de verdad y manda sobre este archivo y sobre los documentos 00 a 25. La implementación sigue el plan por fases de [`changes/2026-11-tp2-fase-0/plan.md`](changes/2026-11-tp2-fase-0/plan.md) (brechas en `analisis-brechas.md`, decisiones en `dudas.md`): **Fase 1** cambios al prototipo (F1.1 a F1.6) → **Fase 2** vencimientos (F2.1 a F2.8) → **Fase 3** resto de la tanda 1 (F3.1 a F3.8). Los ítems de este archivo que el TP1 cambia figuran como **Reabierto (TP2 Fx.y)**.
+
+| Fase TP2 | Funcionalidad | Estado |
+|---|---|---|
+| Fase 0 | Análisis de brechas, plan y dudas | Terminado (07/11/2026) |
+| F1.1 | Redondeo del total hacia abajo (RN-VEN-01) | En curso |
+| F1.2 | Turno compartido de la caja menor, apertura con diferencia y estado en cierre | Pendiente |
+| F1.3 | Vuelto con efectivo entregado | Pendiente |
+| F1.4 | Descuento manual con tope y reglas configurables de descuento por medio | Pendiente |
+| F1.5 | Anular venta pagada en un paso (M-13) | Pendiente |
+| F1.6 | Ticket por email a pedido o con consentimiento | Pendiente |
+| F2.1 a F2.8 | Vencimientos: tipos y umbrales, recepción TP1, stock por lote y FEFO, tareas y revisión diaria, ABM y calendario, bajas y ajustes, recorrida, promociones | Pendiente |
+| F3.1 a F3.8 | Clientes, etiquetas de preferencia, listas, producto–proveedor y etiquetas A4, exportación al contador, celular, migración, seguridad | Pendiente | Este plan reúne alcance, estado, dependencias y condiciones para empezar a trabajar en el local. Los documentos numerados conservan el detalle y la historia de cada decisión; si contienen preguntas antiguas, prevalecen las decisiones confirmadas aquí o una actualización posterior explícita.
 
 Objetivo de puesta en marcha: **1 de diciembre de 2026**, sujeto a las pruebas y conciliaciones de este plan. Una sucursal y un depósito en Morteros, Córdoba; ARS; tres personas concurrentes, computadora y celular; aplicación online. Presupuesto recurrente máximo: **tope mensual definido por la dueña**. Las 12 horas semanales de Agustín son una estimación flexible, no una capacidad fija ni garantía de fecha.
 
@@ -92,10 +106,10 @@ Depende de maestros. Cierre: el stock operativo puede explicarse desde apertura 
 | INV-02 | Definir y crear apertura de inventario operativo con fecha/corte y aprobación | P0 | Pendiente; se usa saldo de origen provisional; apertura conciliada deberá reemplazar esa base, nunca sumarla dos veces |
 | INV-03 | Movimientos por venta, recepción y ajuste, con idempotencia y concurrencia | P0 | Parcial; venta y recepción idempotentes, correcciones compensatorias; ajustes generales/apertura conciliada pendientes |
 | INV-04 | Mantener política inicial que permite stock negativo; activar bloqueo cuando se concilie | P0 | Confirmado en negocio; implementación pendiente |
-| INV-05 | Lotes, fecha de vencimiento y cantidad por lote en recepciones | P1 | Terminado en nuevas recepciones; lotes y vencimiento nullable, sin inventar fechas |
+| INV-05 | Lotes, fecha de vencimiento y cantidad por lote en recepciones | P1 | Reabierto (TP2 F2.2): fecha obligatoria salvo *no vence*, no pasada; lote opcional con lote interno (RF-VTO-02) |
 | INV-06 | Existencias actuales sin vencimiento: estado desconocido y carga manual progresiva | P1 | Pendiente; no fabricar fechas |
 | INV-07 | Consulta/alertas de próximos vencimientos y base para promociones | P1 | Pendiente |
-| INV-08 | Definir selección física de lote, propuesta FEFO y reglas de vencido/desconocido | P1 | Pendiente de definición e implementación |
+| INV-08 | Definir selección física de lote, propuesta FEFO y reglas de vencido/desconocido | P1 | Definido en el TP1 (RF-VTO-08, M-03: FEFO automático, sin fecha primero); implementación en TP2 F2.3 |
 | ETQ-01 | Obtener/revisar artefacto actual de etiquetas A4 y formatos de hoja | P1 | Pendiente |
 | ETQ-02 | Impresión A4, barras, precio por 100 g para granel y pruebas de tamaño/lector | P1 | Pendiente; precio del sistema por kg |
 
@@ -109,7 +123,7 @@ Depende de acceso. Precede a ventas/cobros. Cierre: cada saldo y movimiento tien
 | CTA-02 | Registrar aperturas/saldos con fecha y conciliación; no inventar saldos reales | P0 | Parcial; apertura explícita con fecha implementada; conciliación y carga real pendientes |
 | CTA-03 | Transferencias entre cajas y bancos como dos efectos vinculados, sin venta/gasto ficticio | P0 | Terminado; dos movimientos vinculados, permisos y reintentos probados |
 | CTA-04 | Consultar cuentas/movimientos y limitar información sensible por rol | P0 | Parcial; saldos protegidos y opciones sin saldos para vendedor; consulta detallada de movimientos pendiente |
-| TUR-01 | Abrir turno con responsable y fondo real; impedir aperturas incompatibles | P0 | Terminado; caja y responsable únicos por turno abierto |
+| TUR-01 | Abrir turno con responsable y fondo real; impedir aperturas incompatibles | P0 | Reabierto (TP2 F1.2): un solo turno en la caja menor en el que vende cualquiera; apertura con diferencia y motivo (RF-CAJ-04/05) |
 | TUR-02 | Movimientos de efectivo del turno y efectivo esperado | P0 | Terminado; efectivo esperado incluye cobros, transferencias y diferencias |
 | TUR-03 | Cerrar contando solo efectivo, registrar diferencias con motivo y conservar fondo variable | P0 | Terminado; diferencias con motivo permitidas a ambas en su turno |
 | TUR-04 | Traspaso manual a caja mayor y entrega/recepción de fondo entre turnos | P0 | Terminado; cierre con retiro explícito solo administración/superadmin y apertura siguiente por fondo retenido |
@@ -127,7 +141,7 @@ Depende de cuentas/turnos, catálogo clasificado y criterio de inventario. Cierr
 | ID | Trabajo | Prioridad | Estado |
 |---|---|---|---|
 | VTA-01 | Carrito por búsqueda/lector, unidades enteras y kg manual con tres decimales | P0 | Parcial; búsqueda, carrito, unidad entera y kg con tres decimales implementados; prueba de lector físico pendiente |
-| VTA-02 | Precio calculado en servidor, instantáneas históricas y total a pesos enteros | P0 | Terminado; precio de servidor y redondeo HALF_UP una vez |
+| VTA-02 | Precio calculado en servidor, instantáneas históricas y total a pesos enteros | P0 | Reabierto (TP2 F1.1): redondeo una vez, siempre hacia abajo (RN-VEN-01) |
 | VTA-03 | Cliente o consumidor final; impedir deuda si cuenta corriente no habilitada | P0 | Terminado; deuda solo para cliente habilitado |
 | VTA-04 | Confirmar venta y movimientos de stock una sola vez, tolerando reintentos | P0 | Terminado; transacción e idempotencia probadas con MySQL |
 | VTA-05 | Ventas del día del vendedor y ventas completas para administrador/superadmin | P0 | Parcial; API limita vendedor a sus ventas del día; pantalla de consulta histórica pendiente |
@@ -138,7 +152,7 @@ Depende de cuentas/turnos, catálogo clasificado y criterio de inventario. Cierr
 | COB-04 | Control de aplicaciones concurrentes, saldos y sobreaplicación | P0 | Terminado; carrera concurrente y sobreaplicación verificadas |
 | COB-05 | Anticipos/sobrantes y saldos a favor | P2 | Pospuesto: primera versión sin anticipos/sobrantes; rechazar sobreaplicaciones, no descartar dinero implícitamente |
 | COB-06 | Referencias y estados de verificación de pagos externos | P0 | Parcial; referencia y pendiente Payway registrados; verificación externa/conciliación pendiente |
-| VTA-07 | Corrección mínima de errores de venta/cobro mediante operaciones auditadas | P0 | Terminado; reversión de cobros y anulación de ventas sin pagos vigentes; ver guía 24 |
+| VTA-07 | Corrección mínima de errores de venta/cobro mediante operaciones auditadas | P0 | Reabierto (TP2 F1.5): anular una venta pagada en un paso (M-13) |
 
 Aceptación: probar venta por unidad y granel, descuento elegible, pago mixto, deuda habilitada, cobro parcial y cancelación de varias ventas; desconectar/reintentar sin duplicados; cobrar una venta anterior sin editar su turno cerrado; tres sesiones concurrentes sin perder movimientos. Si falla una escritura, no dejar venta/cobro/stock parcialmente confirmados.
 
@@ -150,9 +164,9 @@ Depende de catálogo/clientes y motor de cálculo de venta. **Alcance solicitado
 |---|---|---|---|
 | PRE-01 | Listas con descuento/recargo, vigencia, asignación a clientes y estados activos | P1 | Pendiente; captura analizada, sin asignaciones importadas |
 | PRE-02 | Mayor descuento elegible por renglón, sin acumulación | P0 | Parcial; mayor de lista/manual/efectivo implementado por renglón; integrar promociones avanzadas |
-| PRE-03 | Descuento especial/manual por venta y permisos/límites auditados | P1 | Parcial; descuento manual por renglón disponible; límites y reglas finas pendientes |
+| PRE-03 | Descuento especial/manual por venta y permisos/límites auditados | P1 | Reabierto (TP2 F1.4): tope configurable para la vendedora y motivo obligatorio (RF-PRE-04) |
 | PRE-04 | Promociones configurables por días, vigencia y productos/categorías | P1 | Pendiente; campañas se cargarán desde la app |
-| PRE-05 | Resolver superposición, empates, recargos y descuento por medio en pago mixto | P0 | Parcial; regla efectivo/transferencia implementada, porcentaje configurable por administración (inicial 0%); resto de reglas finas pendiente |
+| PRE-05 | Resolver superposición, empates, recargos y descuento por medio en pago mixto | P0 | Reabierto (TP2 F1.4): reglas configurables por día, % y monto mínimo para efectivo/transferencia (D-5 de la Fase 0); recargos pendientes (F3.3) |
 | PRE-06 | Vista previa del precio final y explicación del ajuste aplicado | P1 | Parcial; vista previa y origen de descuento disponibles; ampliar a promociones avanzadas |
 
 Aceptación: una regla fuera de alcance no compite aunque su porcentaje sea mayor; no se acumulan descuentos; cambios de reglas no alteran ventas anteriores; un recargo al cliente no se confunde con comisión Payway.
@@ -165,7 +179,7 @@ Depende de personas, inventario y cuentas. **Primera implementación técnica di
 |---|---|---|---|
 | COMP-01 | Registrar documento/deuda de proveedor con monto y vencimiento | P0 | Terminado; documento con referencia única, total y vencimiento; sin efecto en stock/caja |
 | COMP-02 | Agenda de pagos y consulta de cuenta corriente proveedor | P0 | Terminado; agenda de vencimientos y cuenta corriente paginada con saldo efectivo |
-| COMP-03 | Recepción manual por productos, cantidades, costos, lote y vencimiento | P0 | Terminado; ingreso manual con costo exacto, lote y vencimiento conocido/desconocido |
+| COMP-03 | Recepción manual por productos, cantidades, costos, lote y vencimiento | P0 | Reabierto (TP2 F2.2): la vendedora recibe sin costo (pendiente de costo); fecha obligatoria y no pasada (RF-COM-08, RF-VTO-02) |
 | COMP-04 | Vincular recepción y documento sin duplicar ingreso de stock o deuda | P0 | Terminado; vínculo posterior auditado sin volver a crear deuda ni stock |
 | COMP-05 | Pagos parciales/combinados y aplicación a obligaciones de proveedor | P0 | Terminado; pagos parciales/combinados y multideuda, con concurrencia e idempotencia |
 | GAS-01 | Rubros/subrubros de gastos y registro de gasto | P1 | Terminado; rubros/subrubros y gastos devengados, con contraparte opcional |
@@ -278,7 +292,7 @@ Estas decisiones no deshacen lo ya confirmado. Las respuestas recibidas se regis
 
 | ID | Decisión por cerrar | Confirmado y límite actual |
 |---|---|---|
-| DEC-01 | Redondear una vez el total y tratar exactamente medio peso | Confirmado: redondear solo el total; $0,50 hacia arriba (HALF_UP) |
+| DEC-01 | Redondear una vez el total y tratar exactamente medio peso | **Modificado por el TP1 (RN-VEN-01):** redondear solo el total, siempre hacia abajo. Antes: HALF_UP |
 | DEC-02 | Mayor descuento por renglón o por total/alcance | Confirmado: mayor elegible por producto/renglón, sin acumular; desempates equivalentes y recargos pendientes de detalle |
 | DEC-03 | Misma caja física para ambos turnos y entrega del fondo | Confirmado: misma caja física y fondo variable; concretar entrega/aceptación del fondo sin doble apertura |
 | DEC-04 | Facultades del vendedor para diferencias y retiros a caja mayor | Confirmado: ambas registran diferencias con motivo en cierre propio; solo la dueña/administración y superadmin retiran a caja mayor |
@@ -327,5 +341,7 @@ Si falta una condición P0, no declarar listo el reemplazo total. Agustín y la 
 Al terminar cada entrega agregar una fila breve con IDs cerrados, comandos/pruebas ejecutados y limitaciones. Un plan marcado como completado debe corresponder a comportamiento comprobable, no solo a tablas de base o pantallas creadas.
 
 | 02/11/2026 | ABM de cuentas/personas/productos/usuarios y correcciones auditadas | BICA conserva apertura al cambiar tipo sin operaciones; borrado lógico; reversión/anulación/ajuste compensatorios. Pruebas y límites en guía 24. |
+
+| 07/11/2026 | TP2 Fase 0: análisis de brechas de la tanda 1, plan por fases y decisiones D-1 a D-25 | `changes/2026-11-tp2-fase-0/`. Reabiertos VTA-02, VTA-07, TUR-01, PRE-03, PRE-05, INV-05, COMP-03; DEC-01 modificado. Sin cambios de código. |
 
 | 02/11/2026 | COMP-01/02/03/04/05 y GAS-01/03/04 implementados; GAS-02 parcial | Documento, recepción y pago separados; deuda, agenda, cuenta corriente, costos/lotes y correcciones auditadas. Pruebas MySQL/Chromium y límites en guía 25; aceptación y aperturas reales pendientes. |
