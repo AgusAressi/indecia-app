@@ -60,3 +60,12 @@
 1. **Efectivo que no alcanza con cuenta corriente.** Si se carga solo "Entregó" con menos que el total y el cliente tiene cuenta corriente, la diferencia queda como deuda. Hoy solo lo avisa la revisión ("Saldo a cuenta corriente"), y un error de tipeo (1.000 en lugar de 10.000) genera deuda. La alternativa es exigir que lo entregado cubra lo que falta y, para dejar saldo, cargar el importe a mano.
 2. **Tope de lo entregado.** Hoy se acepta cualquier monto (hasta 12 dígitos). No mueve la caja, pero un vuelto absurdo queda en el ticket y en la auditoría.
 3. **Entregado vacío.** Hoy se guarda igual a lo aplicado, no en NULL, así que no se distingue "pagó justo" de "no se registró".
+
+## Ajuste · Decisiones de Agus (08/11/2026)
+Las tres decisiones se aplicaron en la rama `tp2/f1-3-ajuste-vuelto` (D-37 a D-39).
+1. **Solo "Entregó" tiene que cubrir lo que falta.** Si no alcanza, no se confirma y el servidor responde `TENDERED_INSUFFICIENT` con "faltan $X". La pantalla lo muestra en vivo y en el cobro de ventas anteriores. Un efectivo corto ya no deja deuda.
+2. **Advertencia de vuelto grande.**
+   - La vista previa devuelve `changeWarning` cuando el vuelto supera N veces lo aplicado. La revisión muestra "Entregó $X, vuelto $Y, ¿es correcto?" y no bloquea.
+   - N vive en `CommercePolicy.changeWarningMultiple`: 5 por defecto, siempre mayor que cero, configurable con `PATCH /commerce/policy/change-warning` (solo administración, con motivo y auditoría).
+   - Migración aditiva: `202611080002_change_warning`.
+3. **Entregado vacío queda en NULL.** Así se distingue de "pagó justo" (entregado igual al importe y vuelto 0). Sin entregado, ni el ticket ni el correo muestran vuelto.

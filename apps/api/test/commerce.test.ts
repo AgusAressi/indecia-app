@@ -239,9 +239,11 @@ test('RF-COB-03: entrega 20.000 para 12.345 → vuelto 7.655 y se aplica solo 12
  // Con el importe cargado a mano, mismo resultado.
  assert.equal(calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',amount:'12345',tendered:'20000'}]},changeSkus,'0','0').change,'7655.00');
 });
-test('RF-COB-03: entregado vacío = pagó justo; entregado menor o fuera del efectivo se rechaza',()=>{
+test('RF-COB-03: entregado vacío queda vacío (NULL, sin vuelto); entregado menor o fuera del efectivo se rechaza',()=>{
  const exact=calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',amount:'12345'}]},changeSkus,'0','0');
- assert.deepEqual(exact.payments,[{method:'CASH',amount:'12345.00',tendered:'12345.00',change:'0.00'}]);assert.equal(exact.change,'0.00');
+ assert.deepEqual(exact.payments,[{method:'CASH',amount:'12345.00',tendered:null,change:null}]);assert.equal(exact.change,'0.00');
+ // Pagó justo declarado: entregado = importe, vuelto 0 (se distingue de "no se registró").
+ assert.deepEqual(calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',amount:'12345',tendered:'12345'}]},changeSkus,'0','0').payments,[{method:'CASH',amount:'12345.00',tendered:'12345.00',change:'0.00'}]);
  assert.throws(()=>calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',amount:'12345',tendered:'10000'}]},changeSkus,'0','0'),throwsCode('TENDERED_INSUFFICIENT'));
  assert.throws(()=>calculateQuote({...one('7'),payments:[{method:'DEBIT',accountId:'2',amount:'12345',tendered:'20000'}]},changeSkus,'0','0'),throwsCode('TENDERED_NOT_CASH'));
  assert.throws(()=>calculateQuote({...one('7'),payments:[{method:'DEBIT',accountId:'2'}]},changeSkus,'0','0'),throwsCode('INVALID_AMOUNT'));
@@ -262,4 +264,19 @@ test('D-5/F1.3: el descuento por medio se calcula sobre lo aplicado, no sobre lo
  assert.equal(partial.cashDiscountEligible,false);assert.equal(partial.total,'1000.00');assert.equal(partial.paid,'900.00');assert.equal(partial.pending,'100.00');assert.equal(partial.change,'1100.00');
  // Lo entregado entra en el hash: si cambia, la vista previa vieja no confirma.
  assert.notEqual(all.quoteHash,calculateQuote({...one('9'),customerId:'5',payments:[{method:'CASH',accountId:'1',tendered:'3000'}]},changeSkus,'0','5').quoteHash);
+});
+
+// Ajuste de F1.3 (decisiones de Agus). Datos ficticios.
+test('F1.3: con solo "Entregó", lo entregado tiene que cubrir lo que falta (dice cuánto falta)',()=>{
+ assert.throws(()=>calculateQuote({...one('7'),customerId:'5',payments:[{method:'CASH',accountId:'1',tendered:'10000'}]},changeSkus,'0','0'),(e:unknown)=>e instanceof CommerceError&&e.code==='TENDERED_INSUFFICIENT'&&/faltan \$ 2\.345,00/.test(e.message));
+ // Mixto: el efectivo sin importe tiene que cubrir lo que falta después de los otros medios.
+ assert.throws(()=>calculateQuote({...one('7'),payments:[{method:'DEBIT',accountId:'2',amount:'2345'},{method:'CASH',accountId:'1',tendered:'9000'}]},changeSkus,'0','0'),throwsCode('TENDERED_INSUFFICIENT'));
+ assert.equal(calculateQuote({...one('7'),payments:[{method:'DEBIT',accountId:'2',amount:'2345'},{method:'CASH',accountId:'1',tendered:'10000'}]},changeSkus,'0','0').change,'0.00');
+});
+test('F1.3: advierte (sin bloquear) si el vuelto supera N veces lo aplicado; N configurable',()=>{
+ const sku=[{id:'1',name:'Producto ficticio',unit:'UNIT' as const,price:'2000',stock:'10'}];const sale=(tendered:string)=>({lines:[{skuId:'1',quantity:'1'}],payments:[{method:'CASH' as const,accountId:'1',tendered}]});
+ assert.equal(calculateQuote(sale('12000'),sku,'0','0').changeWarning,false,'Vuelto 10.000 = 5 veces 2.000: no advierte');
+ assert.equal(calculateQuote(sale('12000.01'),sku,'0','0').changeWarning,true,'Vuelto mayor que 5 veces: advierte');
+ assert.equal(calculateQuote(sale('7000'),sku,'0','0','2').changeWarning,true,'Con umbral 2: vuelto 5.000 > 4.000');
+ assert.equal(calculateQuote({lines:[{skuId:'1',quantity:'1'}],payments:[{method:'CASH',accountId:'1',amount:'2000'}]},sku,'0','0').changeWarning,false,'Sin entregado no hay vuelto ni advertencia');
 });

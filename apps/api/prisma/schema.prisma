@@ -856,6 +856,8 @@ model OperationRequest {
 model CommercePolicy {
   id String @id @db.VarChar(40)
   cashDiscountPercent Decimal @default(0) @db.Decimal(9,6)
+  /// Ajuste F1.3: la revisión advierte si el vuelto supera estas veces lo aplicado (CHECK > 0 en la migración).
+  changeWarningMultiple Decimal @default(5) @db.Decimal(9,2)
   updatedAt DateTime @updatedAt @db.DateTime(6)
 }
 

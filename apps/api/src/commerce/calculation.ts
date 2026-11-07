@@ -23,6 +23,7 @@ export interface PricedSku {id:string;name:string;unit:'UNIT'|'KG'|'PENDING';pri
 export function saleInputSnapshot(input: SaleInput) {
  return { customerId: input.customerId ?? null, businessDate: input.businessDate ?? null, saleDiscountPercent: input.saleDiscountPercent ?? '0', lines: input.lines.map(line => ({ skuId: line.skuId, quantity: line.quantity, manualDiscountPercent: line.manualDiscountPercent ?? '0' })), payments: input.payments.map(payment => ({ method: payment.method, accountId: payment.accountId, amount: payment.amount ?? null, tendered: payment.tendered ?? null, reference: payment.reference ?? null, installments: payment.installments ?? null })) };
 }
+const pesos = (value: Prisma.Decimal) => { const [whole, fraction] = value.toFixed(2).split('.'); return `$ ${whole!.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${fraction}`; };
 export interface ResolvedPayment { input: ComponentInput & { amount: string }; applied: Prisma.Decimal; tendered: Prisma.Decimal|null; change: Prisma.Decimal|null }
 /**
  * F1.3 · RF-COB-03 (D-7): resuelve lo aplicado de cada medio y el vuelto.
@@ -46,16 +47,20 @@ export function resolvePayments(payments: ComponentInput[], due: Prisma.Decimal,
    fixed = fixed.plus(applied);
   }
  });
- const autoApplied = auto < 0 ? null : Decimal.min(new Decimal(payments[auto]!.tendered!), Decimal.max(due.minus(fixed), 0));
+ const missing = Decimal.max(due.minus(fixed), 0);
+ const autoApplied = auto < 0 ? null : Decimal.min(new Decimal(payments[auto]!.tendered!), missing);
  if (strict && autoApplied && autoApplied.lte(0)) bad('PAYMENT_ALREADY_COVERED', 'Los otros medios ya cubren el total: quitá el pago en efectivo.');
+ // Decisión de Agus: con solo "Entregó", lo entregado tiene que cubrir lo que falta. La deuda nunca sale de un efectivo corto.
+ if (strict && autoApplied && autoApplied.lt(missing)) bad('TENDERED_INSUFFICIENT', `Lo entregado no alcanza: faltan ${pesos(missing.minus(autoApplied))}.`);
  const resolved = payments.map((p, index): ResolvedPayment => {
   const applied = index === auto ? autoApplied! : new Decimal(p.amount!);
-  const tendered = p.method === 'CASH' ? (p.tendered === undefined ? applied : new Decimal(p.tendered)) : null;
+  // Decisión de Agus: entregado vacío queda vacío (NULL), así se distingue de "pagó justo"; sin entregado no hay vuelto.
+  const tendered = p.method === 'CASH' && p.tendered !== undefined ? new Decimal(p.tendered) : null;
   return { input: { ...p, amount: cents(applied) }, applied, tendered, change: tendered ? tendered.minus(applied) : null };
  });
  return { resolved, paid: resolved.reduce((sum, r) => sum.plus(r.applied), new Decimal(0)), change: resolved.reduce((sum, r) => sum.plus(r.change ?? 0), new Decimal(0)) };
 }
-export function calculateQuote(input:SaleInput,skus:PricedSku[],listPercent:string,cashPercent:string):Quote {
+export function calculateQuote(input:SaleInput,skus:PricedSku[],listPercent:string,cashPercent:string,changeWarningMultiple='5'):Quote {
  saleBusinessDate(input.businessDate);
  if(!input.lines.length||input.lines.length>100)bad('INVALID_LINES','La venta debe tener entre uno y cien renglones.');
  if(new Set(input.lines.map(l=>l.skuId)).size!==input.lines.length)bad('DUPLICATE_SKU','Agrupá las cantidades del mismo producto en un renglón.');
@@ -84,7 +89,9 @@ export function calculateQuote(input:SaleInput,skus:PricedSku[],listPercent:stri
  if(total.gt('999999999999.99'))bad('SALE_TOO_LARGE','El total supera el límite admitido.');
  const payment=resolvePayments(input.payments,total),paid=payment.paid;
  const pending=Decimal.max(total.minus(paid),0),overpaid=Decimal.max(paid.minus(total),0);
- const quote={subtotal:subtotal.toString(),roundingAdjustment:total.minus(subtotal).toString(),total:cents(total),paid:cents(paid),pending:cents(pending),overpaid:cents(overpaid),lines:calculated,cashDiscountEligible:eligible,payments:payment.resolved.map(r=>({method:r.input.method,amount:cents(r.applied),tendered:r.tendered?cents(r.tendered):null,change:r.change?cents(r.change):null})),change:cents(payment.change)};
+ const quote={subtotal:subtotal.toString(),roundingAdjustment:total.minus(subtotal).toString(),total:cents(total),paid:cents(paid),pending:cents(pending),overpaid:cents(overpaid),lines:calculated,cashDiscountEligible:eligible,payments:payment.resolved.map(r=>({method:r.input.method,amount:cents(r.applied),tendered:r.tendered?cents(r.tendered):null,change:r.change?cents(r.change):null})),change:cents(payment.change),
+  // Decisión de Agus: advertir (sin bloquear) si en algún efectivo el vuelto supera N veces lo aplicado.
+  changeWarning:payment.resolved.some(r=>r.change!==null&&r.change.gt(r.applied.mul(changeWarningMultiple)))};
  const quoteHash=createHash('sha256').update(JSON.stringify({input:saleInputSnapshot(input),list:list.toString(),cash:cash.toString(),subtotal:quote.subtotal,total:quote.total,roundingAdjustment:quote.roundingAdjustment,lines:calculated.map(({stockAvailable:_a,stockAfter:_b,negativeStock:_c,...line})=>line)})).digest('hex');
  return {quoteHash,...quote};
 }

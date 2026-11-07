@@ -23,7 +23,7 @@ export function makeTicket(sale: { id: bigint; number: string; businessDate: Dat
     total:quote.total, paid:quote.paid, pending:quote.pending,
     lines:quote.lines.map(({name,unit,quantity,unitPrice,discountPercent,discountAmount,netAmount})=>({name,unit,quantity:new Decimal(quantity).toFixed(),unitPrice:new Decimal(unitPrice).toFixed(),discountPercent:new Decimal(discountPercent).toFixed(),discountAmount:new Decimal(discountAmount).toFixed(),netAmount:new Decimal(netAmount).toFixed()})),
     // F1.3: en efectivo con vuelto se guarda lo entregado y el vuelto; los tickets viejos no los tienen y se ven igual.
-    payments:input.payments.map(({method,installments},index)=>{const p=quote.payments[index]!;return {method,amount:p.amount,...(installments ? {installments} : {}),...(p.change&&p.change!=='0.00'?{tendered:p.tendered!,change:p.change}:{})};}),
+    payments:input.payments.map(({method,installments},index)=>{const p=quote.payments[index]!;return {method,amount:p.amount,...(installments ? {installments} : {}),...(p.tendered&&p.change&&p.change!=='0.00'?{tendered:p.tendered,change:p.change}:{})};}),
   };
 }
 
