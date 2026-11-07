@@ -5,7 +5,7 @@ export type CartLine = { product: Product; quantity: string; discount: string };
 export type SaleInput = { customerId?: string; businessDate?: string; saleDiscountPercent?: string; lines: { skuId: string; quantity: string; manualDiscountPercent?: string }[]; payments: { method: 'CASH' | 'TRANSFER' | 'DEBIT' | 'CREDIT' | 'QR'; accountId: string; amount: string; reference?: string; installments?: number }[] };
 export type Quote = { quoteHash: string; subtotal: string; roundingAdjustment: string; total: string; paid: string; pending: string; overpaid: string; cashDiscountEligible: boolean; lines: { skuId: string; name: string; unit: 'UNIT' | 'KG'; quantity: string; unitPrice: string; discountPercent: string; discountAmount: string; netAmount: string; stockAvailable: string; stockAfter: string; negativeStock: boolean; discountSource: string }[] };
 
-/** Presenta descuentos ya cotizados; no vuelve a calcular precios ni porcentajes. */
+/** Presenta descuentos ya cotizados; no vuelve a calcular precios ni porcentajes. El total sin descuentos se trunca, como el total (RN-VEN-01). */
 export function saleDiscountSummary(quote: Pick<Quote, 'lines'> | null) {
   if (!quote?.lines.length) return null;
   const scale = 10n ** 15n;
@@ -20,7 +20,7 @@ export function saleDiscountSummary(quote: Pick<Quote, 'lines'> | null) {
   }
   if (discount === 0n) return null;
   const fraction = (discount % scale).toString().padStart(15, '0').replace(/0+$/, '');
-  return { originalTotal: `${(gross + scale / 2n) / scale}.00`, discountAmount: `${discount / scale}${fraction ? `.${fraction}` : ''}`, percent: quote.lines.every(line => line.discountPercent === quote.lines[0]!.discountPercent) ? quote.lines[0]!.discountPercent : null };
+  return { originalTotal: `${gross / scale}.00`, discountAmount: `${discount / scale}${fraction ? `.${fraction}` : ''}`, percent: quote.lines.every(line => line.discountPercent === quote.lines[0]!.discountPercent) ? quote.lines[0]!.discountPercent : null };
 }
 
 export function canSellProduct(product: Product): boolean {

@@ -75,12 +75,35 @@ test('sales query routes validate filters and preserve authenticated seller scop
 
 test('sale calculation uses exact granel quantities and greatest eligible per-line discount, then rounds total once',()=>{
  const quote=calculateQuote(base,skus,'5','0');
- assert.equal(quote.subtotal,'5188.8125');assert.equal(quote.total,'5189.00');assert.equal(quote.roundingAdjustment,'0.1875');
+ assert.equal(quote.subtotal,'5188.8125');assert.equal(quote.total,'5188.00');assert.equal(quote.roundingAdjustment,'-0.8125');
  assert.equal(quote.lines[0]!.discountSource,'MANUAL');assert.equal(quote.lines[0]!.discountPercent,'10');
  assert.equal(quote.lines[1]!.discountSource,'CUSTOMER_LIST');assert.equal(quote.lines[1]!.netAmount,'3800');
  assert.equal(quote.lines[0]!.stockAfter,'-0.0249');assert.equal(quote.lines[0]!.negativeStock,true);
  assert.equal(quote.lines[1]!.stockAfter,'1.5');
- assert.equal(calculateQuote({lines:[{skuId:'2',quantity:'1'}],payments:[]},[{...skus[1]!,price:'10.50'}],'0','0').total,'11.00');
+ assert.equal(calculateQuote({lines:[{skuId:'2',quantity:'1'}],payments:[]},[{...skus[1]!,price:'10.50'}],'0','0').total,'10.00');
+});
+
+// CA-VEN-04 / RN-VEN-01: el total se redondea una sola vez y siempre hacia abajo, a favor del cliente.
+test('CA-VEN-04: el total se redondea hacia abajo a pesos enteros',()=>{
+ const priced=(price:string,quantity='1',unit:'UNIT'|'KG'='UNIT')=>calculateQuote({lines:[{skuId:'9',quantity}],payments:[]},[{id:'9',name:'Synthetic',unit,price,stock:'100'}],'0','0');
+ for(const [price,total,adjustment] of [['12345.80','12345.00','-0.8'],['12345.50','12345.00','-0.5'],['12345.999','12345.00','-0.999'],['12345','12345.00','0']] as const){
+  const quote=priced(price);
+  assert.equal(quote.total,total,price);assert.equal(quote.roundingAdjustment,adjustment,price);
+ }
+ // Granel por debajo de $1: el total queda en $0 (caso límite aceptado en el plan de F1.1).
+ const zero=priced('1','0.75','KG');assert.equal(zero.total,'0.00');assert.equal(zero.pending,'0.00');
+ // Con total $0, cualquier pago es sobrepago; la confirmación lo rechaza con OVERPAYMENT.
+ const zeroPaid=calculateQuote({lines:[{skuId:'9',quantity:'0.75'}],payments:[{method:'CASH',accountId:'1',amount:'1'}]},[{id:'9',name:'Synthetic',unit:'KG',price:'1',stock:'100'}],'0','0');
+ assert.equal(zeroPaid.total,'0.00');assert.equal(zeroPaid.overpaid,'1.00');
+});
+
+test('descuento por medio: un pago igual al total truncado califica',()=>{
+ // 1000,60 con 10 % = 900,54: hacia abajo da 900; con HALF_UP habría exigido 901 y perdía el descuento.
+ const quote=calculateQuote({lines:[{skuId:'9',quantity:'1'}],payments:[{method:'CASH',accountId:'1',amount:'900'}]},[{id:'9',name:'Synthetic',unit:'UNIT',price:'1000.60',stock:'10'}],'0','10');
+ assert.equal(quote.cashDiscountEligible,true);assert.equal(quote.total,'900.00');assert.equal(quote.pending,'0.00');assert.equal(quote.overpaid,'0.00');
+ // Un centavo menos no alcanza: no califica, el total es el completo truncado (1000) y queda saldo.
+ const short=calculateQuote({lines:[{skuId:'9',quantity:'1'}],payments:[{method:'CASH',accountId:'1',amount:'899.99'}]},[{id:'9',name:'Synthetic',unit:'UNIT',price:'1000.60',stock:'10'}],'0','10');
+ assert.equal(short.cashDiscountEligible,false);assert.equal(short.total,'1000.00');assert.equal(short.pending,'100.01');
 });
 
 test('cash discount requires full qualifying payment and never stacks; mixed card or partial payments do not qualify',()=>{
