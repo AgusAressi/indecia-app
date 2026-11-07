@@ -85,6 +85,19 @@ try {
  assert.deepEqual(changeSale.ticket.payments,[{method:'CASH',amount:'1172.00',tendered:'2000.00',change:'828.00'}]);
  await call('POST','/sales/quote',actors.seller,{...changeBody,payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'1172',tendered:'1000'}]},400);
  await assert.rejects(db.$executeRaw`UPDATE PaymentComponent SET tenderedAmount=1 WHERE id=${changeComponent.id}`,'El CHECK rechaza un entregado menor que lo aplicado');
+ // F1.3 · Mixto: efectivo 1.000 (entrega 5.000) + débito 1.000. Vuelto 4.000; a la caja entran solo los 1.000 del efectivo.
+ const mixedBody={lines:[{skuId:String(unit.id),quantity:'1'}],payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'1000',tendered:'5000'},{method:'DEBIT',accountId:accounts.FLOW_PAYWAY.id,amount:'1000'}]};
+ const beforeMixed=(await call('GET','/cash/shifts/current',actors.seller)).shift.expectedCash;const mixedChange=await quoteAndSell(mixedBody,shift);
+ assert.equal(mixedChange.q.total,'2000.00');assert.equal(mixedChange.result.payment.change,'4000.00');assert.equal(centsOf((await call('GET','/cash/shifts/current',actors.seller)).shift.expectedCash)-centsOf(beforeMixed),100000n);
+ // F1.3 · Cobro de una venta anterior solo con lo entregado: aplica lo que falta, el resto es vuelto.
+ const debt3=await quoteAndSell({customerId:String(customer.id),lines:[{skuId:String(unit.id),quantity:'1'}],payments:[]},shift);const d3=(await call('GET','/collections?customerId='+customer.id,actors.seller)).collectibles.find(x=>x.number===debt3.result.sale.number);
+ await call('POST','/payments',actors.seller,{customerId:String(customer.id),shiftId:shift.id,idempotencyKey:key(),components:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'1000'}],allocations:[{collectibleId:d3.id,amount:d3.pending}]},400);
+ await call('POST','/payments',actors.seller,{customerId:String(customer.id),shiftId:shift.id,idempotencyKey:key(),components:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:1000}],allocations:[{collectibleId:d3.id,amount:d3.pending}]},400);
+ const beforeCollect=(await call('GET','/cash/shifts/current',actors.seller)).shift.expectedCash;
+ const tenderedCollect=await call('POST','/payments',actors.seller,{customerId:String(customer.id),shiftId:shift.id,idempotencyKey:key(),components:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'5000'}],allocations:[{collectibleId:d3.id,amount:d3.pending}]});
+ assert.equal(tenderedCollect.payment.total,d3.pending);assert.equal(tenderedCollect.payment.change,(5000-Number(d3.pending)).toFixed(2));
+ assert.equal(centsOf((await call('GET','/cash/shifts/current',actors.seller)).shift.expectedCash)-centsOf(beforeCollect),centsOf(d3.pending));
+ assert.equal((await db.paymentComponent.findFirstOrThrow({where:{receiptId:BigInt(tenderedCollect.payment.id)}})).tenderedAmount.toFixed(2),'5000.00');
  // Desde 7fd89fa la vendedora ve lo que registró hoy, aunque la fecha del comprobante sea anterior (commerce/store.ts, sales-query.ts).
  const historical=await db.sale.update({where:{id:first.result.sale.id},data:{businessDate:new Date('2025-01-01T00:00:00Z')}});const detail=(await call('GET','/sales/'+historical.id,actors.seller,undefined,200)).sale;
  // F1.1: los renglones traen el descuento exacto (bruto − neto) en notación fija, para mostrar 2 decimales que cierran.

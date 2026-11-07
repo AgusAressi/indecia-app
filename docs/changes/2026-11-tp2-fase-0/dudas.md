@@ -65,7 +65,8 @@ Lo decide y edita Agus. Queda anotado para no perderlo:
 - **`03` §9 (D-28):** informe de diferencias de caja (apertura y cierre) en la Fase 3.
 - **`03` §9 y `06` §4 (D-11):** la tanda 1 de RF-COM-07 y RF-COM-08 cubre la recepción sin pedido y el vínculo a factura. El vínculo a pedido, la sugerencia y los pedidos van en la tanda 2.
 - **`03` RN-PRE-07 y `05` (D-5):** las reglas de descuento por medio, con día, % y monto mínimo, y efectivo y transferencia como un solo medio.
-- **`05` (D-7):** columna del efectivo entregado en el componente de pago.
+- **`05` (D-7):** columna del efectivo entregado en el componente de pago (`tenderedAmount`, F1.3).
+- **`06` §4.4 (F1.3):** cada medio lleva `amount` (lo aplicado) y, en efectivo, `tendered` (lo entregado), en lugar de solo `entregado`; un único efectivo sin `amount` aplica lo que falta. La respuesta suma `change` por medio y total. Así funciona el pago mixto.
 - **`08` §4.2 (D-14):** filas para "cargar costo pendiente" y "corregir fecha de lote" (Administración y Superadmin).
 - **`03` RF-CLI-02 y D-022 (D-25):** "vegano" pasa a sensible.
 - **`docs/23` y `docs/24` (prototipo):** quedan desactualizados en turno por responsable, apertura bloqueante, anulación en dos pasos y borrado de usuarios. Manda `docs/tp1/`.

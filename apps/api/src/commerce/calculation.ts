@@ -37,7 +37,7 @@ export function resolvePayments(payments: ComponentInput[], due: Prisma.Decimal,
   if (p.tendered !== undefined && p.method !== 'CASH') bad('TENDERED_NOT_CASH', 'El importe entregado solo se registra en efectivo.');
   const tendered = p.tendered === undefined ? null : amount(p.tendered);
   if (p.amount === undefined) {
-   if (p.method !== 'CASH' || !tendered) bad('INVALID_AMOUNT', 'Ingresá el importe de cada medio de pago.');
+   if (p.method !== 'CASH' || tendered === null) bad('INVALID_AMOUNT', 'Ingresá el importe de cada medio de pago.');
    if (auto >= 0) bad('MULTIPLE_AUTO_CASH', 'Solo un pago en efectivo puede completarse con lo que falta; ingresá el importe de los demás.');
    auto = index;
   } else {

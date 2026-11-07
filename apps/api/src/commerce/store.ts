@@ -56,7 +56,8 @@ export async function postPayment(tx:Tx,input:Omit<PaymentInput,'idempotencyKey'
  if(new Set(input.allocations.map(a=>a.collectibleId)).size!==input.allocations.length)bad('DUPLICATE_ALLOCATION','No repitas una venta en el cobro.');
  const applied=input.allocations.reduce((s,a)=>s.plus(amount(a.amount)),new Prisma.Decimal(0));
  // F1.3: un efectivo sin importe aplica lo que falta; el vuelto es entregado - aplicado y no entra a la caja.
- const resolution=resolvePayments(input.components,applied),components=resolution.resolved,total=resolution.paid;if(!total.eq(applied))bad('PAYMENT_NOT_ALLOCATED','El cobro debe aplicarse completo, sin anticipos ni sobrantes.');
+ const resolution=resolvePayments(input.components,applied),components=resolution.resolved,total=resolution.paid;
+ if(total.lt(applied)&&input.components.some(c=>c.method==='CASH'&&c.amount===undefined))bad('TENDERED_INSUFFICIENT','Lo entregado no alcanza para lo que falta cobrar.');if(!total.eq(applied))bad('PAYMENT_NOT_ALLOCATED','El cobro debe aplicarse completo, sin anticipos ni sobrantes.');
  const shift=await lockShift(tx,input.shiftId,actor);await paymentAccounts(tx,components.map(r=>r.input),shift);
  if(input.customerId)await lockCustomerPerson(tx,input.customerId);
  const ids=input.allocations.map(a=>id(a.collectibleId)).sort((a,b)=>a<b?-1:a>b?1:0);await tx.$queryRaw`SELECT id FROM Collectible WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
