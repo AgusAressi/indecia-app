@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./apps/api/.env)",
+      "Read(./apps/web/.env)",
+      "Read(./**/imports-private/**)",
+      "Bash(cat .env*)",
+      "Bash(cat apps/api/.env*)",
+      "Bash(ssh:*)",
+      "Bash(scp:*)",
+      "Bash(tailscale:*)",
+      "Bash(docker compose down -v:*)",
+      "Bash(npm run people:apply:*)",
+      "Bash(npm run products:apply:*)",
+      "Bash(npm run products:classify:apply:*)"
+    ],
+    "ask": [
+      "Bash(git push:*)",
+      "Bash(npm run db:migrate:*)",
+      "Bash(npm run auth:bootstrap:*)",
+      "Bash(npm run people:import:*)"
+    ]
+  }
+}

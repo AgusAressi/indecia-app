@@ -1,0 +1,85 @@
+# CLAUDE.md · Indecia App
+
+Sistema de gestión de la dietética Indecia, con módulo de clientes. Lo usan la dueña (rol Administrador), la vendedora
+(rol Vendedor) y Agus (Superadmin, dueño del repo y quien decide). Este repo empezó como prototipo y ahora se completa
+con el **diseño del TP1**, que está en `docs/tp1/` y es la **fuente de verdad** de requisitos, reglas y decisiones.
+
+## Idioma y forma de trabajar
+- Español rioplatense, técnico y directo. Código, nombres de tablas y de variables, en inglés, como ya está el repo.
+- **Primero el plan, después el código.** Para cada funcionalidad: proponé el plan, esperá el ok de Agus y recién ahí
+  implementá. Si algo del diseño es ambiguo o choca con el código, preguntá; **no decidas temas del negocio**.
+- Cada funcionalidad se documenta como hasta ahora en `docs/changes/AAAA-MM-tema/` (`plan.md` al empezar,
+  `review.md` al cerrar). Cambios chicos: una funcionalidad por rama y por PR.
+- Al terminar una funcionalidad, actualizá `docs/PLAN_IMPLEMENTACION.md`.
+
+## Dónde está cada cosa del diseño (`docs/tp1/`)
+| Archivo | Para qué |
+|---|---|
+| `03-requisitos.md` | Requisitos (RF/RNF), reglas (RN), criterios de aceptación (CA), casos de uso. **Sección 9: prioridad 1 en dos tandas (D-025). Se implementa primero la tanda 1.** Tabla "Decisiones del prototipo modificadas": lo que el TP1 cambia de este repo |
+| `04-logica.md` | Estados, flujos y pseudológica (M-01 a M-17) |
+| `05-datos.md` | Modelo de datos (parte del modelo v1 de este repo), diccionario, flujos F-1 a F-5, persistencia y retención |
+| `06-arquitectura.md` | Módulos del monolito, contratos de la API (sección 4), límites de confianza, despliegue (D-019) |
+| `08-seguridad-validacion.md` | Datos sensibles, **matriz de permisos por rol (4.2)**, amenazas, respaldo, casos de prueba CP-SEG, criterios de salida a producción |
+| `decisiones.md` | D-001 a D-026, con su estado. Lo decidido manda |
+| `07-interfaz/prototipo/indecia-prototipo.html` | Prototipo navegable de las 21 pantallas (abrir en el navegador) |
+| `../../DESIGN.md` | Especificación visual: tokens, componentes y equivalencias con `apps/web/src/ui/` |
+
+Si `docs/tp1/` contradice un documento viejo de `docs/` (00 a 25), **manda `docs/tp1/`**, que es más nuevo y lo decidió
+Agus. Si contradice lo que ya está implementado, no lo cambies en silencio: anotalo y preguntá.
+
+## Comandos
+```sh
+npm run dev            # API (3001) + web (5173)
+npm run typecheck
+npm test               # node:test en apps/api/test y apps/web/test
+npm run build
+npm run db:up | db:generate | db:validate | db:migrate | db:stop
+```
+Tests con `node --test` (no Vitest). Cada regla de negocio nueva lleva su test, escrito a partir de su criterio de
+aceptación de `03` (por ejemplo, CA-VTO-08 del FEFO).
+
+## Reglas no negociables
+1. **Datos siempre ficticios.** Nunca leas, copies ni muestres `.env`, `apps/api/.env`, exportaciones de Loguisoft,
+   liquidaciones de Payway, respaldos ni datos de clientes reales. No los pidas tampoco por chat.
+2. **Producción no se toca.** Ningún agente se conecta a la PC servidor del local, a Tailscale ni a la base real, ni
+   ejecuta importaciones `*:apply` contra datos reales. El despliegue lo hace Agus (D-018, D-019).
+3. **Dinero y cantidades con `Decimal`** (Prisma), nunca `number` de punto flotante. Granel en kg con 3 decimales.
+   Redondeo del total: una sola vez, **hacia abajo** (RN-VEN-01).
+4. **Permisos en el servidor**, en cada endpoint, exportaciones incluidas (RNF-04, matriz de `08` 4.2). La vendedora
+   **nunca recibe** costos, márgenes, deudas ni saldos de cuentas (RN-COM-04): no basta con ocultarlo en pantalla.
+5. **Una transacción por confirmación** (venta, cobro, recepción, cierre de caja) y **clave de idempotencia**: un
+   reintento no duplica nada y una falla no deja nada a medias (RN-VEN-02/03).
+6. **Nada confirmado se borra.** Las correcciones son movimientos compensatorios con motivo, autor y fecha (RNF-05).
+7. **Datos personales (D-022):** las etiquetas de preferencia del cliente solo con consentimiento propio; las
+   sensibles (sin TACC, sin lactosa, sin azúcar, kosher) nunca se sugieren; nunca salen del sistema; los cambios de
+   etiquetas se auditan **sin el valor**.
+8. **Fechas:** instantes en UTC; las fechas comerciales (día de venta, vencimiento) en la zona horaria del local.
+9. **Migraciones de base:** aditivas cuando se pueda, revisadas antes de aplicar, nunca editar una migración ya aplicada.
+
+## Agentes (D-018)
+La sesión principal es el **orquestador**: arma el plan con Agus, reparte y junta. Los subagentes están en
+`.claude/agents/`:
+
+| Agente | Hace | Puede editar |
+|---|---|---|
+| `backend` | API Fastify, lógica de dominio, permisos, transacciones | `apps/api/src`, `apps/api/test` |
+| `datos-migraciones` | `schema.prisma`, migraciones, seeds ficticios, importadores | `apps/api/prisma`, `apps/api/src/imports` |
+| `frontend` | Pantallas React según el prototipo y `DESIGN.md` | `apps/web` |
+| `qa-ux` | Tests desde los criterios de aceptación y revisión de usabilidad del mostrador | `apps/*/test`, scripts de verificación |
+| `revisor` | Revisa cada cambio contra el diseño antes de cerrar. No es quien lo hizo | nada (solo informa) |
+| `seguridad` | Solo para cambios críticos: permisos, datos personales, dinero, auth | nada (solo informa) |
+| `documentador` | `docs/changes/…`, `PLAN_IMPLEMENTACION.md`, README | `docs/`, `README.md` |
+| `asesor-infra` | Explica y propone (Windows, servicio de Node, Tailscale, respaldo). Sin acceso a servidores ni credenciales | nada (solo informa) |
+
+Flujo por funcionalidad: **contrato primero** (`06`, 4) → `datos-migraciones` → `backend` + tests → `frontend` →
+`qa-ux` → `revisor` (y `seguridad` si toca permisos, dinero o datos personales) → `documentador`. Para cambios chicos
+alcanza con la sesión principal y el `revisor`.
+
+## Orden de trabajo acordado
+1. **Fase 0:** análisis de brechas entre este repo y la tanda 1 de `03` (§9) y plan por funcionalidad. Sin código.
+2. **Fase 1:** cambios del TP1 sobre lo que ya existe ("Decisiones del prototipo modificadas" de `03`).
+3. **Fase 2:** vencimientos (lotes y estados M-01, revisión diaria con recuperación al arrancar M-02, alertas, tareas,
+   promoción sugerida, bajas, ajuste por conteo RF-VTO-15).
+4. **Fase 3:** el resto de la tanda 1 (clientes con consentimientos, precios y etiquetas, migración).
+5. Antes del uso en el local: verificación de Agus de que el sistema hace todo lo que hoy hace Loguisoft, prueba con la
+   dueña y la vendedora, respaldo y restauración probados (D-023). Después, tanda 2 y prioridad 2.
