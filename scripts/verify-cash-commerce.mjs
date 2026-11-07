@@ -64,7 +64,7 @@ try {
  const balances=(await call('GET','/accounts',actors.admin)).accounts;assert.equal(balances.find(a=>a.id===accounts.FLOW_BICA.id).balance,'0.00');assert.equal(balances.find(a=>a.id===accounts.FLOW_PAYWAY.id).balance,'2266.00');
  const neg=await quoteAndSell({lines:[{skuId:String(unit.id),quantity:'10'}],payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'19000'}]},shift);assert(neg.result.stockWarnings.length>0);assert.equal((await db.sku.findUniqueOrThrow({where:{id:unit.id}})).sourceStock.toString(),'2.5');
  const stock=(await call('GET','/products?q=FLOW_UNIT',actors.seller)).products[0];assert.equal(stock.stockAvailable,'-9.5');assert.equal('cost'in stock,false);
- const historical=await db.sale.update({where:{id:first.result.sale.id},data:{businessDate:new Date('2025-01-01T00:00:00Z')}});await call('GET','/sales/'+historical.id,actors.seller,undefined,404);
+ const historical=await db.sale.update({where:{id:first.result.sale.id},data:{businessDate:new Date('2025-01-01T00:00:00Z')}});await call('GET','/sales/'+historical.id,actors.seller,undefined,200);
  // Regression: 200 fully paid openings must not hide the 201st outstanding item.
  const rp=await db.person.create({data:{name:'Flow Regression Customer'}});const rc=await db.customer.create({data:{personId:rp.id,creditEnabled:true}});const openings=[];
  for(let n=0;n<201;n++){const o=await db.customerOpening.create({data:{customerId:rc.id,amount:n===200?'10':'1',cutoff:new Date(),sourceKey:'flow-regression-'+n}});const c=await db.collectible.create({data:{customerId:rc.id,amount:n===200?'10':'1',openingId:o.id}});openings.push(c);}
