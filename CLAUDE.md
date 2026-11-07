@@ -12,6 +12,23 @@ con el **diseño del TP1**, que está en `docs/tp1/` y es la **fuente de verdad*
   `review.md` al cerrar). Cambios chicos: una funcionalidad por rama y por PR.
 - Al terminar una funcionalidad, actualizá `docs/PLAN_IMPLEMENTACION.md`.
 
+## Commit, push, PR y merge (regla de Agus, 07/11/2026)
+- **Sin pedir ok:** el commit, el push, el PR y el merge los hace siempre la sesión principal.
+- **Con el ok de Agus:** el plan de cada funcionalidad y las decisiones del negocio.
+- **El despliegue al local lo hace siempre Agus.**
+- **La descripción de cada PR es el resumen:**
+  - qué cambia;
+  - qué requisitos (RF/RN/CA) y decisiones (D-…) cubre;
+  - riesgos;
+  - migraciones;
+  - cómo desplegarlo, en orden: control previo, respaldo, migración antes que el código, reversión.
+- **Merge siempre con merge commit** (nada de squash ni rebase), y sin automerge.
+- **Se mergea solo si:**
+  - el CI de GitHub está en verde;
+  - la revisión está aprobada: `revisor`, y `seguridad` cuando corresponde.
+- **Si algo falla** (CI en rojo, revisión con bloqueantes, conflictos), **frená y avisale a Agus** antes de mergear.
+- **PRs encadenados:** se mergean en orden, y antes de cada merge se espera el CI en verde del PR siguiente.
+
 ## Dónde está cada cosa del diseño (`docs/tp1/`)
 | Archivo | Para qué |
 |---|---|
