@@ -1,6 +1,7 @@
 # 08 · Seguridad, riesgos y validación
 
-> Estado: **v1.3 (Días 8 y 9 completos)** · Responsable: Mati (D-011) · Versión: v1.3 (2026-11-06)
+> Estado: **v1.4 (Días 8 y 9 completos)** · Responsable: Mati (D-011) · Versión: v1.4 (2026-11-07)
+> Cambios v1.3 → v1.4 (07/11, errores encontrados en la Fase 0 del TP2; editado por la IA de Agus con el ok de Mati): F-03 alineado con D-024; el consentimiento de etiquetas va en `CLIENTE`, como en `05`.
 > Cambios v1.2 → v1.3 (Día 10, sesión conjunta): RT-21 cerrado en los artefactos de Mati (`05` v1.6, `06` v1.4).
 > Cambios v1.1 → v1.2 (red-team del 06/11, sesión conjunta, con Mati presente): hallazgos RT-01 a RT-30 clasificados (14); excepción del asesor IA (1.1, RT-05); permisos de migración y ajuste de stock (4.2, RT-14, RT-10); revocaciones al restaurar (7.4, RT-17); restauración trimestral (7.5, D-023, RT-23); contingencia por red local a prioridad 2 (9, D-024, RT-22); H-SEG-06 como riesgo aceptado (RT-15); riesgos R-SEG-15 y 16 y supuesto S-SEG-09 (RT-07/08, RT-27).
 > Cambios v1 → v1.1 (sesión conjunta del 06/11, editado con permiso de Mati): respuestas de Agus. Pérdida máxima y tiempo de recuperación confirmados (7.1); destino externo del respaldo: Google Drive (7.2); PC servidor con Windows, probablemente Pro (8, S-SEG-04).
@@ -153,7 +154,7 @@ producto que no apunte a una persona.
 
 **Recomendación de la IA:** **B**, con la consulta legal antes del TP2. Si la consulta dice que no alcanza, se
 pasa a C sin rediseñar nada (C es B con menos etiquetas). Afecta: `03` (RF-CLI-01/02/04, RF-NOV-03), `05`
-(`CLIENTE_ETIQUETA`: campos de consentimiento), D-006.
+(consentimiento en `CLIENTE.consiente_etiquetas` con su fecha; las etiquetas, en `CLIENTE_ETIQUETA`), D-006.
 
 **Estado:** **D-022, decidida (Mati+Agus)** el 2026-11-06. Mati eligió B con dos condiciones: las
 etiquetas del cliente son **opcionales** y se **mantiene el cruce** entre etiquetas del cliente y de los productos
@@ -259,7 +260,7 @@ cada riesgo se fija en la tanda 3.
 |---|---|---|---|---|
 | F-01 | Corte de luz durante una venta | La venta en curso **no queda a medias**: o se confirmó entera o no existe (F-2). InnoDB se recupera solo al reiniciar | Se repite la venta si no aparece confirmada | Cuando vuelve la luz |
 | F-02 | Corte de luz largo | Ninguno | **Ventas en papel** (talonario con fecha, productos, medio de pago) y se cargan al volver; con 15 a 20 ventas por día (S-DAT-01) es manejable | Al volver la luz, carga del papel en el día |
-| F-03 | Corte de internet en el local | Ninguno | **Contingencia por red local** con los controles de la sección 9 (aceptada por Agus en D-020); si tampoco funciona, ventas en papel como en F-02 | Al volver internet |
+| F-03 | Corte de internet en el local | Ninguno | **Ventas en papel**, como en F-02. La contingencia por red local pasó a prioridad 2, a evaluar (D-024, red-team RT-22) | Al volver internet, carga del papel en el día |
 | F-04 | **Se rompe la PC servidor** | Se pierde lo cargado desde el último respaldo (7.1) | Restaurar el último respaldo en la **PC del mostrador** (plan B) o en la de Agus, con el procedimiento escrito (7.5); cargar lo perdido desde los tickets y las liquidaciones de Payway | **Mismo día hábil** (propuesta, 7.1) |
 | F-05 | Ransomware (T-12) | Igual que F-04 | Igual que F-04, desde una versión anterior al ataque, en un equipo limpio | Igual que F-04 |
 | F-06 | El proceso Node.js se cae | Ninguno | Lo reinicia el gestor de procesos (`06`, R-ARQ-07) | Minutos |

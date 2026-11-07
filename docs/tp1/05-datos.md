@@ -1,6 +1,7 @@
 # 05 · Datos, movimiento y persistencia
 
-> Estado: **v1.6** · Responsable: Mati (D-011) · Versión: v1.6 (2026-11-06)
+> Estado: **v1.7** · Responsable: Mati (D-011) · Versión: v1.7 (2026-11-07)
+> Cambios v1.6 → v1.7 (07/11, errores encontrados en la Fase 0 del TP2; editado por la IA de Agus con el ok de Mati): el lote queda opcional en todo el documento (RF-VTO-02, RT-26); `ajuste_redondeo` con la precisión del subtotal.
 > Cambios v1.5 → v1.6 (Día 10, auditoría C, sesión conjunta): la fila de datos de cliente de 6.4 remite a lo verificado en `08` 2.2 (antes decía "a definir en `08`").
 > Cambios v1.4 → v1.5 (red-team, sesión conjunta, con Mati presente): `AJUSTE_STOCK` (RF-VTO-15, RT-10); `BAJA_MERMA` sin "vendido bajo costo" (RT-11); código de lote opcional con lote interno (RT-26); `EJECUCION_PROGRAMADA` aceptada (RT-20).
 > Cambios v1.3 → v1.4: auditoría de etiquetas sin el valor y anonimizada junto con el cliente (H-SEG-03 de `08`); retención de la auditoría fijada en `08` (H-SEG-04); `EJECUCION_PROGRAMADA` también registra el respaldo (H-SEG-02).
@@ -51,7 +52,7 @@ Fuentes, entidades, relaciones, diccionario de datos, flujos (origen, validació
 | Tema | Modelo v1 | TP1 (vigente) |
 |---|---|---|
 | Redondeo | Total con medio peso hacia arriba; se guarda el ajuste | **Siempre hacia abajo**, una vez sobre el total (RN-VEN-01). Se sigue guardando el ajuste |
-| Lote en la recepción | Lote y vencimiento opcionales | **Obligatorios** salvo productos *no vence* (RF-VTO-02) |
+| Lote en la recepción | Lote y vencimiento opcionales | **Fecha obligatoria** salvo productos *no vence*; el código de lote es opcional y, si falta, se genera un lote interno (RF-VTO-02, RT-26) |
 | Elección de lote al vender | FEFO como sugerencia | **FEFO automático**, lotes sin fecha primero (RF-VTO-08) |
 | Límite de crédito / anticipos | Pendientes | **Límite opcional que advierte** (RF-CLI-09); **sin anticipos** (RF-CLI-08) |
 | Documento de la persona | Opcional, no único | **DNI único cuando está cargado** (RN-CLI-04); sigue siendo opcional (decisión de Agus, I-6) |
@@ -312,7 +313,7 @@ La cantidad recibida **se calcula** de las recepciones vinculadas (no se guarda 
 | cliente_id | FK `CLIENTE` | no | nulo = consumidor final; no puede quedar con saldo (RN-CLI-03) | v1 |
 | estado | ENUM(BORRADOR, CONFIRMADA, ANULADA) | sí | *pagada* / *con saldo* (M-13) se calculan con las aplicaciones de cobro | v1, M-13 |
 | subtotal, descuentos | DEC(30,15) | sí | precisión completa, sin redondear por paso | v1 |
-| ajuste_redondeo | DEC(18,2) | sí | entre −0,99 y 0: **siempre hacia abajo** | RN-VEN-01 |
+| ajuste_redondeo | DEC(30,15) | sí | mayor que −1 y hasta 0: **siempre hacia abajo**; misma precisión que el subtotal, para que subtotal − descuentos + ajuste = total exacto | RN-VEN-01 |
 | total | DEC(18,2) | sí | pesos enteros | v1, RF-VEN-04 |
 | clave_idempotencia | texto(64) | sí | UNIQUE: un reintento devuelve la misma venta | v1 |
 | pedido_cliente_id | FK | no | prioridad 2 (take away) | RF-TKA-03 |
@@ -407,7 +408,7 @@ Convención de los diagramas: rectángulo = proceso, cilindro = tabla, rombo = v
 flowchart LR
     A[/Remito o factura del proveedor<br/>+ envases con lote y fecha/] --> B[Carga en PC o celular<br/>lector de códigos]
     B --> V{Validar renglón}
-    V -- "falta lote/fecha o la fecha ya pasó<br/>y no es 'no vence'" --> B
+    V -- "falta la fecha o ya pasó<br/>y no es 'no vence'" --> B
     V -- ok --> T[Confirmar recepción<br/>transacción única]
     T --> R[(RECEPCION y<br/>LINEA_RECEPCION)]
     T --> L[(LOTE<br/>nuevo por renglón)]
@@ -421,7 +422,7 @@ flowchart LR
 | Paso | Detalle |
 |---|---|
 | Origen | Remito/factura y envases (lote y fecha impresos, S1 de `01`). Lo carga la administración o la vendedora. |
-| Validación | SKU existente y activo; cantidad > 0 con la precisión de su unidad; **lote y fecha obligatorios** salvo *no vence* (RF-VTO-02); **fecha de vencimiento anterior a hoy → no se confirma** (RF-VTO-02 y CA-VTO-02c de `03` v1.12; decisión de Agus, que reemplaza la advertencia propuesta en v0.3); proveedor activo (RN-COM-05). La vendedora **no** envía costo: el servidor lo rechaza si viene (RN-COM-04). |
+| Validación | SKU existente y activo; cantidad > 0 con la precisión de su unidad; **fecha obligatoria** salvo *no vence*; código de lote opcional, con lote interno si falta (RF-VTO-02, RT-26); **fecha de vencimiento anterior a hoy → no se confirma** (RF-VTO-02 y CA-VTO-02c de `03` v1.12; decisión de Agus, que reemplaza la advertencia propuesta en v0.3); proveedor activo (RN-COM-05). La vendedora **no** envía costo: el servidor lo rechaza si viene (RN-COM-04). |
 | Transformación | Cada renglón crea un `LOTE` (fecha de recepción = hoy) y un movimiento positivo. El estado del pedido vinculado se recalcula con las cantidades recibidas. Un costo distinto actualiza `PRODUCTO_PROVEEDOR` y dispara el precio sugerido. |
 | Destino | Tablas del diagrama, en **una sola transacción** (v1, invariante 1 aplicado a recepciones). |
 | Ciclo de vida | El lote vive hasta *agotado* o *dado de baja* (M-01); nunca se borra. La recepción se corrige anulándola con movimientos compensatorios (RF-COM-12). |

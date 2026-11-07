@@ -1,6 +1,6 @@
 # 04 · Lógica y circuitos de decisión
 
-> Estado: **completo** · Responsable: Agus (D-011) · Versión: **v1.2** (2026-11-06; v1.2: correcciones del red-team RT-02, 06, 07, 12, 15, 26, 29; v1.1 del 2026-11-05, Día 4; tandas 1 a 3 escritas el 04/11, adelantadas según D-010; v1.1: M-06 bloquea la fecha de vencimiento pasada, RF-VTO-02 de `03` v1.12)
+> Estado: **completo** · Responsable: Agus (D-011) · Versión: **v1.3** (2026-11-07; v1.3: supuestos finales actualizados con lo resuelto en `05`, `06` y `08`; v1.2 del 2026-11-06; v1.2: correcciones del red-team RT-02, 06, 07, 12, 15, 26, 29; v1.1 del 2026-11-05, Día 4; tandas 1 a 3 escritas el 04/11, adelantadas según D-010; v1.1: M-06 bloquea la fecha de vencimiento pasada, RF-VTO-02 de `03` v1.12)
 > Fuentes: `03-requisitos.md` v1.15 (escrito sobre la v1.9); antecedente del prototipo `docs/11-circuito-venta-cierre.md` (D-003, para la tanda 3). Bitácora `2026-11-04_agus.md` (sesión 2).
 > Cada modelo indica los requisitos (RF/RN) y casos de uso (CU) que cubre, para la trazabilidad que exige la auditoría (consigna 08.C). Lo que depende de `05-datos` o `06-arquitectura` se marca como **supuesto** (D-010). Los ejemplos usan datos **ficticios**.
 
@@ -603,6 +603,6 @@ stateDiagram-v2
 Todos los diagramas Mermaid se probaron con el renderizador (mmdc) antes de escribirlos.
 
 **Supuestos que pasan a otros artefactos**
-- `05-datos`: los estados del lote que dependen de la fecha se **calculan**, no se guardan (M-01); reserva por producto (M-17).
-- `06-arquitectura`: dónde y cómo corre la revisión diaria de las 6:00 (M-02); participantes reales de las secuencias (M-11, M-15).
-- `08-seguridad`: si se puede vender en tolerancia de freezer (M-01, RF-VTO-14).
+- `05-datos`: **resuelto.** Los estados del lote que dependen de la fecha se calculan y los que dependen de una acción (freezado, agotado, dado de baja) se guardan; la reserva de take away es por producto (M-17).
+- `06-arquitectura`: **resuelto.** La revisión diaria corre dentro del proceso Node.js, con recuperación al arrancar (`06` 2.2, D-020); participantes de las secuencias en `06` 3.
+- `08-seguridad`: **riesgo aceptado** por Agus. La venta en tolerancia de freezer se mantiene con advertencia; la normativa alimentaria queda a consultar (R-SEG-15, S-SEG-09).
