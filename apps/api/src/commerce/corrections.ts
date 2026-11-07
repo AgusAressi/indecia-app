@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { runOperation, lockAccounts, accountBalance } from '../treasury/operation.js';
+import { runOperation, lockAccounts, accountBalance, cashShiftOf, assertCashMovementAllowed } from '../treasury/operation.js';
 import { CommerceError, id } from './calculation.js';
 import type { Actor, CorrectionInput } from './types.js';
 function fail(code:string,message:string):never {throw new CommerceError(409,code,message);}
@@ -37,14 +37,15 @@ export async function reversePayment(db:PrismaClient,value:string,input:Correcti
   const before=await tx.paymentReceipt.findUnique({where:{id:receiptId},include:{paymentComponent_receipt:true,paymentAllocation_receipt:true}});
   if(!before)throw new CommerceError(404,'PAYMENT_NOT_FOUND','Cobro no encontrado.');
   await lockAccounts(tx,before.paymentComponent_receipt.map(c=>c.accountId));
-  let currentShift: {id:bigint;accountId:bigint}|null=null;
-  if(before.paymentComponent_receipt.some(c=>c.method==='CASH')){
-   if(!input.shiftId)fail('OPEN_SHIFT_REQUIRED','Para devolver efectivo necesitás tu turno abierto en la misma caja.');
-   await tx.$queryRaw`SELECT id FROM Shift WHERE id=${id(input.shiftId!)} FOR UPDATE`;
-   const shift=await tx.shift.findUnique({where:{id:id(input.shiftId!)}});
-   if(!shift||shift.status!=='OPEN'||shift.userId!==ctx.actor.id)fail('OPEN_SHIFT_REQUIRED','Necesitás tu turno abierto para devolver efectivo.');
-   if(before.paymentComponent_receipt.some(c=>c.method==='CASH'&&c.accountId!==shift!.accountId))fail('CASH_ACCOUNT_MISMATCH','Abrí tu turno en la caja que recibió el efectivo original.');
-   currentShift=shift;
+  // F1.2 (decisión de Agus): la administración devuelve efectivo sin turno propio. Si la caja tiene un turno abierto,
+  // la devolución queda en ese turno; si no hay, queda en la caja sin turno y el turno siguiente la ve en el esperado.
+  // Con la caja en cierre se rechaza (RT-29).
+  let currentShift: Awaited<ReturnType<typeof cashShiftOf>> = null;
+  const cashAccounts=[...new Set(before.paymentComponent_receipt.filter(c=>c.method==='CASH').map(c=>String(c.accountId)))];
+  if(cashAccounts.length>1)fail('CASH_ACCOUNT_MISMATCH','El cobro tiene efectivo en más de una caja; requiere revisión.');
+  if(cashAccounts.length){
+   currentShift=await cashShiftOf(tx,BigInt(cashAccounts[0]!));assertCashMovementAllowed(currentShift);
+   if(input.shiftId&&String(currentShift?.id)!==input.shiftId)fail('SHIFT_ACCOUNT_MISMATCH','El turno indicado no es el turno actual de la caja.');
   }
   await tx.$queryRaw`SELECT id FROM PaymentReceipt WHERE id=${receiptId} FOR UPDATE`;
   const receipt=await tx.paymentReceipt.findUniqueOrThrow({where:{id:receiptId}});
@@ -56,7 +57,7 @@ export async function reversePayment(db:PrismaClient,value:string,input:Correcti
   const byAccount=new Map<bigint,Prisma.Decimal>();
   for(const c of before.paymentComponent_receipt)byAccount.set(c.accountId,(byAccount.get(c.accountId)??new Prisma.Decimal(0)).plus(c.amount));
   for(const [accountId,total] of byAccount)if((await accountBalance(tx,accountId)).lt(total))fail('INSUFFICIENT_FUNDS','La cuenta no tiene fondos suficientes para la devolución.');
-  for(const c of before.paymentComponent_receipt)await tx.accountMovement.create({data:{accountId:c.accountId,componentId:c.id,amount:c.amount.negated(),postedAt:new Date(),originKey:`payment-reverse:${receiptId}:component:${c.id}`,shiftId:c.method==='CASH'?currentShift!.id:null}});
+  for(const c of before.paymentComponent_receipt)await tx.accountMovement.create({data:{accountId:c.accountId,componentId:c.id,amount:c.amount.negated(),postedAt:new Date(),originKey:`payment-reverse:${receiptId}:component:${c.id}`,shiftId:c.method==='CASH'?currentShift?.id??null:null,authorId:ctx.actor.id}});
   const reversedAt=new Date();await tx.paymentReceipt.update({where:{id:receiptId},data:{reversedAt}});
   await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'payment.reversed',entity:'PaymentReceipt',entityId:value,reason,changes:{originalTotal:receipt.total.toFixed(2),originalShiftId:receipt.shiftId?String(receipt.shiftId):null,correctionShiftId:currentShift?String(currentShift.id):null,allocations:before.paymentAllocation_receipt.map(a=>String(a.id))}}});
   return{payment:{id:value,reversedAt:reversedAt.toISOString()}};

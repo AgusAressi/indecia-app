@@ -5,7 +5,7 @@ import './procurement.css';
 type Props = { session: Session; onExpired: (error: unknown) => void; onPendingChange?: (pending: boolean) => void; mode: 'purchases' | 'expenses' };
 type Supplier = { id: string; name: string; active?: boolean };
 type Account = { id: string; name: string; kind: 'PETTY_CASH' | 'MAIN_CASH' | 'BANK' | 'PROCESSOR_PENDING'; active: boolean; openingConfigured: boolean };
-type Shift = { id: string; accountId: string };
+type Shift = { id: string; accountId: string; status?: string };
 type Category = { id: string; name: string; parentId: string | null; active: boolean };
 type Document = { id: string; supplierId: string; supplierName?: string; reference: string; issuedOn: string; dueOn: string; total: string; pending?: string; cancelledAt: string | null };
 type Expense = { id: string; reference: string; total: string; description: string; categoryId: string; categoryName?: string; incurredOn: string; dueOn: string; pending?: string; cancelledAt: string | null };
@@ -151,7 +151,7 @@ function Payments({ locked, mutate, refresh, fail, supplierId }: Shared) {
       let needsShift = false;
       const paymentComponents = components.map(row => {
         const account = accounts.find(account => account.id === row.accountId); if (!account) throw new Error('Elegí una cuenta disponible para cada medio de pago.');
-        if (account.kind === 'PETTY_CASH') { needsShift = true; if (!shift || shift.accountId !== account.id) throw new Error('Para pagar con caja menor necesitás tu turno abierto en esa misma caja.'); }
+        if (account.kind === 'PETTY_CASH') { needsShift = true; if (shift?.status === 'CLOSING') throw new Error('La caja está cerrando: no se puede pagar en efectivo hasta que se confirme o se cancele el cierre.'); }
         const amount = decimal(row.amount); if (cents(amount) <= 0n) throw new Error('El importe de cada medio de pago debe ser positivo.');
         return { accountId: account.id, method: account.kind === 'BANK' ? 'TRANSFER' : 'CASH', amount, ...(row.reference.trim() ? { reference: row.reference.trim() } : {}) };
       });
@@ -159,7 +159,7 @@ function Payments({ locked, mutate, refresh, fail, supplierId }: Shared) {
       if (applied !== paid) throw new Error('El total de las cuentas de pago debe coincidir exactamente con lo aplicado. No se admiten anticipos ni sobrantes.');
       if (reason.trim().length < 3) throw new Error('Ingresá un motivo de al menos tres caracteres.');
       const party = selected[0]!.supplierId;
-      setReview({ body: { ...(party ? { supplierId: party } : {}), ...(needsShift && shift ? { shiftId: shift.id } : {}), ...(reference.trim() ? { reference: reference.trim() } : {}), components: paymentComponents, allocations, reason: reason.trim() }, total: fromCents(paid), count: selected.length });
+      setReview({ body: { ...(party ? { supplierId: party } : {}), ...(needsShift && shift && shift.accountId === paymentComponents.find(row => row.method === 'CASH')?.accountId ? { shiftId: shift.id } : {}), ...(reference.trim() ? { reference: reference.trim() } : {}), components: paymentComponents, allocations, reason: reason.trim() }, total: fromCents(paid), count: selected.length });
     } catch (failure) { fail(failure); }
   }
   function clear() { setAmounts({}); setComponents([]); setReference(''); setReason(''); setReview(null); }

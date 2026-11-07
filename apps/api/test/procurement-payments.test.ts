@@ -55,7 +55,7 @@ function fixture() {
     account: { async findMany({ where }: any) { return accounts.filter(a => where.id.in.includes(a.id)); } },
     accountOpening: { async count() { return 1; } },
     supplier: { async findUnique() { return { personId: 50n }; } },
-    shift: { async findUnique({ where }: any) { return shifts.find(s => s.id === where.id) ?? null; } },
+    shift: { async findUnique({ where }: any) { return shifts.find(s => s.id === where.id) ?? null; }, async findUniqueOrThrow({ where }: any) { return shifts.find(s => s.id === where.id)!; }, async findMany({ where }: any) { return shifts.filter(s => s.accountId === where.accountId && where.status.in.includes(s.status)); } },
     payable: { async findMany({ where }: any) { return debts.filter(p => where.id.in.includes(p.id)).map(p => ({ ...p, allocations: allocations.filter(a => a.payableId === p.id && !payments.find(payment => payment.id === a.paymentId)?.reversedAt) })); } },
     outgoingPayment: {
       async create({ data }: any) { const row = { id: BigInt(payments.length + 1), reversedAt: null, ...data }; payments.push(row); return row; },
@@ -98,6 +98,19 @@ test('outgoing payment rejects aggregate account overdraft, canceled obligations
   f.debts[0]!.purchaseDocument.cancelledAt = null; f.debts[0]!.supplierId = 3n;
   await assert.rejects(store.createPayment({ ...bankPayment(), idempotencyKey: 'outgoing-supplier-001' }, f.actor), code('SUPPLIER_MISMATCH'));
   assert.equal(f.allocations.length, 0);
+});
+// F1.2 (decisión de Agus): la administración paga desde la caja menor sin turno propio; en cierre se rechaza.
+test('pago en efectivo: usa el turno de la caja aunque sea de otra persona, sin turno queda sin turno y en cierre se rechaza', async () => {
+  const f = fixture(), store = prismaPayments(f.db), body = bankPayment();
+  body.components = [{ method: 'CASH', accountId: '11', amount: '10' }]; body.allocations = [{ payableId: '30', amount: '10' }];
+  f.shifts[0]!.userId = 2n; delete body.shiftId;
+  await store.createPayment({ ...body, idempotencyKey: 'outgoing-shared-0001' }, f.actor);
+  assert.equal(f.movements.at(-1).shiftId, 20n); assert.equal(f.movements.at(-1).authorId, 1n);
+  f.shifts[0]!.status = 'CLOSING';
+  await assert.rejects(store.createPayment({ ...body, idempotencyKey: 'outgoing-shared-0002' }, f.actor), code('SHIFT_CLOSING'));
+  f.shifts[0]!.status = 'CONFIRMED';
+  await store.createPayment({ ...body, idempotencyKey: 'outgoing-shared-0003' }, f.actor);
+  assert.equal(f.movements.at(-1).shiftId, null);
 });
 test('outgoing cash reversal credits the current shift and retains original closed period and allocations', async () => {
   const f = fixture(), store = prismaPayments(f.db), body = bankPayment();

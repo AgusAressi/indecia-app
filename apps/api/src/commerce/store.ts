@@ -31,17 +31,21 @@ async function quoteData(tx:Tx,input:SaleInput):Promise<Quote>{
  const prices:PricedSku[]=skus.map(s=>({id:String(s.id),name:s.product.name,unit:s.unit,price:s.basePrice_sku[0]?.amount.toString()??'0',stock:(s.sourceStock??new Prisma.Decimal(0)).plus(moved.get(String(s.id))??0).toString()}));
  return calculateQuote(input,prices,list,policy?.cashDiscountPercent.toString()??'0');
 }
-async function lockShift(tx:Tx,shiftId:string,actor:Actor){
+// F1.2 (RF-CAJ-04, M-14): el turno es de la caja; cualquier usuario vende y cobra en el turno abierto o en cierre.
+// Quién cobró queda en el autor de la venta, del cobro y de cada movimiento de cuenta, no en el dueño del turno.
+async function lockShift(tx:Tx,shiftId:string,_actor:Actor){
  await tx.$queryRaw`SELECT id FROM Shift WHERE id=${id(shiftId)} FOR UPDATE`;
  const shift=await tx.shift.findUnique({where:{id:id(shiftId)}});
- if(!shift||shift.status!=='OPEN'||shift.userId!==actor.id)fail(409,'OPEN_SHIFT_REQUIRED','Necesitás tu turno abierto para registrar esta operación.');
- return shift;
+ if(!shift||(shift.status!=='OPEN'&&shift.status!=='CLOSING'))fail(409,'OPEN_SHIFT_REQUIRED','No hay un turno abierto en la caja. Abrilo en Caja y turnos para registrar esta operación.');
+ return shift!;
 }
-async function paymentAccounts(tx:Tx,components:ComponentInput[],shift:{accountId:bigint}){
+async function paymentAccounts(tx:Tx,components:ComponentInput[],shift:{accountId:bigint;status:string}){
  for(const c of components){
   if(!methods.includes(c.method))bad('INVALID_METHOD','Medio de pago no válido.');amount(c.amount);
   const account=await tx.account.findUnique({where:{id:id(c.accountId)}});if(!account?.active||account.currency!=='ARS')bad('ACCOUNT_UNAVAILABLE','Cuenta no disponible.');await assertInitializedAccount(tx,account);
-  if(c.method==='CASH'&&(account.kind!=='PETTY_CASH'||account.id!==shift.accountId))bad('CASH_ACCOUNT_MISMATCH','El efectivo debe ingresar a la caja menor de tu turno.');
+  if(c.method==='CASH'&&(account.kind!=='PETTY_CASH'||account.id!==shift.accountId))bad('CASH_ACCOUNT_MISMATCH','El efectivo debe ingresar a la caja menor del turno abierto.');
+  // RT-29: mientras se cuenta la caja no entra efectivo; los otros medios se aceptan.
+  if(c.method==='CASH'&&shift.status==='CLOSING')fail(409,'SHIFT_CLOSING','La caja está cerrando: cobrá con otro medio o esperá a que se confirme o se cancele el cierre.');
   if(c.method==='TRANSFER'&&account.kind!=='BANK')bad('TRANSFER_ACCOUNT_MISMATCH','La transferencia debe ingresar a una cuenta bancaria.');
   if(['DEBIT','CREDIT','QR'].includes(c.method)&&account.kind!=='PROCESSOR_PENDING')bad('PROCESSOR_ACCOUNT_MISMATCH','Tarjetas y QR deben registrarse pendientes de acreditación.');
   if(c.installments!==undefined&&(c.method!=='CREDIT'||!Number.isInteger(c.installments)||c.installments<1||c.installments>36))bad('INVALID_INSTALLMENTS','Cuotas no válidas.');
@@ -61,7 +65,7 @@ export async function postPayment(tx:Tx,input:Omit<PaymentInput,'idempotencyKey'
  }
  if(input.customerId){const customer=await tx.customer.findUnique({where:{id:id(input.customerId)},include:{person:true}});if(!customer?.person.active)bad('CUSTOMER_UNAVAILABLE','Cliente no disponible.');}
  const receipt=await tx.paymentReceipt.create({data:{receivedAt:new Date(),total,currency:'ARS',idempotencyKey:operationKey,requestHash:createHash('sha256').update(JSON.stringify(input)).digest('hex'),customerId:input.customerId?id(input.customerId):null,authorId:actor.id,shiftId:shift.id}});
- for(let index=0;index<input.components.length;index++){const c=input.components[index]!;const component=await tx.paymentComponent.create({data:{receiptId:receipt.id,method:c.method,amount:amount(c.amount),accountId:id(c.accountId),externalReference:c.reference??null,installments:c.installments??null}});await tx.accountMovement.create({data:{amount:component.amount,postedAt:new Date(),originKey:`payment:${receipt.id}:component:${index}`,accountId:component.accountId,shiftId:shift.id,componentId:component.id}});if(['DEBIT','CREDIT','QR'].includes(c.method))await tx.processorItem.create({data:{gross:component.amount,componentId:component.id,currency:'ARS'}});}
+ for(let index=0;index<input.components.length;index++){const c=input.components[index]!;const component=await tx.paymentComponent.create({data:{receiptId:receipt.id,method:c.method,amount:amount(c.amount),accountId:id(c.accountId),externalReference:c.reference??null,installments:c.installments??null}});await tx.accountMovement.create({data:{amount:component.amount,postedAt:new Date(),originKey:`payment:${receipt.id}:component:${index}`,accountId:component.accountId,shiftId:shift.id,componentId:component.id,authorId:actor.id}});if(['DEBIT','CREDIT','QR'].includes(c.method))await tx.processorItem.create({data:{gross:component.amount,componentId:component.id,currency:'ARS'}});}
  for(const a of input.allocations)await tx.paymentAllocation.create({data:{receiptId:receipt.id,collectibleId:id(a.collectibleId),amount:amount(a.amount)}});
  await tx.auditEvent.create({data:{actorId:actor.id,action:'payment.created',entity:'PaymentReceipt',entityId:String(receipt.id),changes:{total:cents(total),components:input.components.length,allocations:input.allocations.length}}});
  return {id:String(receipt.id),total:cents(total),customerId:input.customerId??null,receivedAt:receipt.receivedAt.toISOString(),components:input.components.map(c=>({method:c.method,amount:cents(amount(c.amount))})),allocations:input.allocations};
@@ -73,7 +77,7 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
  reversePayment:(value,input,actor)=>reversePayment(db,value,input,actor),
  quote:(input)=>db.$transaction(tx=>quoteData(tx,input)),
  async confirm(input,actor){return runOperation(db,actor,'sale.confirm',input.idempotencyKey,input,async(tx,ctx)=>{
-  const shiftRead=await tx.shift.findUnique({where:{id:id(input.shiftId)}});if(!shiftRead)fail(409,'OPEN_SHIFT_REQUIRED','Necesitás abrir tu turno.');await lockAccounts(tx,[shiftRead!.accountId,...input.payments.map(p=>id(p.accountId))]);const shift=await lockShift(tx,input.shiftId,ctx.actor);
+  const shiftRead=await tx.shift.findUnique({where:{id:id(input.shiftId)}});if(!shiftRead)fail(409,'OPEN_SHIFT_REQUIRED','No hay un turno abierto en la caja. Abrilo en Caja y turnos.');await lockAccounts(tx,[shiftRead!.accountId,...input.payments.map(p=>id(p.accountId))]);const shift=await lockShift(tx,input.shiftId,ctx.actor);
   // Receipt writers lock dual customer/supplier people before their SKUs.
   if(input.customerId)await lockCustomerPerson(tx,input.customerId);
   const skuIds=input.lines.map(l=>id(l.skuId)).sort((a,b)=>a<b?-1:a>b?1:0);await tx.$queryRaw`SELECT id FROM Sku WHERE id IN (${Prisma.join(skuIds)}) ORDER BY id FOR UPDATE`;
@@ -95,7 +99,7 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
   await tx.saleTicket.create({data:{saleId:sale.id,payload:ticket as unknown as Prisma.InputJsonValue,email:{create:{recipient:validTicketEmail(recipient)?recipient:null,status:validTicketEmail(recipient)?'PENDING':'NO_RECIPIENT'}}}});
   return{ticket,sale:saleDto(await tx.sale.findUniqueOrThrow({where:{id:sale.id},include:saleInclude})),payment,stockWarnings:quote.lines.filter(l=>l.negativeStock).map(l=>({skuId:l.skuId,stockAfter:l.stockAfter}))};
  },'sales.write');},
- async collect(input,actor){return runOperation(db,actor,'payment.create',input.idempotencyKey,input,async(tx,ctx)=>{const shift=await tx.shift.findUnique({where:{id:id(input.shiftId)}});if(!shift)fail(409,'OPEN_SHIFT_REQUIRED','Necesitás abrir tu turno.');await lockAccounts(tx,[shift!.accountId,...input.components.map(c=>id(c.accountId))]);await lockShift(tx,input.shiftId,ctx.actor);return{payment:await postPayment(tx,input,ctx.actor,ctx.operationKey)};},'payments.write');},
+ async collect(input,actor){return runOperation(db,actor,'payment.create',input.idempotencyKey,input,async(tx,ctx)=>{const shift=await tx.shift.findUnique({where:{id:id(input.shiftId)}});if(!shift)fail(409,'OPEN_SHIFT_REQUIRED','No hay un turno abierto en la caja. Abrilo en Caja y turnos.');await lockAccounts(tx,[shift!.accountId,...input.components.map(c=>id(c.accountId))]);await lockShift(tx,input.shiftId,ctx.actor);return{payment:await postPayment(tx,input,ctx.actor,ctx.operationKey)};},'payments.write');},
  sales:(query,actor)=>readSales(db,query,actor),
  async sale(value,actor){const sale=await db.sale.findUnique({where:{id:id(value)},include:saleInclude});if(!sale||(actor.role.code==='SELLER'&&(sale.sellerId!==actor.id||!registeredToday(sale.createdAt))))fail(404,'SALE_NOT_FOUND','Venta no encontrada.');return{sale:saleDto(sale)};},
  async ticket(value,actor){

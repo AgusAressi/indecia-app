@@ -27,7 +27,7 @@ test('login errors never expose backend body and distinguish rate limiting from 
 
 test('financial errors use approved local codes and never expose arbitrary server messages', async () => {
   const original = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ code: 'OPENING_CASH_MISMATCH', message: 'internal database details' }), { status: 409 });
-  try { await assert.rejects(request('/cash/shifts', { method: 'POST', body: {} }), (error: unknown) => error instanceof ApiError && error.code === 'OPENING_CASH_MISMATCH' && /fondo contado/.test(errorMessage(error)) && !errorMessage(error).includes('database')); }
+  globalThis.fetch = async () => new Response(JSON.stringify({ code: 'SHIFT_CLOSING', message: 'internal database details' }), { status: 409 });
+  try { await assert.rejects(request('/cash/shifts', { method: 'POST', body: {} }), (error: unknown) => error instanceof ApiError && error.code === 'SHIFT_CLOSING' && /caja está cerrando/.test(errorMessage(error)) && !errorMessage(error).includes('database')); }
   finally { globalThis.fetch = original; }
 });

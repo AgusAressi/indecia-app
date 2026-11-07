@@ -1,5 +1,5 @@
 import { Prisma, type Account, type PrismaClient } from '@prisma/client';
-import { accountBalance, assertInitializedAccount, lockAccounts, runOperation, type Actor } from '../treasury/operation.js';
+import { accountBalance, assertCashMovementAllowed, assertInitializedAccount, cashShiftOf, lockAccounts, runOperation, type Actor } from '../treasury/operation.js';
 import { DomainError, money, requireId, validReason } from '../treasury/money.js';
 import type { OutgoingInput, ReverseOutgoingInput, PageQuery } from './types.js';
 
@@ -33,14 +33,14 @@ function assertComponentAccount(component: OutgoingComponentInput, account: Acco
   if (component.method === 'TRANSFER' && account.kind !== 'BANK') fail(400, 'TRANSFER_ACCOUNT_MISMATCH', 'La transferencia debe salir de una cuenta bancaria.');
   if (component.method === 'CASH' && !['PETTY_CASH', 'MAIN_CASH'].includes(account.kind)) fail(400, 'CASH_ACCOUNT_MISMATCH', 'El efectivo debe salir de una caja.');
 }
-async function ownCashShift(tx: Prisma.TransactionClient, shiftValue: string | undefined, actorId: bigint, accountIds: bigint[]) {
+// F1.2 (decisión de Agus): la administración opera efectivo de la caja menor sin turno propio. Si la caja tiene un
+// turno abierto, el movimiento queda en ese turno; si no hay, queda en la caja sin turno. En cierre se rechaza (RT-29).
+async function cashShift(tx: Prisma.TransactionClient, shiftValue: string | undefined, accountIds: bigint[]) {
   if (!accountIds.length) return null;
-  if (!shiftValue) fail(409, 'OPEN_SHIFT_REQUIRED', 'Abrí tu turno en la caja menor para registrar el pago en efectivo.');
-  const shiftId = requireId(shiftValue);
-  await tx.$queryRaw`SELECT id FROM Shift WHERE id=${shiftId} FOR UPDATE`;
-  const shift = await tx.shift.findUnique({ where: { id: shiftId } });
-  if (!shift || shift.status !== 'OPEN' || shift.userId !== actorId) fail(409, 'OPEN_SHIFT_REQUIRED', 'Necesitás tu turno abierto para operar con caja menor.');
-  if (accountIds.some(accountId => accountId !== shift.accountId)) fail(409, 'CASH_ACCOUNT_MISMATCH', 'La caja menor debe coincidir con la de tu turno abierto.');
+  if (accountIds.length > 1) fail(409, 'CASH_ACCOUNT_MISMATCH', 'El pago en efectivo debe salir de una sola caja menor.');
+  const shift = await cashShiftOf(tx, accountIds[0]!);
+  assertCashMovementAllowed(shift);
+  if (shiftValue !== undefined && String(shift?.id) !== String(requireId(shiftValue))) fail(409, 'SHIFT_ACCOUNT_MISMATCH', 'El turno indicado no es el turno actual de la caja.');
   return shift;
 }
 async function lockSupplier(tx: Prisma.TransactionClient, supplierId: bigint) {
@@ -100,7 +100,7 @@ export function prismaPayments(db: PrismaClient) {
           await assertInitializedAccount(tx, account);
         }
         const pettyAccounts = accounts.filter(account => account.kind === 'PETTY_CASH').map(account => account.id);
-        const shift = await ownCashShift(tx, input.shiftId, ctx.actor.id, pettyAccounts);
+        const shift = await cashShift(tx, input.shiftId, pettyAccounts);
         if (input.supplierId) await lockSupplier(tx, requireId(input.supplierId));
         const payables = await lockedPayables(tx, payableIds);
         if (payables.length !== payableIds.length) fail(400, 'PAYABLE_UNAVAILABLE', 'Una de las obligaciones no está disponible.');
@@ -124,7 +124,7 @@ export function prismaPayments(db: PrismaClient) {
           const inputComponent = input.components[index]!;
           const account = byId.get(inputComponent.accountId)!;
           const component = await tx.outflowComponent.create({ data: { paymentId: payment.id, accountId: account.id, amount: money(inputComponent.amount, { positive: true }), method: inputComponent.method, externalReference: inputComponent.reference?.trim() || null } });
-          await tx.accountMovement.create({ data: { accountId: account.id, amount: component.amount.negated(), postedAt: new Date(), originKey: `outgoing:${payment.id}:component:${index}`, outflowComponentId: component.id, shiftId: account.kind === 'PETTY_CASH' ? shift!.id : null } });
+          await tx.accountMovement.create({ data: { accountId: account.id, amount: component.amount.negated(), postedAt: new Date(), originKey: `outgoing:${payment.id}:component:${index}`, outflowComponentId: component.id, shiftId: account.kind === 'PETTY_CASH' ? shift?.id ?? null : null, authorId: ctx.actor.id } });
         }
         for (const allocation of input.allocations) await tx.payableAllocation.create({ data: { paymentId: payment.id, payableId: requireId(allocation.payableId), amount: money(allocation.amount, { positive: true }) } });
         await tx.auditEvent.create({ data: { actorId: ctx.actor.id, action: 'outgoing.created', entity: 'OutgoingPayment', entityId: String(payment.id), reason, changes: { total: total.toFixed(2), supplierId: input.supplierId ?? null, allocations: input.allocations, componentCount: input.components.length } } });
@@ -140,14 +140,14 @@ export function prismaPayments(db: PrismaClient) {
         const accounts = await lockAccounts(tx, before.components.map(c => c.accountId));
         if (accounts.some(account => account.deletedAt)) fail(409, 'ACCOUNT_UNAVAILABLE', 'Reactivá la cuenta para registrar la reversión.');
         const pettyAccounts = accounts.filter(account => account.kind === 'PETTY_CASH').map(account => account.id);
-        const shift = await ownCashShift(tx, input.shiftId, ctx.actor.id, pettyAccounts);
+        const shift = await cashShift(tx, input.shiftId, pettyAccounts);
         await tx.$queryRaw`SELECT id FROM OutgoingPayment WHERE id=${paymentId} FOR UPDATE`;
         const payment = await tx.outgoingPayment.findUniqueOrThrow({ where: { id: paymentId } });
         if (payment.reversedAt) fail(409, 'OUTGOING_ALREADY_REVERSED', 'El pago ya está revertido.');
         const payableIds = [...new Set(before.allocations.map(allocation => allocation.payableId))].sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
         if (payableIds.length) await lockedPayables(tx, payableIds);
         const byId = new Map(accounts.map(account => [account.id, account]));
-        for (const component of before.components) await tx.accountMovement.create({ data: { accountId: component.accountId, amount: component.amount, postedAt: new Date(), originKey: `outgoing-reverse:${paymentId}:component:${component.id}`, outflowComponentId: component.id, shiftId: byId.get(component.accountId)!.kind === 'PETTY_CASH' ? shift!.id : null } });
+        for (const component of before.components) await tx.accountMovement.create({ data: { accountId: component.accountId, amount: component.amount, postedAt: new Date(), originKey: `outgoing-reverse:${paymentId}:component:${component.id}`, outflowComponentId: component.id, shiftId: byId.get(component.accountId)!.kind === 'PETTY_CASH' ? shift?.id ?? null : null, authorId: ctx.actor.id } });
         const reversedAt = new Date();
         await tx.outgoingPayment.update({ where: { id: paymentId }, data: { reversedAt } });
         await tx.auditEvent.create({ data: { actorId: ctx.actor.id, action: 'outgoing.reversed', entity: 'OutgoingPayment', entityId: value, reason, changes: { originalTotal: payment.total.toFixed(2), originalShiftId: payment.shiftId ? String(payment.shiftId) : null, correctionShiftId: shift ? String(shift.id) : null, allocationIds: before.allocations.map(a => String(a.id)) } } });

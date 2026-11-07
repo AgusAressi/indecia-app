@@ -20,6 +20,8 @@ const app=buildApp({checkDatabase:async()=>{},auth:{store:prismaAuthStore(db),pu
 async function response(method,path,actor,body,headers={}) {
  return app.inject({method,url:path,remoteAddress:'127.65.66.67',headers:{origin,...(actor?{cookie:actor.cookie,'x-csrf-token':actor.csrfToken}:{}),...headers},...(body===undefined?{}:{payload:body})});
 }
+// D-27 (conteo a ciegas): primero se declara lo contado y se abre con el esperado que devolvió el servidor.
+async function blindOpening(actor, accountId, openingCash) { const seen = await call('POST', '/cash/shifts/opening-count', actor, { accountId, openingCash, idempotencyKey: key() }); return { accountId, openingCash, expectedOpeningCash: seen.expectedOpeningCash, idempotencyKey: key() }; }
 async function call(method,path,actor,body,expected=200) {
  const r=await response(method,path,actor,body);
  assert.equal(r.statusCode,expected,`${method} ${path}: ${r.body}`);
@@ -54,7 +56,7 @@ try {
  const person2=await db.person.create({data:{name:'Second purchase supplier',supplier_person:{create:{}}},include:{supplier_person:true}}); const supplier2Id=String(person2.supplier_person.id);
  const bank=await account('PUR_BANK','BANK'); const cash=await account('PUR_CASH','PETTY_CASH','1000');
  const emptyBank=await account('PUR_EMPTY','BANK','0'); const processor=await account('PUR_PROCESSOR','PROCESSOR_PENDING');
- const shift1=(await call('POST','/cash/shifts',actors.super,{accountId:cash.id,openingCash:'1000',idempotencyKey:key()})).shift;
+ const shift1=(await call('POST','/cash/shifts',actors.super,await blindOpening(actors.super,cash.id,'1000'))).shift;
  const unit=await db.sku.create({data:{code:'PUR_UNIT',unit:'UNIT',sourceStock:'0',sourceCost:'1.123456',product:{create:{name:'Purchase unit product'}}}});
  const kg=await db.sku.create({data:{code:'PUR_KG',unit:'KG',sourceStock:'0',product:{create:{name:'Purchase bulk product'}}}});
  const docInput=mutation({supplierId,reference:'PUR-INVOICE-1',issuedOn:'2026-11-01',dueOn:'2026-11-10',total:'1000.55'});
@@ -107,10 +109,11 @@ try {
  await call('POST','/procurement/payments',actors.admin,mutation({supplierId,components:[{method:'TRANSFER',accountId:emptyBank.id,amount:'10'}],allocations:[{payableId:String(rawPayable1.id),amount:'10'}]}),409);
  assert.deepEqual({payments:await db.outgoingPayment.count(),movements:await db.accountMovement.count(),allocations:await db.payableAllocation.count()},rollbackCounts,'Insufficient funds rolls back the entire payment');
  await call('POST','/procurement/payments',actors.admin,mutation({supplierId,components:[{method:'TRANSFER',accountId:processor.id,amount:'10'}],allocations:[{payableId:String(rawPayable1.id),amount:'10'}]}),400);
+ await call('POST','/cash/shifts/'+shift1.id+'/closing',actors.super,{idempotencyKey:key()}); // F1.2: cierre en dos pasos
  await call('POST','/cash/shifts/'+shift1.id+'/close',actors.super,{countedCash:'900',retainedCash:'900',idempotencyKey:key()});
  const closed=await db.shift.findUniqueOrThrow({where:{id:BigInt(shift1.id)}});
- await call('POST',`/procurement/payments/${payment.id}/reverse`,actors.super,mutation(),409);
- const shift2=(await call('POST','/cash/shifts',actors.super,{accountId:cash.id,openingCash:'900',idempotencyKey:key()})).shift;
+ // F1.2 (decisión de Agus): sin turno abierto la administración ya puede revertir efectivo; acá se revierte con el turno siguiente abierto.
+ const shift2=(await call('POST','/cash/shifts',actors.super,await blindOpening(actors.super,cash.id,'900'))).shift;
  const reverse=mutation({shiftId:shift2.id});
  const reversed=await call('POST',`/procurement/payments/${payment.id}/reverse`,actors.super,reverse);
  assert.deepEqual(await call('POST',`/procurement/payments/${payment.id}/reverse`,actors.super,reverse),reversed);

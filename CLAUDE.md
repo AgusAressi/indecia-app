@@ -12,6 +12,23 @@ con el **diseño del TP1**, que está en `docs/tp1/` y es la **fuente de verdad*
   `review.md` al cerrar). Cambios chicos: una funcionalidad por rama y por PR.
 - Al terminar una funcionalidad, actualizá `docs/PLAN_IMPLEMENTACION.md`.
 
+## Commit, push, PR y merge (regla de Agus, 07/11/2026)
+- **Sin pedir ok:** el commit, el push, el PR y el merge los hace siempre la sesión principal.
+- **Con el ok de Agus:** el plan de cada funcionalidad y las decisiones del negocio.
+- **El despliegue al local lo hace siempre Agus.**
+- **La descripción de cada PR es el resumen:**
+  - qué cambia;
+  - qué requisitos (RF/RN/CA) y decisiones (D-…) cubre;
+  - riesgos;
+  - migraciones;
+  - cómo desplegarlo, en orden: control previo, respaldo, migración antes que el código, reversión.
+- **Merge siempre con merge commit** (nada de squash ni rebase), y sin automerge.
+- **Se mergea solo si:**
+  - el CI de GitHub está en verde;
+  - la revisión está aprobada: `revisor`, y `seguridad` cuando corresponde.
+- **Si algo falla** (CI en rojo, revisión con bloqueantes, conflictos), **frená y avisale a Agus** antes de mergear.
+- **PRs encadenados:** se mergean en orden, y antes de cada merge se espera el CI en verde del PR siguiente.
+
 ## Dónde está cada cosa del diseño (`docs/tp1/`)
 | Archivo | Para qué |
 |---|---|
@@ -37,6 +54,23 @@ npm run db:up | db:generate | db:validate | db:migrate | db:stop
 ```
 Tests con `node --test` (no Vitest). Cada regla de negocio nueva lleva su test, escrito a partir de su criterio de
 aceptación de `03` (por ejemplo, CA-VTO-08 del FEFO).
+
+**Cuándo correr qué:**
+- **Mientras desarrollás:** solo los tests del módulo que tocás, por ejemplo
+  `node --import tsx --test apps/api/test/treasury.test.ts`, y `npm run typecheck`.
+- **Una sola vez, antes de pedir el commit:** la verificación completa:
+  - `npm run typecheck`, `npm test` y `npm run build`;
+  - todos los `scripts/verify-*.mjs` contra el MySQL de prueba;
+  - el navegador, solo si cambió alguna pantalla.
+
+**MySQL de prueba fijo** (para scripts y navegador; datos siempre ficticios; **nunca `indecia_dev`** ni `.env`):
+- Contenedor `indecia-test-db` (`mysql:8.4.7`) en `127.0.0.1:3317`.
+- Credenciales: las de prueba de CI (`indecia` / `ci-only-password`, root `ci-only-root-password`).
+- **Se crea una vez y no se borra.**
+- **Antes de cada corrida se resetea:** `DROP` y `CREATE` de las bases que piden los scripts, con permisos para `indecia`. Después, `prisma migrate deploy` en cada una.
+- **Bases:** `indecia_flow_shift_dev`, `indecia_flow_cash_dev`, `indecia_abm_test_dev`, `indecia_purchase_test_dev`, `indecia_auth_test_dev` e `indecia_flow_ui_dev` (navegador).
+- `DATABASE_URL` va solo en la línea de comandos.
+- Node 24 (`.nvmrc`).
 
 ## Reglas no negociables
 1. **Datos siempre ficticios.** Nunca leas, copies ni muestres `.env`, `apps/api/.env`, exportaciones de Loguisoft,
@@ -71,13 +105,19 @@ La sesión principal es el **orquestador**: arma el plan con Agus, reparte y jun
 | `documentador` | `docs/changes/…`, `PLAN_IMPLEMENTACION.md`, README | `docs/`, `README.md` |
 | `asesor-infra` | Explica y propone (Windows, servicio de Node, Tailscale, respaldo). Sin acceso a servidores ni credenciales | nada (solo informa) |
 
-Flujo por funcionalidad: **contrato primero** (`06`, 4) → `datos-migraciones` → `backend` + tests → `frontend` →
-`qa-ux` → `revisor` (y `seguridad` si toca permisos, dinero o datos personales) → `documentador`. Para cambios chicos
-alcanza con la sesión principal y el `revisor`.
+**Flujo según el tamaño del cambio:**
+- **Chico** (la mayoría de la Fase 1):
+  - lo hace la sesión principal: contrato, migración, lógica, pantalla, tests y docs;
+  - antes de pedir el commit, lo revisa el `revisor`.
+- **`seguridad`**, sea cual sea el tamaño, **solo** si el cambio toca dinero, permisos o datos personales.
+- **Grande** (varios módulos, tablas nuevas con su lógica y pantallas nuevas, por ejemplo lotes y FEFO):
+  - flujo completo: **contrato primero** (`06`, 4) → `datos-migraciones` → `backend` + tests → `frontend` → `qa-ux` → `revisor` (y `seguridad` si corresponde) → `documentador`.
+- **En todos los casos:** primero el plan con el ok de Agus, `plan.md` y `review.md` en `docs/changes/`, y el resultado antes del commit.
 
 ## Orden de trabajo acordado
 1. **Fase 0:** análisis de brechas entre este repo y la tanda 1 de `03` (§9) y plan por funcionalidad. Sin código.
 2. **Fase 1:** cambios del TP1 sobre lo que ya existe ("Decisiones del prototipo modificadas" de `03`).
+   **F1.4 y F1.5 van juntas:** un solo plan y un solo ciclo de revisión.
 3. **Fase 2:** vencimientos (lotes y estados M-01, revisión diaria con recuperación al arrancar M-02, alertas, tareas,
    promoción sugerida, bajas, ajuste por conteo RF-VTO-15).
 4. **Fase 3:** el resto de la tanda 1 (clientes con consentimientos, precios y etiquetas, migración).

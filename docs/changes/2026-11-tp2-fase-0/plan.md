@@ -211,3 +211,9 @@ La tabla de `03` se amplió con D-1. RF-VTO-02, RF-VTO-08 y RF-COM-08 pasan a la
 - Se quita `DELETE /admin/users`: los usuarios se desactivan.
 - Purga de las filas crudas de importación.
 - **Revisa:** `revisor` + `seguridad`.
+
+### F3.9 Reportes: informe de diferencias de caja (D-28, pedido de Agus al cerrar F1.2)
+- Diferencias de **apertura** (auditoría `cash.shift.opening_difference`: esperado, contado, motivo, turno anterior y quién lo cerró) junto con las de **cierre**, por fecha y por persona.
+- Suma los recuentos declarados al abrir (`cash.shift.opening_count_declared`, D-27).
+- Solo Administración y Superadmin (RN-PAN-01): nunca a la vendedora.
+- **Revisa:** `revisor` + `seguridad`.
