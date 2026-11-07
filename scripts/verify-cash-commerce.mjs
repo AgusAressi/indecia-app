@@ -48,23 +48,31 @@ try {
  await call('PATCH','/commerce/policy',actors.super,{cashDiscountPercent:'5',reason:'Synthetic financial test policy'});
  await call('POST','/sales/quote',actors.seller,{lines:[{skuId:String(unit.id),quantity:'0.5'}],payments:[]},400);
  await call('POST','/sales/quote',actors.seller,{lines:[{skuId:String(kg.id),quantity:'0.0001'}],payments:[]},400);
- const mixed={customerId:String(customer.id),lines:[{skuId:String(unit.id),quantity:'1',manualDiscountPercent:'10'},{skuId:String(kg.id),quantity:'0.125'}],payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'1000'},{method:'QR',accountId:accounts.FLOW_PAYWAY.id,amount:'2266',reference:'FLOW-QR'}]};
- const first=await quoteAndSell(mixed,shift);assert.equal(first.q.total,'3266.00');assert.equal(first.q.cashDiscountEligible,false);assert.equal(first.result.sale.pending,'0.00');
+ const mixed={customerId:String(customer.id),lines:[{skuId:String(unit.id),quantity:'1',manualDiscountPercent:'10'},{skuId:String(kg.id),quantity:'0.125'}],payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'1000'},{method:'QR',accountId:accounts.FLOW_PAYWAY.id,amount:'2265',reference:'FLOW-QR'}]};
+ const first=await quoteAndSell(mixed,shift);assert.equal(first.q.total,'3265.00');assert.equal(first.q.cashDiscountEligible,false);assert.equal(first.result.sale.pending,'0.00');
  const replay=await call('POST','/sales',actors.seller,first.input);assert.equal(replay.sale.id,first.result.sale.id);assert.equal(await db.sale.count(),1);assert.equal(await db.stockMovement.count(),2);assert.equal(await db.processorItem.count(),1);
  await call('POST','/sales',actors.seller,{...first.input,lines:[{skuId:String(unit.id),quantity:'2'}]},409);
  const prices=await db.basePrice.findFirstOrThrow({where:{skuId:unit.id}});const staleBody={lines:[{skuId:String(unit.id),quantity:'1'}],payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'1900'}]};const stale=await call('POST','/sales/quote',actors.seller,staleBody);
  await db.basePrice.update({where:{id:prices.id},data:{amount:'2100'}});await call('POST','/sales',actors.seller,{...staleBody,shiftId:shift.id,idempotencyKey:key(),quoteHash:stale.quoteHash},409);await db.basePrice.update({where:{id:prices.id},data:{amount:'2000'}});
  const debt1=await quoteAndSell({customerId:String(customer.id),lines:[{skuId:String(unit.id),quantity:'1'}],payments:[]},shift);const debt2=await quoteAndSell({customerId:String(customer.id),lines:[{skuId:String(kg.id),quantity:'1'}],payments:[]},shift);
- assert.equal(debt1.result.sale.pending,'1900.00');assert.equal(debt2.result.sale.pending,'11728.00');
+ assert.equal(debt1.result.sale.pending,'1900.00');assert.equal(debt2.result.sale.pending,'11727.00');
  let pending=(await call('GET','/collections?customerId='+customer.id,actors.seller)).collectibles;const d1=pending.find(x=>x.number===debt1.result.sale.number),d2=pending.find(x=>x.number===debt2.result.sale.number);assert(d1&&d2);
  const collect={customerId:String(customer.id),shiftId:shift.id,idempotencyKey:key(),components:[{method:'TRANSFER',accountId:accounts.FLOW_MP.id,amount:'2000'},{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'900'}],allocations:[{collectibleId:d1.id,amount:'1900'},{collectibleId:d2.id,amount:'1000'}]};
  const collected=await call('POST','/payments',actors.seller,collect);assert.equal((await call('POST','/payments',actors.seller,collect)).payment.id,collected.payment.id);
- const payRemaining=()=>({customerId:String(customer.id),shiftId:shift.id,idempotencyKey:key(),components:[{method:'TRANSFER',accountId:accounts.FLOW_MP.id,amount:'10728'}],allocations:[{collectibleId:d2.id,amount:'10728'}]});
+ const payRemaining=()=>({customerId:String(customer.id),shiftId:shift.id,idempotencyKey:key(),components:[{method:'TRANSFER',accountId:accounts.FLOW_MP.id,amount:'10727'}],allocations:[{collectibleId:d2.id,amount:'10727'}]});
  const racing=await Promise.allSettled([call('POST','/payments',actors.seller,payRemaining()),call('POST','/payments',actors.seller,payRemaining())]);assert.equal(racing.filter(x=>x.status==='fulfilled').length,1,'Only one simultaneous remaining-balance collection succeeds'); assert.match(racing.find(x=>x.status==='rejected').reason.message,/OVERPAYMENT/);
- const balances=(await call('GET','/accounts',actors.admin)).accounts;assert.equal(balances.find(a=>a.id===accounts.FLOW_BICA.id).balance,'0.00');assert.equal(balances.find(a=>a.id===accounts.FLOW_PAYWAY.id).balance,'2266.00');
+ const balances=(await call('GET','/accounts',actors.admin)).accounts;assert.equal(balances.find(a=>a.id===accounts.FLOW_BICA.id).balance,'0.00');assert.equal(balances.find(a=>a.id===accounts.FLOW_PAYWAY.id).balance,'2265.00');
  const neg=await quoteAndSell({lines:[{skuId:String(unit.id),quantity:'10'}],payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'19000'}]},shift);assert(neg.result.stockWarnings.length>0);assert.equal((await db.sku.findUniqueOrThrow({where:{id:unit.id}})).sourceStock.toString(),'2.5');
  const stock=(await call('GET','/products?q=FLOW_UNIT',actors.seller)).products[0];assert.equal(stock.stockAvailable,'-9.5');assert.equal('cost'in stock,false);
- const historical=await db.sale.update({where:{id:first.result.sale.id},data:{businessDate:new Date('2025-01-01T00:00:00Z')}});await call('GET','/sales/'+historical.id,actors.seller,undefined,200);
+ // RN-VEN-01 + RN-PRE-07: 0,1 kg (1234,50) con 5 % por efectivo = 1172,775 -> total 1172. Pagar exacto confirma; un peso más es sobrepago.
+ const cashBoundary={lines:[{skuId:String(kg.id),quantity:'0.1'}],payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'1172'}]};
+ const boundary=await quoteAndSell(cashBoundary,shift);assert.equal(boundary.q.total,'1172.00');assert.equal(boundary.q.cashDiscountEligible,true);assert.equal(boundary.result.sale.pending,'0.00');
+ const overBody={...cashBoundary,payments:[{...cashBoundary.payments[0],amount:'1173'}]};const overQuote=await call('POST','/sales/quote',actors.seller,overBody);assert.equal(overQuote.overpaid,'1.00');
+ await call('POST','/sales',actors.seller,{...overBody,shiftId:shift.id,idempotencyKey:key(),quoteHash:overQuote.quoteHash},400);
+ // Desde 7fd89fa la vendedora ve lo que registró hoy, aunque la fecha del comprobante sea anterior (commerce/store.ts, sales-query.ts).
+ const historical=await db.sale.update({where:{id:first.result.sale.id},data:{businessDate:new Date('2025-01-01T00:00:00Z')}});const detail=(await call('GET','/sales/'+historical.id,actors.seller,undefined,200)).sale;
+ // F1.1: los renglones traen el descuento exacto (bruto − neto) en notación fija, para mostrar 2 decimales que cierran.
+ assert.deepEqual(detail.lines.map(l=>[l.netAmount,l.discountAmount]).sort(),[['1465.96875','77.15625'],['1800','200']]);
  // Regression: 200 fully paid openings must not hide the 201st outstanding item.
  const rp=await db.person.create({data:{name:'Flow Regression Customer'}});const rc=await db.customer.create({data:{personId:rp.id,creditEnabled:true}});const openings=[];
  for(let n=0;n<201;n++){const o=await db.customerOpening.create({data:{customerId:rc.id,amount:n===200?'10':'1',cutoff:new Date(),sourceKey:'flow-regression-'+n}});const c=await db.collectible.create({data:{customerId:rc.id,amount:n===200?'10':'1',openingId:o.id}});openings.push(c);}
@@ -91,7 +99,7 @@ try {
    await page.getByRole('button',{name:'Ventas',exact:true}).click();await page.getByLabel('Buscar producto o código',{exact:true}).fill('FLOW_UNIT');await page.getByRole('button',{name:'Buscar productos',exact:true}).click();await page.getByRole('button',{name:'Agregar',exact:true}).click();
    await page.getByRole('button',{name:'Calcular importe sin cobro',exact:true}).click();await page.getByText(/Importe calculado sin cobro/).waitFor();await page.getByRole('button',{name:'Agregar medio de pago',exact:true}).click();await page.getByRole('button',{name:/^Usar total calculado:/}).click();
    await page.getByRole('button',{name:'Calcular y revisar venta',exact:true}).click();await page.getByRole('heading',{name:'Revisar antes de confirmar'}).waitFor();await page.getByRole('button',{name:/^Usar total calculado:/}).click();await page.getByRole('button',{name:'Calcular y revisar venta',exact:true}).click();await page.getByRole('button',{name:'Confirmar venta',exact:true}).click();await page.getByText(/Venta .* confirmada\./).waitFor();
-   assert.equal(await db.sale.count(),5);const browserReceipt=await db.paymentReceipt.findFirstOrThrow({orderBy:{id:'desc'}});assert.equal(browserReceipt.total.toFixed(2),'1900.00');
+   assert.equal(await db.sale.count(),6);const browserReceipt=await db.paymentReceipt.findFirstOrThrow({orderBy:{id:'desc'}});assert.equal(browserReceipt.total.toFixed(2),'1900.00');
    await page.getByRole('button',{name:'Caja y turnos',exact:true}).click();await page.getByLabel('Efectivo contado al cerrar',{exact:true}).fill('2000');await page.getByRole('button',{name:'Confirmar cierre',exact:true}).click();await page.getByRole('heading',{name:'Abrir turno',exact:true}).waitFor();
    console.log('PASS: Chromium opens shared cash, calculates a sale, fills/requotes discounted full cash payment, confirms once and closes seller turn.');
   }finally{await browser.close();await browserApp.close();await new Promise(r=>server.close(r));server=undefined;}

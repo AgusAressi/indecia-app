@@ -44,9 +44,10 @@ export function calculateQuote(input:SaleInput,skus:PricedSku[],listPercent:stri
   if (discountAmount.decimalPlaces()>15 || net.decimalPlaces()>15) bad('CALCULATION_PRECISION_UNSUPPORTED','La combinación de precio y descuento supera la precisión admitida.');
   return {skuId:sku!.id,name:sku!.name,unit:sku!.unit as 'UNIT'|'KG',quantity:quantity.toString(),unitPrice:price.toString(),discountPercent:discount.toString(),discountAmount:discountAmount.toString(),netAmount:net.toString(),stockAvailable:stock.toString(),stockAfter:after.toString(),negativeStock:after.lt(0),discountSource:source};
  });}
- const candidate=lines(true),candidateNet=candidate.reduce((s,l)=>s.plus(l.netAmount),new Decimal(0)),candidateTotal=candidateNet.toDecimalPlaces(0,Prisma.Decimal.ROUND_HALF_UP);
+ const candidate=lines(true),candidateNet=candidate.reduce((s,l)=>s.plus(l.netAmount),new Decimal(0)),candidateTotal=candidateNet.toDecimalPlaces(0,Prisma.Decimal.ROUND_DOWN);
  const eligible=allCash&&paid.gte(candidateTotal);const calculated=eligible?candidate:lines(false);
- const subtotal=calculated.reduce((s,l)=>s.plus(l.netAmount),new Decimal(0)),total=subtotal.toDecimalPlaces(0,Prisma.Decimal.ROUND_HALF_UP);
+ // RN-VEN-01: el total se redondea una sola vez, siempre hacia abajo (a favor del cliente). Elegibilidad y total usan el mismo criterio.
+ const subtotal=calculated.reduce((s,l)=>s.plus(l.netAmount),new Decimal(0)),total=subtotal.toDecimalPlaces(0,Prisma.Decimal.ROUND_DOWN);
  if(total.gt('999999999999.99'))bad('SALE_TOO_LARGE','El total supera el límite admitido.');
  const pending=Decimal.max(total.minus(paid),0),overpaid=Decimal.max(paid.minus(total),0);
  const quote={subtotal:subtotal.toString(),roundingAdjustment:total.minus(subtotal).toString(),total:cents(total),paid:cents(paid),pending:cents(pending),overpaid:cents(overpaid),lines:calculated,cashDiscountEligible:eligible};

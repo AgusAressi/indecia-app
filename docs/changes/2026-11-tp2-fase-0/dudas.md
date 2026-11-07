@@ -45,6 +45,7 @@
 ## Pendiente de llevar al diseño (`docs/tp1/`)
 Lo decide y edita Agus. Queda anotado para no perderlo:
 - **`06` §4.1 (D-4):** documentar las convenciones del prototipo: `idempotencyKey` en el cuerpo, 400/409 con `{code, message}`, `quoteHash` en lugar de `total_visto` y 409 `QUOTE_CHANGED` sin el total nuevo.
+- **`06` §4 (F1.1):** cada renglón de la consulta de ventas (`GET /sales`, `GET /sales/:id`) suma `discountAmount` (cantidad × precio − neto), y los importes salen en notación fija. Sirve para mostrar 2 decimales que cierran con el total.
 - **`03` §9 y `06` §4 (D-11):** la tanda 1 de RF-COM-07 y RF-COM-08 cubre la recepción sin pedido y el vínculo a factura. El vínculo a pedido, la sugerencia y los pedidos van en la tanda 2.
 - **`03` RN-PRE-07 y `05` (D-5):** las reglas de descuento por medio, con día, % y monto mínimo, y efectivo y transferencia como un solo medio.
 - **`05` (D-7):** columna del efectivo entregado en el componente de pago.

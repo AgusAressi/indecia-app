@@ -1,26 +1,22 @@
 import { ApiError, request } from '../../api';
+import { displayTotals, showRounding, subtractCents } from './salesPresentation';
 
 export type Product = { id: string; code: string; name: string; barcodes: string[]; active?: boolean; unit: 'UNIT' | 'KG' | 'PENDING'; price: string | null; sourceStock: string | null };
 export type CartLine = { product: Product; quantity: string; discount: string };
 export type SaleInput = { customerId?: string; businessDate?: string; saleDiscountPercent?: string; lines: { skuId: string; quantity: string; manualDiscountPercent?: string }[]; payments: { method: 'CASH' | 'TRANSFER' | 'DEBIT' | 'CREDIT' | 'QR'; accountId: string; amount: string; reference?: string; installments?: number }[] };
 export type Quote = { quoteHash: string; subtotal: string; roundingAdjustment: string; total: string; paid: string; pending: string; overpaid: string; cashDiscountEligible: boolean; lines: { skuId: string; name: string; unit: 'UNIT' | 'KG'; quantity: string; unitPrice: string; discountPercent: string; discountAmount: string; netAmount: string; stockAvailable: string; stockAfter: string; negativeStock: boolean; discountSource: string }[] };
 
-/** Presenta descuentos ya cotizados; no vuelve a calcular precios ni porcentajes. */
-export function saleDiscountSummary(quote: Pick<Quote, 'lines'> | null) {
+/**
+ * Presenta descuentos ya cotizados; no vuelve a calcular precios ni porcentajes. A 2 decimales y siempre cierra (F1.1):
+ * tachado − descuento = total. Si hubo redondeo, el descuento mostrado lo incluye y se avisa con `rounded`.
+ */
+export function saleDiscountSummary(quote: Pick<Quote, 'lines' | 'total'> | null) {
   if (!quote?.lines.length) return null;
-  const scale = 10n ** 15n;
-  let gross = 0n, discount = 0n;
-  for (const line of quote.lines) {
-    const values = [line.netAmount, line.discountAmount].map(value => {
-      const match = /^(\d+)(?:\.(\d{1,15}))?$/.exec(value);
-      return match ? BigInt(match[1]!) * scale + BigInt((match[2] ?? '').padEnd(15, '0')) : null;
-    });
-    if (values[0] === null || values[1] === null) return null;
-    gross += values[0]! + values[1]!; discount += values[1]!;
-  }
-  if (discount === 0n) return null;
-  const fraction = (discount % scale).toString().padStart(15, '0').replace(/0+$/, '');
-  return { originalTotal: `${(gross + scale / 2n) / scale}.00`, discountAmount: `${discount / scale}${fraction ? `.${fraction}` : ''}`, percent: quote.lines.every(line => line.discountPercent === quote.lines[0]!.discountPercent) ? quote.lines[0]!.discountPercent : null };
+  const totals = displayTotals(quote.lines, quote.total);
+  if (!totals || /^0\.00$/.test(totals.discounts)) return null;
+  const discountAmount = subtractCents(totals.gross, totals.total);
+  if (!/^\d+\.\d{2}$/.test(discountAmount) || discountAmount === '0.00') return null; // sin ahorro visible no hay tachado
+  return { originalTotal: totals.gross, discountAmount, rounded: showRounding(totals.rounding), percent: quote.lines.every(line => line.discountPercent === quote.lines[0]!.discountPercent) ? quote.lines[0]!.discountPercent : null };
 }
 
 export function canSellProduct(product: Product): boolean {

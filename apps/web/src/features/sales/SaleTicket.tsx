@@ -3,7 +3,7 @@ import { Check, Mail, Plus, RefreshCw, X } from 'lucide-react';
 import { Brand } from '../../Brand';
 import { errorMessage, request } from '../../api';
 import { Button } from '../../ui';
-import { salesDate, salesMoney } from './salesPresentation';
+import { salesDate, salesMoney, displayTotals, showRounding } from './salesPresentation';
 import './ticket.css';
 
 export type Ticket = {
@@ -18,12 +18,14 @@ const methods:Record<string,string>={CASH:'Efectivo',TRANSFER:'Transferencia',DE
 
 /** Papel compartido entre confirmación, consulta y vista de prueba; sin datos internos de caja. */
 export function TicketPaper({ticket,cancelled=false}:{ticket:Ticket;cancelled?:boolean}) {
+  // F1.1: importes a 2 decimales que cierran (sin descuentos − descuentos = subtotal; subtotal + redondeo = total).
+  const shown=displayTotals(ticket.lines,ticket.total);
   return <article className="sale-ticket-paper" aria-label={`Ticket ${ticket.number}`}>
     <div className="sale-ticket-head"><header className="sale-ticket-brand"><Brand /></header>
     <div className="sale-ticket-greeting"><span className="sale-ticket-check" data-cancelled={cancelled} aria-hidden="true">{cancelled?<X size={22}/>:<Check size={22}/>}</span><h1>{cancelled?'Compra anulada':'¡Gracias por tu compra!'}</h1><p>{cancelled?'Conservamos el detalle del comprobante original.':'Pequeñas elecciones, buenos hábitos.'}</p></div></div>
     <dl className="sale-ticket-meta"><div><dt>Ticket de compra</dt><dd>{ticket.number}</dd></div><div><dt>Fecha</dt><dd>{salesDate(ticket.businessDate)}</dd></div><div><dt>Cliente</dt><dd>{ticket.customerName}</dd></div></dl>
-    <div className="sale-ticket-table-scroll"><table className="sale-ticket-table"><caption className="sr-only">Detalle de tu compra</caption><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio unitario</th><th>Importe</th></tr></thead><tbody>{ticket.lines.map((line,index)=><tr key={index}><td><strong>{line.name}</strong>{line.discountPercent!=='0'&&<span className="sale-ticket-line-discount">{line.discountPercent}% de descuento</span>}</td><td>{line.quantity.replace('.',',')} {line.unit==='KG'?'kg':'un.'}</td><td>{salesMoney(line.unitPrice)}</td><td>{salesMoney(line.netAmount)}</td></tr>)}</tbody></table></div>
-    <dl className="sale-ticket-totals"><div><dt>Descuentos aplicados</dt><dd>{salesMoney(ticket.discountAmount)}</dd></div><div><dt>Subtotal con descuentos</dt><dd>{salesMoney(ticket.subtotal)}</dd></div>{!/^0(?:\.0+)?$/.test(ticket.roundingAdjustment)&&<div><dt>Redondeo</dt><dd>{salesMoney(ticket.roundingAdjustment)}</dd></div>}<div className="sale-ticket-grand-total"><dt>Total</dt><dd>{salesMoney(ticket.total)}</dd></div></dl>
+    <div className="sale-ticket-table-scroll"><table className="sale-ticket-table"><caption className="sr-only">Detalle de tu compra</caption><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio unitario</th><th>Importe</th></tr></thead><tbody>{ticket.lines.map((line,index)=><tr key={index}><td><strong>{line.name}</strong>{line.discountPercent!=='0'&&<span className="sale-ticket-line-discount">{line.discountPercent}% de descuento</span>}</td><td>{line.quantity.replace('.',',')} {line.unit==='KG'?'kg':'un.'}</td><td>{salesMoney(line.unitPrice)}</td><td>{salesMoney(shown?.lines[index]??line.netAmount)}</td></tr>)}</tbody></table></div>
+    <dl className="sale-ticket-totals">{shown&&shown.discounts!=='0.00'&&<div><dt>Total sin descuentos</dt><dd>{salesMoney(shown.gross)}</dd></div>}<div><dt>Descuentos aplicados</dt><dd>{salesMoney(shown?.discounts??ticket.discountAmount)}</dd></div><div><dt>Subtotal con descuentos</dt><dd>{salesMoney(shown?.subtotal??ticket.subtotal)}</dd></div>{(shown?showRounding(shown.rounding):!/^0(?:\.0+)?$/.test(ticket.roundingAdjustment))&&<div><dt>Redondeo</dt><dd>{salesMoney(shown?.rounding??ticket.roundingAdjustment)}</dd></div>}<div className="sale-ticket-grand-total"><dt>Total</dt><dd>{salesMoney(ticket.total)}</dd></div></dl>
     <section className="sale-ticket-payments" aria-label="Pago de la compra"><h2>Forma de pago</h2>{ticket.payments.length?<ul>{ticket.payments.map((payment,index)=><li key={index}><span>{methods[payment.method]??payment.method}{payment.installments?` · ${payment.installments} cuotas`:''}</span><strong>{salesMoney(payment.amount)}</strong></li>)}</ul>:<p>Sin cobro en esta venta.</p>}{!/^0(?:\.0+)?$/.test(ticket.pending)&&<p className="sale-ticket-pending">A cuenta corriente <strong>{salesMoney(ticket.pending)}</strong></p>}</section>
     <footer className="sale-ticket-footer"><p>Gracias por elegir Indecia.</p><span>Resumen de compra · No válido como factura</span></footer>
   </article>;

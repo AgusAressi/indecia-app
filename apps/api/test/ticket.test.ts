@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { PrismaClient } from '@prisma/client';
 import { calculateQuote } from '../src/commerce/calculation.js';
-import { ticketNumber, validTicketEmail, makeTicket, ticketEmailContent, type Ticket } from '../src/commerce/ticket.js';
+import { ticketNumber, validTicketEmail, makeTicket, ticketEmailContent, ticketDisplayTotals, type Ticket } from '../src/commerce/ticket.js';
 import { createTicketMailer, mailFailure, ticketEmailWorker } from '../src/commerce/ticket-mail.js';
 
 function fixture(): Ticket {
@@ -34,6 +34,28 @@ test('ticket conserva importes pequeños sin notación científica para pantalla
   const ticket=makeTicket({id:1n,number:ticketNumber(1n),businessDate:new Date('2026-11-04'),createdAt:new Date()},'Cliente',quote,input);
   assert.equal(ticket.discountAmount,'0.000000000001');assert.equal(ticket.lines[0].netAmount,'0.000000999999');
   assert.doesNotMatch(ticketEmailContent(ticket).html,/[0-9]e-[0-9]/);
+});
+
+// F1.1: caso ficticio pedido por Agus (budín $4.200 con 15 %, granola 0,125 kg y almendras 0,333 kg con 15 %).
+test('correo del ticket: 2 decimales y sin descuentos − descuentos = subtotal; subtotal + redondeo = total',()=>{
+  const input={lines:[{skuId:'1',quantity:'1',manualDiscountPercent:'15'},{skuId:'2',quantity:'0.125',manualDiscountPercent:'15'},{skuId:'3',quantity:'0.333',manualDiscountPercent:'15'}],payments:[]};
+  const quote=calculateQuote(input,[{id:'1',name:'Budín',unit:'UNIT',price:'4200',stock:'5'},{id:'2',name:'Granola',unit:'KG',price:'12345',stock:'5'},{id:'3',name:'Almendras',unit:'KG',price:'9870',stock:'5'}],'0','0');
+  const ticket=makeTicket({id:1n,number:ticketNumber(1n),businessDate:new Date('2026-11-07'),createdAt:new Date()},'Consumidor final',quote,input);
+  assert.equal(ticket.roundingAdjustment,'-0.35975');assert.equal(ticket.lines[1]!.netAmount,'1311.65625'); // el payload guardado no cambia
+  const shown=ticketDisplayTotals(ticket);
+  assert.deepEqual(shown,{lines:['3570.00','1311.65','2793.70'],gross:'9029.83',discounts:'1354.48',subtotal:'7675.35',rounding:'-0.35',total:'7675.00'});
+  const {text,html}=ticketEmailContent(ticket);
+  for(const expected of ['$ 1.311,65','Total sin descuentos: $ 9.029,83','Descuentos: $ 1.354,48','Subtotal: $ 7.675,35','Redondeo: $ -0,35','TOTAL: $ 7.675,00'])assert.ok(text.includes(expected),expected);
+  for(const expected of ['$ 2.793,70','Descuentos aplicados: $ 1.354,48','Ajuste de redondeo: $ -0,35'])assert.ok(html.includes(expected),expected);
+  assert.doesNotMatch(text+html,/\d,\d{3,}/); // ningún importe con más de 2 decimales
+});
+
+test('caso límite F1.1: el correo muestra redondeo +0,01 con renglones chicos y la web da los mismos números',()=>{
+  const shown=ticketDisplayTotals({lines:[0,1,2].map(()=>({name:'Granel',unit:'KG' as const,quantity:'0.001',unitPrice:'335',discountPercent:'0',discountAmount:'0',netAmount:'0.335'})),total:'1.00'});
+  assert.deepEqual(shown,{lines:['0.33','0.33','0.33'],gross:'0.99',discounts:'0.00',subtotal:'0.99',rounding:'0.01',total:'1.00'});
+  // Decisión de Agus: un redondeo mostrado positivo no se muestra en el correo.
+  const ticket={...fixture(),lines:[0,1,2].map(()=>({name:'Granel',unit:'KG' as const,quantity:'0.001',unitPrice:'335',discountPercent:'0',discountAmount:'0',netAmount:'0.335'})),total:'1.00'};
+  const {text,html}=ticketEmailContent(ticket);assert.doesNotMatch(text,/Redondeo/);assert.doesNotMatch(html,/Ajuste de redondeo/);
 });
 
 function queueFixture() {

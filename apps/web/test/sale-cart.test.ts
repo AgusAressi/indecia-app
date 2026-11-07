@@ -1,17 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addCartProduct, canSellProduct, lookupBarcode, previewPaymentsReady, quantityUnits, validCart, saleDiscountSummary, type Product, type Quote } from '../src/features/sales/newSale.ts';
+import { displayCents, displayTotals, showRounding } from '../src/features/sales/salesPresentation.ts';
 
 const unit: Product = { id: '1', code: '001', name: 'Producto', barcodes: ['00123'], unit: 'UNIT', price: '10.50', sourceStock: '4' };
 const kg: Product = { ...unit, id: '2', unit: 'KG' };
 
-test('resumen visual usa los descuentos cotizados exactos y redondea una sola vez el total original', () => {
+test('resumen visual a 2 decimales: tachado − descuento = total, con el redondeo incluido y avisado (F1.1)', () => {
   const line = (netAmount: string, discountAmount: string, discountPercent: string) => ({ netAmount, discountAmount, discountPercent }) as Quote['lines'][number];
   assert.equal(saleDiscountSummary(null), null);
-  assert.equal(saleDiscountSummary({ lines: [line('12.5', '0', '0')] }), null);
-  assert.deepEqual(saleDiscountSummary({ lines: [line('11594.871', '1288.319', '10')] }), { originalTotal: '12883.00', discountAmount: '1288.319', percent: '10' });
-  assert.deepEqual(saleDiscountSummary({ lines: [line('0.225', '0.025', '10'), line('0.2', '0.05', '20')] }), { originalTotal: '1.00', discountAmount: '0.075', percent: null });
-  assert.deepEqual(saleDiscountSummary({ lines: [line('0', '123456789012345.123456789012345', '100')] }), { originalTotal: '123456789012345.00', discountAmount: '123456789012345.123456789012345', percent: '100' });
+  assert.equal(saleDiscountSummary({ lines: [line('12.5', '0', '0')], total: '12.00' }), null);
+  assert.deepEqual(saleDiscountSummary({ lines: [line('11594.871', '1288.319', '10')], total: '11594.00' }), { originalTotal: '12883.19', discountAmount: '1289.19', rounded: true, percent: '10' });
+  assert.deepEqual(saleDiscountSummary({ lines: [line('0.225', '0.025', '10'), line('0.2', '0.05', '20')], total: '0.00' }), { originalTotal: '0.50', discountAmount: '0.50', rounded: true, percent: null });
+  assert.deepEqual(saleDiscountSummary({ lines: [line('0', '123456789012345.123456789012345', '100')], total: '0.00' }), { originalTotal: '123456789012345.12', discountAmount: '123456789012345.12', rounded: false, percent: '100' });
+});
+
+// Caso ficticio pedido por Agus: budín $4.200 con 15 %, granola 0,125 kg a $12.345 y almendras 0,333 kg a $9.870, todo con 15 %.
+const discountedCase = { lines: [{ netAmount: '3570', discountAmount: '630' }, { netAmount: '1311.65625', discountAmount: '231.46875' }, { netAmount: '2793.7035', discountAmount: '493.0065' }], total: '7675.00' };
+const cents = (value: string) => BigInt(value.replace('.', ''));
+
+test('displayTotals: revisión y ticket muestran 2 decimales y las filas suman exactamente el total (F1.1)', () => {
+  const shown = displayTotals(discountedCase.lines, discountedCase.total)!;
+  assert.deepEqual(shown, { lines: ['3570.00', '1311.65', '2793.70'], gross: '9029.83', discounts: '1354.48', subtotal: '7675.35', rounding: '-0.35', total: '7675.00' });
+  assert.equal(shown.lines.reduce((sum, value) => sum + cents(value), 0n), cents(shown.subtotal));
+  assert.equal(cents(shown.gross) - cents(shown.discounts), cents(shown.subtotal));
+  assert.equal(cents(shown.subtotal) + cents(shown.rounding), cents(shown.total));
+  assert.deepEqual(saleDiscountSummary({ lines: discountedCase.lines.map(line => ({ ...line, discountPercent: '15' })) as Quote['lines'], total: '7675.00' }), { originalTotal: '9029.83', discountAmount: '1354.83', rounded: true, percent: '15' });
+  assert.equal(displayCents('1311.65625'), '1311.65');
+  assert.equal(displayCents('-0.35975'), '-0.35');
+});
+
+test('displayTotals: con varios renglones chicos el redondeo mostrado puede salir positivo, pero las filas siguen cerrando (caso límite F1.1)', () => {
+  const shown = displayTotals([{ netAmount: '0.335', discountAmount: '0' }, { netAmount: '0.335', discountAmount: '0' }, { netAmount: '0.335', discountAmount: '0' }], '1.00')!;
+  assert.deepEqual(shown, { lines: ['0.33', '0.33', '0.33'], gross: '0.99', discounts: '0.00', subtotal: '0.99', rounding: '0.01', total: '1.00' });
+  assert.equal(cents(shown.subtotal) + cents(shown.rounding), cents(shown.total));
+  // Decisión de Agus: un redondeo mostrado positivo no se muestra.
+  assert.equal(showRounding(shown.rounding), false);
+  assert.equal(showRounding('-0.35'), true); assert.equal(showRounding('0.00'), false); assert.equal(showRounding('-0.00'), false);
 });
 
 test('repetir un producto agrupa cantidades y conserva el descuento sin mutar el carrito', () => {

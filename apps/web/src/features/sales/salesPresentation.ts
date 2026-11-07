@@ -23,3 +23,36 @@ export function salesMoney(value: string): string {
   return `$ ${match[1]}${match[2]!.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${(match[3] ?? '').padEnd(2, '0')}`;
 }
 export function salesDate(value: string): string { return value.split('-').reverse().join('/'); }
+
+const SCALE = 10n ** 15n, CENT = 10n ** 13n;
+function scaled(value: string): bigint | null {
+  const match = /^(-?)(\d+)(?:\.(\d{1,15}))?$/.exec(value);
+  if (!match) return null;
+  const amount = BigInt(match[2]!) * SCALE + BigInt((match[3] ?? '').padEnd(15, '0'));
+  return match[1] ? -amount : amount;
+}
+const centsText = (cents: bigint) => { const abs = cents < 0n ? -cents : cents; return `${cents < 0n ? '-' : ''}${abs / 100n}.${String(abs % 100n).padStart(2, '0')}`; };
+/** Importe guardado truncado a centavos (hacia cero), sin float. Solo presentación. */
+export function displayCents(value: string): string { const amount = scaled(value); return amount === null ? value : centsText(amount / CENT); }
+/** Resta exacta de dos importes con hasta 15 decimales, truncada a centavos. */
+export function subtractCents(a: string, b: string): string { const x = scaled(a), y = scaled(b); return x === null || y === null ? '' : centsText((x - y) / CENT); }
+/** El redondeo se muestra solo si es negativo: uno positivo (artefacto de truncar renglones) no se muestra, por decisión de Agus. */
+export function showRounding(rounding: string): boolean { return rounding.startsWith('-') && rounding !== '-0.00'; }
+export type DisplayTotals = { lines: string[]; gross: string; discounts: string; subtotal: string; rounding: string; total: string };
+/**
+ * Presentación a 2 decimales que siempre cierra (F1.1): cada renglón se trunca a centavos; el subtotal es la suma de los
+ * renglones mostrados; descuentos = sin descuentos − subtotal y redondeo = total − subtotal. Lo guardado no cambia y cada
+ * cifra mostrada difiere de la guardada en menos de un centavo por renglón.
+ */
+export function displayTotals(lines: { netAmount: string; discountAmount: string }[], total: string): DisplayTotals | null {
+  let gross = 0n, subtotal = 0n; const shown: string[] = [];
+  for (const line of lines) {
+    const net = scaled(line.netAmount), discount = scaled(line.discountAmount);
+    if (net === null || discount === null) return null;
+    shown.push(centsText(net / CENT)); subtotal += net / CENT; gross += (net + discount) / CENT;
+  }
+  const totalAmount = scaled(total);
+  if (totalAmount === null) return null;
+  const totalCents = totalAmount / CENT;
+  return { lines: shown, gross: centsText(gross), discounts: centsText(gross - subtotal), subtotal: centsText(subtotal), rounding: centsText(totalCents - subtotal), total: centsText(totalCents) };
+}
