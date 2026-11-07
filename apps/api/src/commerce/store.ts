@@ -4,7 +4,7 @@ import { ticketNumber, makeTicket, validTicketEmail } from './ticket.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { cancelSale, reversePayment } from './corrections.js';
 import { runOperation, lockAccounts, assertInitializedAccount } from '../treasury/operation.js';
-import { CommerceError, amount, bad, businessDate, saleBusinessDate, registeredToday, calculateQuote, cents, id, percent, exactProduct, type PricedSku } from './calculation.js';
+import { CommerceError, amount, bad, businessDate, resolvePayments, saleBusinessDate, registeredToday, calculateQuote, cents, id, percent, exactProduct, type PricedSku } from './calculation.js';
 import type { Actor, CommerceStore, SaleInput, ComponentInput, Quote, PaymentInput } from './types.js';
 type Tx=Prisma.TransactionClient;
 const methods=['CASH','TRANSFER','DEBIT','CREDIT','QR'] as const;
@@ -41,7 +41,7 @@ async function lockShift(tx:Tx,shiftId:string,_actor:Actor){
 }
 async function paymentAccounts(tx:Tx,components:ComponentInput[],shift:{accountId:bigint;status:string}){
  for(const c of components){
-  if(!methods.includes(c.method))bad('INVALID_METHOD','Medio de pago no válido.');amount(c.amount);
+  if(!methods.includes(c.method))bad('INVALID_METHOD','Medio de pago no válido.');amount(c.amount);if(c.tendered!==undefined&&c.method!=='CASH')bad('TENDERED_NOT_CASH','El importe entregado solo se registra en efectivo.');
   const account=await tx.account.findUnique({where:{id:id(c.accountId)}});if(!account?.active||account.currency!=='ARS')bad('ACCOUNT_UNAVAILABLE','Cuenta no disponible.');await assertInitializedAccount(tx,account);
   if(c.method==='CASH'&&(account.kind!=='PETTY_CASH'||account.id!==shift.accountId))bad('CASH_ACCOUNT_MISMATCH','El efectivo debe ingresar a la caja menor del turno abierto.');
   // RT-29: mientras se cuenta la caja no entra efectivo; los otros medios se aceptan.
@@ -54,8 +54,11 @@ async function paymentAccounts(tx:Tx,components:ComponentInput[],shift:{accountI
 export async function postPayment(tx:Tx,input:Omit<PaymentInput,'idempotencyKey'>,actor:Actor,operationKey:string){
  if(!input.components.length||!input.allocations.length)bad('EMPTY_PAYMENT','Ingresá medios de pago y ventas a cancelar.');
  if(new Set(input.allocations.map(a=>a.collectibleId)).size!==input.allocations.length)bad('DUPLICATE_ALLOCATION','No repitas una venta en el cobro.');
- const total=input.components.reduce((s,c)=>s.plus(amount(c.amount)),new Prisma.Decimal(0));const applied=input.allocations.reduce((s,a)=>s.plus(amount(a.amount)),new Prisma.Decimal(0));if(!total.eq(applied))bad('PAYMENT_NOT_ALLOCATED','El cobro debe aplicarse completo, sin anticipos ni sobrantes.');
- const shift=await lockShift(tx,input.shiftId,actor);await paymentAccounts(tx,input.components,shift);
+ const applied=input.allocations.reduce((s,a)=>s.plus(amount(a.amount)),new Prisma.Decimal(0));
+ // F1.3: un efectivo sin importe aplica lo que falta; el vuelto es entregado - aplicado y no entra a la caja.
+ const resolution=resolvePayments(input.components,applied),components=resolution.resolved,total=resolution.paid;
+ if(total.lt(applied)&&input.components.some(c=>c.method==='CASH'&&c.amount===undefined))bad('TENDERED_INSUFFICIENT','Lo entregado no alcanza para lo que falta cobrar.');if(!total.eq(applied))bad('PAYMENT_NOT_ALLOCATED','El cobro debe aplicarse completo, sin anticipos ni sobrantes.');
+ const shift=await lockShift(tx,input.shiftId,actor);await paymentAccounts(tx,components.map(r=>r.input),shift);
  if(input.customerId)await lockCustomerPerson(tx,input.customerId);
  const ids=input.allocations.map(a=>id(a.collectibleId)).sort((a,b)=>a<b?-1:a>b?1:0);await tx.$queryRaw`SELECT id FROM Collectible WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
  for(const allocation of input.allocations){const collectible=await tx.collectible.findUnique({where:{id:id(allocation.collectibleId)},include:{paymentAllocation_collectible:{where:{receipt:{reversedAt:null}}},sale:true}});if(!collectible||collectible.sale?.cancelledAt)bad('COLLECTIBLE_UNAVAILABLE','Venta pendiente no disponible.');
@@ -65,10 +68,10 @@ export async function postPayment(tx:Tx,input:Omit<PaymentInput,'idempotencyKey'
  }
  if(input.customerId){const customer=await tx.customer.findUnique({where:{id:id(input.customerId)},include:{person:true}});if(!customer?.person.active)bad('CUSTOMER_UNAVAILABLE','Cliente no disponible.');}
  const receipt=await tx.paymentReceipt.create({data:{receivedAt:new Date(),total,currency:'ARS',idempotencyKey:operationKey,requestHash:createHash('sha256').update(JSON.stringify(input)).digest('hex'),customerId:input.customerId?id(input.customerId):null,authorId:actor.id,shiftId:shift.id}});
- for(let index=0;index<input.components.length;index++){const c=input.components[index]!;const component=await tx.paymentComponent.create({data:{receiptId:receipt.id,method:c.method,amount:amount(c.amount),accountId:id(c.accountId),externalReference:c.reference??null,installments:c.installments??null}});await tx.accountMovement.create({data:{amount:component.amount,postedAt:new Date(),originKey:`payment:${receipt.id}:component:${index}`,accountId:component.accountId,shiftId:shift.id,componentId:component.id,authorId:actor.id}});if(['DEBIT','CREDIT','QR'].includes(c.method))await tx.processorItem.create({data:{gross:component.amount,componentId:component.id,currency:'ARS'}});}
+ for(let index=0;index<components.length;index++){const r=components[index]!,c=r.input;const component=await tx.paymentComponent.create({data:{receiptId:receipt.id,method:c.method,amount:r.applied,tenderedAmount:r.tendered,accountId:id(c.accountId),externalReference:c.reference??null,installments:c.installments??null}});await tx.accountMovement.create({data:{amount:component.amount,postedAt:new Date(),originKey:`payment:${receipt.id}:component:${index}`,accountId:component.accountId,shiftId:shift.id,componentId:component.id,authorId:actor.id}});if(['DEBIT','CREDIT','QR'].includes(c.method))await tx.processorItem.create({data:{gross:component.amount,componentId:component.id,currency:'ARS'}});}
  for(const a of input.allocations)await tx.paymentAllocation.create({data:{receiptId:receipt.id,collectibleId:id(a.collectibleId),amount:amount(a.amount)}});
- await tx.auditEvent.create({data:{actorId:actor.id,action:'payment.created',entity:'PaymentReceipt',entityId:String(receipt.id),changes:{total:cents(total),components:input.components.length,allocations:input.allocations.length}}});
- return {id:String(receipt.id),total:cents(total),customerId:input.customerId??null,receivedAt:receipt.receivedAt.toISOString(),components:input.components.map(c=>({method:c.method,amount:cents(amount(c.amount))})),allocations:input.allocations};
+ await tx.auditEvent.create({data:{actorId:actor.id,action:'payment.created',entity:'PaymentReceipt',entityId:String(receipt.id),changes:{total:cents(total),change:cents(resolution.change),components:components.length,allocations:input.allocations.length}}});
+ return {id:String(receipt.id),total:cents(total),change:cents(resolution.change),customerId:input.customerId??null,receivedAt:receipt.receivedAt.toISOString(),components:components.map(r=>({method:r.input.method,amount:cents(r.applied),tendered:r.tendered?cents(r.tendered):null,change:r.change?cents(r.change):null})),allocations:input.allocations};
 }
 function saleDto(s:any){const paid=s.collectible_sale?.paymentAllocation_collectible.reduce((sum:Prisma.Decimal,p:{amount:Prisma.Decimal})=>sum.plus(p.amount),new Prisma.Decimal(0))??new Prisma.Decimal(0);return{id:String(s.id),number:s.number,businessDate:s.businessDate.toISOString().slice(0,10),createdAt:s.createdAt.toISOString(),customerId:s.customerId?String(s.customerId):null,customerName:s.customer?.person.name??'Consumidor final',sellerId:String(s.sellerId),shiftId:String(s.shiftId),total:cents(s.total),paid:cents(paid),pending:s.cancelledAt?'0.00':cents(s.total.minus(paid)),cancelledAt:s.cancelledAt?.toISOString()??null,lines:s.saleLine_sale?.map((l:any)=>({skuId:String(l.skuId),name:l.nameSnapshot,unit:l.unitSnapshot,quantity:l.quantity.toString(),unitPrice:l.unitPrice.toString(),netAmount:l.netAmount.toFixed(),discountAmount:l.quantity.mul(l.unitPrice).minus(l.netAmount).toFixed()}))??[]};}
 const saleInclude={customer:{include:{person:true}},saleLine_sale:true,collectible_sale:{include:{paymentAllocation_collectible:{where:{receipt:{reversedAt:null}}}}}} as const;
@@ -83,7 +86,9 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
   const skuIds=input.lines.map(l=>id(l.skuId)).sort((a,b)=>a<b?-1:a>b?1:0);await tx.$queryRaw`SELECT id FROM Sku WHERE id IN (${Prisma.join(skuIds)}) ORDER BY id FOR UPDATE`;
   const quote=await quoteData(tx,input);if(quote.quoteHash!==input.quoteHash)fail(409,'QUOTE_CHANGED','Los precios o condiciones cambiaron. Revisá la venta nuevamente.');if(new Prisma.Decimal(quote.overpaid).gt(0))bad('OVERPAYMENT','El pago supera el total. Ajustá los medios de pago.');
   if(new Prisma.Decimal(quote.pending).gt(0)){if(!input.customerId)bad('CUSTOMER_REQUIRED','Seleccioná un cliente habilitado para dejar saldo pendiente.');const customer=await tx.customer.findUnique({where:{id:id(input.customerId!)},include:{person:true}});if(!customer?.creditEnabled||!customer.person.active)bad('CREDIT_NOT_ENABLED','El cliente no tiene cuenta corriente habilitada.');}
-  await paymentAccounts(tx,input.payments,shift);
+  // F1.3: los medios con lo aplicado ya resuelto por el cálculo (el efectivo sin importe aplica lo que falta).
+  const payments=input.payments.map((p,index)=>({...p,amount:quote.payments[index]!.amount}));
+  await paymentAccounts(tx,payments,shift);
   await tx.$executeRaw`INSERT INTO SaleSequence (id,lastValue) VALUES ('MAIN',0) ON DUPLICATE KEY UPDATE id=id`;
   const sequence=await tx.saleSequence.update({where:{id:'MAIN'},data:{lastValue:{increment:1}}});
   const sale=await tx.sale.create({data:{number:ticketNumber(sequence.lastValue),businessDate:dateValue(saleBusinessDate(input.businessDate)),status:'CONFIRMED',currency:'ARS',subtotal:new Prisma.Decimal(quote.subtotal),roundingAdjustment:new Prisma.Decimal(quote.roundingAdjustment),total:new Prisma.Decimal(quote.total),idempotencyKey:ctx.operationKey,requestHash:input.quoteHash,customerId:input.customerId?id(input.customerId):null,sellerId:ctx.actor.id,shiftId:shift.id}});
@@ -91,7 +96,7 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
   const warehouse=await tx.warehouse.findUniqueOrThrow({where:{name:'Depósito principal'}});
   for(let position=0;position<quote.lines.length;position++){const l=quote.lines[position]!;const line=await tx.saleLine.create({data:{saleId:sale.id,position,skuId:id(l.skuId),nameSnapshot:l.name,unitSnapshot:l.unit,quantity:new Prisma.Decimal(l.quantity),unitPrice:new Prisma.Decimal(l.unitPrice),netAmount:new Prisma.Decimal(l.netAmount)}});if(new Prisma.Decimal(l.discountPercent).gt(0))await tx.priceAdjustment.create({data:{lineId:line.id,authorId:ctx.actor.id,kind:'DISCOUNT',percent:new Prisma.Decimal(l.discountPercent),baseAmount:exactProduct(l.quantity,l.unitPrice),amount:new Prisma.Decimal(l.discountAmount),ruleSnapshot:{source:l.discountSource,percent:l.discountPercent},reason:'Mayor descuento elegible'}});const sku=await tx.sku.findUniqueOrThrow({where:{id:id(l.skuId)},select:{tracksStock:true}});if(sku.tracksStock)await tx.stockMovement.create({data:{skuId:id(l.skuId),warehouseId:warehouse.id,quantity:new Prisma.Decimal(l.quantity).negated(),postedAt:new Date(),originKey:`sale:${sale.id}:line:${line.id}`,saleLineId:line.id}});}
   const collectible=await tx.collectible.create({data:{saleId:sale.id,customerId:input.customerId?id(input.customerId):null,amount:new Prisma.Decimal(quote.total),currency:'ARS'}});
-  const payment=input.payments.length?await postPayment(tx,{customerId:input.customerId,shiftId:input.shiftId,components:input.payments,allocations:[{collectibleId:String(collectible.id),amount:quote.paid}]},ctx.actor,`${ctx.operationKey}:payment`):null;
+  const payment=input.payments.length?await postPayment(tx,{customerId:input.customerId,shiftId:input.shiftId,components:payments,allocations:[{collectibleId:String(collectible.id),amount:quote.paid}]},ctx.actor,`${ctx.operationKey}:payment`):null;
   await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'sale.confirmed',entity:'Sale',entityId:String(sale.id),changes:{businessDate:sale.businessDate.toISOString().slice(0,10),registeredAt:sale.createdAt.toISOString(),saleDiscountPercent:input.saleDiscountPercent??'0',total:quote.total,negativeStock:quote.lines.some(l=>l.negativeStock)}}});
   const contact=input.customerId?await tx.customer.findUnique({where:{id:id(input.customerId)},include:{person:true}}):null;
   const ticket=makeTicket(sale,contact?.person.name??'Consumidor final',quote,input);

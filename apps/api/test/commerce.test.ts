@@ -228,3 +228,38 @@ test('financial corrections reject blank audit reasons before database work',asy
  await assert.rejects(()=>reversePayment({} as PrismaClient,'1',input,actor),throwsCode('REASON_REQUIRED'));
  await assert.rejects(()=>correctClosedShift({} as PrismaClient,'1',{...input,shiftId:'2',amount:'1'},actor),throwsCode('REASON_REQUIRED'));
 });
+
+// F1.3 · RF-COB-03 (D-7): vuelto. Datos ficticios.
+const changeSkus:PricedSku[]=[{id:'7',name:'Producto ficticio',unit:'UNIT',price:'12345',stock:'10'},{id:'8',name:'Producto ficticio mixto',unit:'UNIT',price:'5188',stock:'10'},{id:'9',name:'Producto ficticio D-5',unit:'UNIT',price:'1000',stock:'10'}];
+const one=(skuId:string)=>({lines:[{skuId,quantity:'1'}]});
+test('RF-COB-03: entrega 20.000 para 12.345 → vuelto 7.655 y se aplica solo 12.345',()=>{
+ const quote=calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',tendered:'20000'}]},changeSkus,'0','0');
+ assert.equal(quote.total,'12345.00');assert.equal(quote.paid,'12345.00');assert.equal(quote.overpaid,'0.00');assert.equal(quote.pending,'0.00');
+ assert.deepEqual(quote.payments,[{method:'CASH',amount:'12345.00',tendered:'20000.00',change:'7655.00'}]);assert.equal(quote.change,'7655.00');
+ // Con el importe cargado a mano, mismo resultado.
+ assert.equal(calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',amount:'12345',tendered:'20000'}]},changeSkus,'0','0').change,'7655.00');
+});
+test('RF-COB-03: entregado vacío = pagó justo; entregado menor o fuera del efectivo se rechaza',()=>{
+ const exact=calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',amount:'12345'}]},changeSkus,'0','0');
+ assert.deepEqual(exact.payments,[{method:'CASH',amount:'12345.00',tendered:'12345.00',change:'0.00'}]);assert.equal(exact.change,'0.00');
+ assert.throws(()=>calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',amount:'12345',tendered:'10000'}]},changeSkus,'0','0'),throwsCode('TENDERED_INSUFFICIENT'));
+ assert.throws(()=>calculateQuote({...one('7'),payments:[{method:'DEBIT',accountId:'2',amount:'12345',tendered:'20000'}]},changeSkus,'0','0'),throwsCode('TENDERED_NOT_CASH'));
+ assert.throws(()=>calculateQuote({...one('7'),payments:[{method:'DEBIT',accountId:'2'}]},changeSkus,'0','0'),throwsCode('INVALID_AMOUNT'));
+ assert.throws(()=>calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',tendered:'100'},{method:'CASH',accountId:'1',tendered:'200'}]},changeSkus,'0','0'),throwsCode('MULTIPLE_AUTO_CASH'));
+ assert.throws(()=>calculateQuote({...one('7'),payments:[{method:'TRANSFER',accountId:'3',amount:'12345'},{method:'CASH',accountId:'1',tendered:'500'}]},changeSkus,'0','0'),throwsCode('PAYMENT_ALREADY_COVERED'));
+});
+test('RF-COB-03: mixto efectivo 2.000 (entrega 5.000) + débito → vuelto 3.000 y la caja suma 2.000',()=>{
+ const quote=calculateQuote({...one('8'),payments:[{method:'CASH',accountId:'1',amount:'2000',tendered:'5000'},{method:'DEBIT',accountId:'2',amount:'3188'}]},changeSkus,'0','5');
+ assert.equal(quote.total,'5188.00');assert.equal(quote.paid,'5188.00');assert.equal(quote.change,'3000.00');
+ assert.deepEqual(quote.payments.map(p=>[p.method,p.amount,p.tendered,p.change]),[['CASH','2000.00','5000.00','3000.00'],['DEBIT','3188.00',null,null]]);
+});
+test('D-5/F1.3: el descuento por medio se calcula sobre lo aplicado, no sobre lo entregado',()=>{
+ // Todo en efectivo, entregando de más: aplica 950 (1.000 con 5 %) y el resto es vuelto.
+ const all=calculateQuote({...one('9'),customerId:'5',payments:[{method:'CASH',accountId:'1',tendered:'2000'}]},changeSkus,'0','5');
+ assert.equal(all.cashDiscountEligible,true);assert.equal(all.total,'950.00');assert.equal(all.paid,'950.00');assert.equal(all.change,'1050.00');
+ // Lo aplicado no cubre el total con descuento: entregar mucho no lo vuelve elegible.
+ const partial=calculateQuote({...one('9'),customerId:'5',payments:[{method:'CASH',accountId:'1',amount:'900',tendered:'2000'}]},changeSkus,'0','5');
+ assert.equal(partial.cashDiscountEligible,false);assert.equal(partial.total,'1000.00');assert.equal(partial.paid,'900.00');assert.equal(partial.pending,'100.00');assert.equal(partial.change,'1100.00');
+ // Lo entregado entra en el hash: si cambia, la vista previa vieja no confirma.
+ assert.notEqual(all.quoteHash,calculateQuote({...one('9'),customerId:'5',payments:[{method:'CASH',accountId:'1',tendered:'3000'}]},changeSkus,'0','5').quoteHash);
+});

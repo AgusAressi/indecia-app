@@ -75,6 +75,11 @@ test('la vista previa espera cantidades, descuentos y medios completos sin susti
   assert.equal(previewPaymentsReady([{ method: 'CASH', accountId: '', amount: '' }]), false);
   assert.equal(previewPaymentsReady([{ method: 'CREDIT', accountId: '1', amount: '10.50', installments: 37 }]), false);
   assert.equal(previewPaymentsReady([{ method: 'CASH', accountId: '1', amount: '10.50' }]), true);
+  // F1.3: el efectivo puede ir solo con lo entregado (se aplica lo que falta); otros medios no.
+  assert.equal(previewPaymentsReady([{ method: 'CASH', accountId: '1', tendered: '20000' }]), true);
+  assert.equal(previewPaymentsReady([{ method: 'CASH', accountId: '1' }]), false);
+  assert.equal(previewPaymentsReady([{ method: 'DEBIT', accountId: '1', tendered: '20000' }]), false);
+  assert.equal(previewPaymentsReady([{ method: 'DEBIT', accountId: '1', amount: '10', tendered: '20' }]), false);
 });
 
 test('el lector consulta coincidencia exacta con ceros iniciales y no agrega coincidencias ambiguas', async () => {

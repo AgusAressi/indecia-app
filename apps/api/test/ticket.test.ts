@@ -86,3 +86,20 @@ test('anuladas no generan correo y configuración ausente conserva pendientes',a
   const {db,row}=queueFixture();await ticketEmailWorker(db,null).tick();assert.equal(row.status,'PENDING');
   row.ticket.sale.cancelledAt=new Date();let sent=false;await ticketEmailWorker(db,{send:async()=>{sent=true;}}).tick();assert.equal(sent,false);assert.equal(row.status,'CANCELLED');
 });
+
+// F1.3 · RF-COB-03: ticket y correo muestran lo entregado y el vuelto; los tickets viejos se ven igual. Datos ficticios.
+test('RF-COB-03: ticket y correo muestran entregó y vuelto en efectivo', () => {
+  const skus = [{ id: '7', name: 'Producto ficticio', unit: 'UNIT' as const, price: '12345', stock: '10' }];
+  const input = { lines: [{ skuId: '7', quantity: '1' }], payments: [{ method: 'CASH' as const, accountId: '1', tendered: '20000' }] };
+  const quote = calculateQuote(input, skus, '0', '0');
+  const ticket = makeTicket({ id: 1n, number: '0001-00000001', businessDate: new Date('2026-11-08T00:00:00Z'), createdAt: new Date('2026-11-08T12:00:00Z') }, 'Consumidor final', quote, input);
+  assert.deepEqual(ticket.payments, [{ method: 'CASH', amount: '12345.00', tendered: '20000.00', change: '7655.00' }]);
+  const mail = ticketEmailContent(ticket);
+  assert.match(mail.text, /Efectivo: \$ 12\.345,00 · entregó \$ 20\.000,00 · vuelto \$ 7\.655,00/);
+  assert.match(mail.html, /vuelto \$ 7\.655,00/);
+  // Pagó justo: sin entregado ni vuelto en el ticket.
+  const exactInput = { ...input, payments: [{ method: 'CASH' as const, accountId: '1', amount: '12345' }] };
+  const exact = makeTicket({ id: 2n, number: '0001-00000002', businessDate: new Date('2026-11-08T00:00:00Z'), createdAt: new Date('2026-11-08T12:00:00Z') }, 'Consumidor final', calculateQuote(exactInput, skus, '0', '0'), exactInput);
+  assert.deepEqual(exact.payments, [{ method: 'CASH', amount: '12345.00' }]);
+  assert.doesNotMatch(ticketEmailContent(exact).text, /vuelto/);
+});

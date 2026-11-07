@@ -7,7 +7,7 @@ export type Ticket = {
   customerName: string; subtotal: string; discountAmount: string; roundingAdjustment: string;
   total: string; paid: string; pending: string;
   lines: { name: string; unit: 'UNIT'|'KG'; quantity: string; unitPrice: string; discountPercent: string; discountAmount: string; netAmount: string }[];
-  payments: { method: string; amount: string; installments?: number }[];
+  payments: { method: string; amount: string; installments?: number; tendered?: string; change?: string }[];
 };
 export function ticketNumber(sequence: bigint): string {
   if (sequence < 1n || sequence > 99999999n) bad('TICKET_SEQUENCE_EXHAUSTED','No se pudo asignar un número de comprobante.');
@@ -22,7 +22,8 @@ export function makeTicket(sale: { id: bigint; number: string; businessDate: Dat
     subtotal:new Decimal(quote.subtotal).toFixed(), discountAmount:quote.lines.reduce((sum,line)=>sum.plus(line.discountAmount),new Decimal(0)).toFixed(), roundingAdjustment:new Decimal(quote.roundingAdjustment).toFixed(),
     total:quote.total, paid:quote.paid, pending:quote.pending,
     lines:quote.lines.map(({name,unit,quantity,unitPrice,discountPercent,discountAmount,netAmount})=>({name,unit,quantity:new Decimal(quantity).toFixed(),unitPrice:new Decimal(unitPrice).toFixed(),discountPercent:new Decimal(discountPercent).toFixed(),discountAmount:new Decimal(discountAmount).toFixed(),netAmount:new Decimal(netAmount).toFixed()})),
-    payments:input.payments.map(({method,amount,installments})=>({method,amount,...(installments ? {installments} : {})})),
+    // F1.3: en efectivo con vuelto se guarda lo entregado y el vuelto; los tickets viejos no los tienen y se ven igual.
+    payments:input.payments.map(({method,installments},index)=>{const p=quote.payments[index]!;return {method,amount:p.amount,...(installments ? {installments} : {}),...(p.change&&p.change!=='0.00'?{tendered:p.tendered!,change:p.change}:{})};}),
   };
 }
 
@@ -47,7 +48,7 @@ export function ticketEmailContent(ticket: Ticket): { subject:string; text:strin
   const subject = `Tu compra en Indecia · ${ticket.number}`;
   const shown = ticketDisplayTotals(ticket), discounted = shown.discounts!=='0.00', rounded = shown.rounding.startsWith('-') && shown.rounding!=='-0.00'; // un redondeo positivo no se muestra (decisión de Agus)
   const rows = ticket.lines.map((line,index)=>`<tr><td style="padding:12px 0;border-bottom:1px solid #eee">${escape(line.name)}<br><small>${escape(line.quantity)} ${line.unit==='KG'?'kg':'un.'} × ${money(line.unitPrice)}${line.discountPercent!=='0'?` · ${escape(line.discountPercent)}% de descuento`:''}</small></td><td style="text-align:right;white-space:nowrap">${money(shown.lines[index]!)}</td></tr>`).join('');
-  const paymentText = ticket.payments.map(payment=>`${methods[payment.method]??payment.method}: ${money(payment.amount)}${payment.installments?` (${payment.installments} cuotas)`:''}`).join(' · ') || 'Sin cobro en esta venta';
+  const paymentText = ticket.payments.map(payment=>`${methods[payment.method]??payment.method}: ${money(payment.amount)}${payment.installments?` (${payment.installments} cuotas)`:''}${payment.tendered&&payment.change?` · entregó ${money(payment.tendered)} · vuelto ${money(payment.change)}`:''}`).join(' · ') || 'Sin cobro en esta venta';
   const text = ['INDECIA · Tienda de Hábitos',`Compra ${ticket.number}`,`Fecha: ${ticket.businessDate}`,ticket.customerName,...ticket.lines.map((line,index)=>`${line.name} · ${line.quantity} ${line.unit==='KG'?'kg':'un.'} × ${money(line.unitPrice)} · ${line.discountPercent}% desc. · ${money(shown.lines[index]!)}`),...(discounted?[`Total sin descuentos: ${money(shown.gross)}`]:[]),`Descuentos: ${money(shown.discounts)}`,`Subtotal: ${money(shown.subtotal)}`,...(rounded?[`Redondeo: ${money(shown.rounding)}`]:[]),`TOTAL: ${money(ticket.total)}`,paymentText,`Saldo pendiente: ${money(ticket.pending)}`,'Gracias por elegir Indecia.','Resumen de compra · No válido como factura.'].join('\n');
   const html = `<div style="background:#f5f5f5;padding:28px 12px;font-family:Arial,sans-serif;color:#263a2e"><div style="max-width:600px;margin:auto;background:white;padding:32px;border-top:5px solid #31533b"><h1 style="margin:0;color:#31533b">Indecia</h1><p>Tienda de Hábitos</p><h2>¡Gracias por tu compra!</h2><p>Ticket ${escape(ticket.number)} · ${escape(ticket.businessDate)}</p><p>${escape(ticket.customerName)}</p><table style="width:100%;border-collapse:collapse">${rows}</table><p>${discounted?`Total sin descuentos: ${money(shown.gross)}<br>`:''}Descuentos aplicados: ${money(shown.discounts)}<br>Subtotal: ${money(shown.subtotal)}${rounded?`<br>Ajuste de redondeo: ${money(shown.rounding)}`:''}</p><p style="font-size:28px;color:#31533b"><strong>Total ${money(ticket.total)}</strong></p><p>${escape(paymentText)}</p><p>Saldo pendiente: ${money(ticket.pending)}</p><p>Gracias por elegir hábitos que te hacen bien.</p><small>Resumen de compra · No válido como factura.</small></div></div>`;
   return { subject, text, html };
