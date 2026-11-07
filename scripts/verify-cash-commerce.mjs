@@ -85,6 +85,14 @@ try {
  assert.deepEqual(changeSale.ticket.payments,[{method:'CASH',amount:'1172.00',tendered:'2000.00',change:'828.00'}]);
  await call('POST','/sales/quote',actors.seller,{...changeBody,payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'1172',tendered:'1000'}]},400);
  await assert.rejects(db.$executeRaw`UPDATE PaymentComponent SET tenderedAmount=1 WHERE id=${changeComponent.id}`,'El CHECK rechaza un entregado menor que lo aplicado');
+ // Ajuste F1.3: sin "Entregó" queda NULL (se distingue de "pagó justo"); con solo "Entregó" que no alcanza, no se confirma.
+ assert.equal((await db.paymentComponent.findFirstOrThrow({where:{receiptId:BigInt(boundary.result.payment.id)}})).tenderedAmount,null);
+ await call('POST','/sales/quote',actors.seller,{customerId:String(customer.id),lines:[{skuId:String(unit.id),quantity:'1'}],payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'100'}]},400);
+ // Umbral de la advertencia de vuelto: solo administración, con motivo; la vista previa advierte sin bloquear.
+ await call('PATCH','/commerce/policy/change-warning',actors.seller,{changeWarningMultiple:'2',reason:'Umbral ficticio'},403);
+ assert.equal((await call('PATCH','/commerce/policy/change-warning',actors.super,{changeWarningMultiple:'2',reason:'Umbral ficticio'})).changeWarningMultiple,'2');
+ assert.equal((await call('POST','/sales/quote',actors.seller,{lines:[{skuId:String(unit.id),quantity:'1'}],payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'10000'}]})).changeWarning,true);
+ await call('PATCH','/commerce/policy/change-warning',actors.super,{changeWarningMultiple:'5',reason:'Umbral ficticio por defecto'});
  // F1.3 · Mixto: efectivo 1.000 (entrega 5.000) + débito 1.000. Vuelto 4.000; a la caja entran solo los 1.000 del efectivo.
  const mixedBody={lines:[{skuId:String(unit.id),quantity:'1'}],payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'1000',tendered:'5000'},{method:'DEBIT',accountId:accounts.FLOW_PAYWAY.id,amount:'1000'}]};
  const beforeMixed=(await call('GET','/cash/shifts/current',actors.seller)).shift.expectedCash;const mixedChange=await quoteAndSell(mixedBody,shift);

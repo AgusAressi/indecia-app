@@ -7,3 +7,9 @@ ALTER TABLE `PaymentComponent` DROP CHECK `payment_component_tendered_cash`;
 ALTER TABLE `PaymentComponent` DROP COLUMN `tenderedAmount`;
 -- Y en _prisma_migrations (revisar antes de ejecutar):
 -- DELETE FROM `_prisma_migrations` WHERE `migration_name` = '202611080001_payment_tendered';
+
+-- Ajuste de F1.3 · Reversión de 202611080002_change_warning (ANTES que la de 202611080001, si se revierten las dos).
+-- Precondición: código vuelto al commit anterior al ajuste. Se pierde solo el umbral configurado de la advertencia.
+ALTER TABLE `CommercePolicy` DROP CHECK `commerce_policy_change_warning_positive`;
+ALTER TABLE `CommercePolicy` DROP COLUMN `changeWarningMultiple`;
+-- DELETE FROM `_prisma_migrations` WHERE `migration_name` = '202611080002_change_warning';

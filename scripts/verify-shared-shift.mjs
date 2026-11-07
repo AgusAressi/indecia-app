@@ -96,7 +96,7 @@ try {
   // RNF-03 · Vendedora y dueña cobran en efectivo a la vez: nada se pierde ni se duplica.
   const quotes = await Promise.all(Array.from({ length: 20 }, () => call('POST', '/sales/quote', actors.seller, cashBody())));
   const concurrent = await Promise.allSettled(quotes.map((q, index) => call('POST', '/sales', index % 2 ? actors.admin : actors.seller, { ...cashBody(), shiftId: opened.id, idempotencyKey: key(), quoteHash: q.quoteHash })));
-  assert.equal(concurrent.filter(result => result.status === 'fulfilled').length, 20, 'Las 20 ventas concurrentes se confirman');
+  assert.equal(concurrent.filter(result => result.status === 'fulfilled').length, 20, 'Las 20 ventas concurrentes se confirman: ' + concurrent.filter(result => result.status === 'rejected').map(result => result.reason?.message).join(' | '));
   assert.equal((await currentShift()).expectedCash, '51900.00');
   assert.equal(await db.accountMovement.count({ where: { shiftId: BigInt(opened.id), authorId: actors.admin.id } }), 11);
   assert.equal(await db.accountMovement.count({ where: { shiftId: BigInt(opened.id), authorId: actors.seller.id } }), 10);

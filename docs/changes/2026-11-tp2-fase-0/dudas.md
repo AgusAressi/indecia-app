@@ -52,6 +52,9 @@
 | D-34 | Los tickets nuevos arrancaban en `0001-00000001`, el mismo punto de venta que Loguisoft | **Punto de venta nuevo: 0002**, para no repetir números de Loguisoft. Va en el cambio chico de consultas después de F1.3 |
 | D-35 | Correo real del negocio en `apps/api/.env.example` | Se cambió por uno de ejemplo (`65e0c2e`) |
 | D-36 | Otros hallazgos de la revisión del PR #3 | De acuerdo con la ubicación: la cola de correo y el destinatario a mano, en F3.1 (D-29); el descuento a toda la venta sin tope (`saleDiscountPercent`), en F1.4 (también se limita ese); el tope de consultas de `/sales` con rango obligatorio para administración (hasta un año) y el índice `Sale(businessDate, id)`, **como cambio chico después de F1.3**, junto con D-34 |
+| D-37 | F1.3: si se carga solo "Entregó" en efectivo y no alcanza, ¿queda la diferencia como deuda? | **No.** Con solo "Entregó", lo entregado tiene que cubrir lo que falta; si no alcanza, no se confirma y se muestra cuánto falta (`TENDERED_INSUFFICIENT`). La deuda solo se genera eligiendo cuenta corriente, con su importe |
+| D-38 | F1.3: ¿tope para lo entregado? | **Sin tope fijo.** La revisión advierte "Entregó $X, vuelto $Y, ¿es correcto?" cuando el vuelto supera 5 veces lo aplicado. El umbral es configurable (`CommercePolicy.changeWarningMultiple`, `PATCH /commerce/policy/change-warning`, solo administración, con motivo y auditoría) |
+| D-39 | F1.3: entregado vacío, ¿se guarda igual al importe o vacío? | **Vacío (NULL)**, para distinguir "pagó justo" de "no se registró". El ticket no muestra vuelto en ese caso |
 
 ## Pendiente de llevar al diseño (`docs/tp1/`)
 Lo decide y edita Agus. Queda anotado para no perderlo:
@@ -66,6 +69,7 @@ Lo decide y edita Agus. Queda anotado para no perderlo:
 - **`03` §9 y `06` §4 (D-11):** la tanda 1 de RF-COM-07 y RF-COM-08 cubre la recepción sin pedido y el vínculo a factura. El vínculo a pedido, la sugerencia y los pedidos van en la tanda 2.
 - **`03` RN-PRE-07 y `05` (D-5):** las reglas de descuento por medio, con día, % y monto mínimo, y efectivo y transferencia como un solo medio.
 - **`05` (D-7):** columna del efectivo entregado en el componente de pago (`tenderedAmount`, F1.3).
+- **`03` RF-COB-03 y `04` flujo de venta (D-37, D-38, D-39):** con solo "Entregó", lo entregado cubre lo que falta; advertencia de vuelto mayor que N veces lo aplicado (N configurable, 5 por defecto); entregado vacío = NULL.
 - **`06` §4.4 (F1.3):** cada medio lleva `amount` (lo aplicado) y, en efectivo, `tendered` (lo entregado), en lugar de solo `entregado`; un único efectivo sin `amount` aplica lo que falta. La respuesta suma `change` por medio y total. Así funciona el pago mixto.
 - **`08` §4.2 (D-14):** filas para "cargar costo pendiente" y "corregir fecha de lote" (Administración y Superadmin).
 - **`03` RF-CLI-02 y D-022 (D-25):** "vegano" pasa a sensible.
