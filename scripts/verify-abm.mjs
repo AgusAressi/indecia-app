@@ -123,9 +123,10 @@ try {
   const saleId = sold.sale.id, paymentId = sold.payment.id;
   const originalLines = await db.saleLine.findMany({ where: { saleId: BigInt(saleId) } });
   await call('POST', `/sales/${saleId}/cancel`, actors.super, { reason, idempotencyKey: key() }, 409);
+  await call('POST', `/cash/shifts/${shift1.id}/closing`, actors.super, { idempotencyKey: key() }); // F1.2: cierre en dos pasos
   await call('POST', `/cash/shifts/${shift1.id}/close`, actors.super, { countedCash: '110', retainedCash: '110', idempotencyKey: key() });
   const closedSnapshot = await db.shift.findUniqueOrThrow({ where: { id: BigInt(shift1.id) } });
-  await call('POST', `/payments/${paymentId}/reverse`, actors.super, { reason, idempotencyKey: key() }, 409);
+  // F1.2 (decisión de Agus): sin turno abierto la administración ya puede devolver efectivo; acá se devuelve con el turno siguiente abierto.
   const shift2 = (await call('POST', '/cash/shifts', actors.super, { accountId: cash.id, openingCash: '110', idempotencyKey: key() })).shift;
   const reversal = { reason, idempotencyKey: key(), shiftId: shift2.id };
   await call('POST', `/payments/${paymentId}/reverse`, actors.seller, reversal, 403);

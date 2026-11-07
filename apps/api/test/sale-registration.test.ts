@@ -9,7 +9,8 @@ test('venta fechada en el pasado cobra al consumidor final en el turno actual, a
   // Doble de persistencia: ejercita el store real sin generar movimientos en la base local.
   const actor = { id: 7n, role: { code: 'SELLER' as const } };
   const account = { id: 4n, active: true, currency: 'ARS', kind: 'PETTY_CASH' };
-  const shift = { id: 3n, userId: actor.id, accountId: account.id, status: 'OPEN' };
+  // F1.2 (CA-CAJ-04): el turno lo abrió otra persona (99); la vendedora 7 vende y cobra en él y queda como autora.
+  const shift = { id: 3n, userId: 99n, accountId: account.id, status: 'OPEN' };
   const sku = { id: 2n, unit: 'UNIT', sourceStock: new Prisma.Decimal(5), tracksStock: true, product: { name: 'Producto sintético' }, basePrice_sku: [{ amount: new Prisma.Decimal(100) }] };
   const stock: any[] = [], movements: any[] = [], receipts: any[] = [], audits: any[] = [], adjustments: any[] = [];
   const tickets: any[] = []; let sequence = 0n;
@@ -57,8 +58,13 @@ test('venta fechada en el pasado cobra al consumidor final en el turno actual, a
   assert.equal(tickets[0].email.create.status,'NO_RECIPIENT'); assert.equal(result.ticket.lines[0].discountPercent,'10');
   assert.equal(sale.sellerId, actor.id); assert.equal(sale.shiftId, shift.id);
   assert.ok(stock[0].postedAt >= sale.createdAt); assert.ok(receipts[0].receivedAt >= sale.createdAt);
-  assert.ok(movements[0].postedAt >= sale.createdAt); assert.equal(movements[0].shiftId, shift.id);
+  assert.ok(movements[0].postedAt >= sale.createdAt); assert.equal(movements[0].shiftId, shift.id); assert.equal(movements[0].authorId, actor.id); assert.equal(receipts[0].authorId, actor.id);
   assert.equal(adjustments[0].ruleSnapshot.source, 'SALE_MANUAL'); assert.equal(adjustments[0].authorId, actor.id);
+  // RT-29: con la caja en cierre, una venta nueva en efectivo se rechaza (los otros medios se prueban con MySQL).
+  const savedOperation = operation, savedInput = input; shift.status = 'CLOSING'; operation = undefined;
+  const closingInput = { ...input, idempotencyKey: 'synthetic-closing-123' }; input = closingInput;
+  await assert.rejects(store.confirm(closingInput, actor), (error: any) => error.code === 'SHIFT_CLOSING');
+  shift.status = 'OPEN'; input = savedInput; operation = savedOperation;
   const audit = audits.find(event => event.action === 'sale.confirmed');
   assert.equal(audit.changes.businessDate, '2000-01-01'); assert.equal(audit.changes.registeredAt, sale.createdAt.toISOString()); assert.equal(audit.changes.saleDiscountPercent, '10');
   assert.equal((await store.confirm(input, actor) as any).sale.id, result.sale.id);

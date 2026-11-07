@@ -41,11 +41,16 @@
 | D-23 | Procedimiento de la migración real | CLI más un acta de aprobación de saldos firmada por la dueña. **La corrida real la hace Agus** |
 | D-24 | Seguridad: `08` contra el código | Se confirma `08` §4.3: 30 min de inactividad, 12 h como máximo, bloqueo tras 5 intentos fallidos. Los usuarios se desactivan y se quita `DELETE /admin/users`. La vendedora puede crear la ficha básica de un cliente |
 | D-25 | ¿"Vegano" es una etiqueta sensible? | Sí, se trata como sensible |
+| D-26 | Para F3.8: con el turno compartido (F1.2), al confirmar el cierre, ¿a quién se le cierra la sesión (`08` §4.3, CP-SEG-05): a quien confirma o a quien lo empezó? | **Pendiente (F3.8)** |
 
 ## Pendiente de llevar al diseño (`docs/tp1/`)
 Lo decide y edita Agus. Queda anotado para no perderlo:
 - **`06` §4.1 (D-4):** documentar las convenciones del prototipo: `idempotencyKey` en el cuerpo, 400/409 con `{code, message}`, `quoteHash` en lugar de `total_visto` y 409 `QUOTE_CHANGED` sin el total nuevo.
 - **`06` §4 (F1.1):** cada renglón de la consulta de ventas (`GET /sales`, `GET /sales/:id`) suma `discountAmount` (cantidad × precio − neto), y los importes salen en notación fija. Sirve para mostrar 2 decimales que cierran con el total.
+- **`06` §4 (F1.2):** rutas `POST /cash/shifts/{id}/closing` (empezar cierre) y `POST /cash/shifts/{id}/closing/cancel`; `GET /cash/shifts/current` devuelve el turno de la caja (no el del usuario) y, sin turno, el efectivo esperado de apertura; `shiftId` opcional en las correcciones de administración (devolución de cobro, corrección de turno, pago a proveedor).
+- **`04` M-14 (F1.2):** sin turno abierto, la compensación de administración queda en la caja sin turno (decisión de Agus); el `CashAdjustment` referencia el turno corregido.
+- **`08` §4.2 (F1.2):** fila "Cancelar o confirmar un cierre que empezó otra persona: A S"; la vendedora cancela o confirma solo el cierre que empezó ella.
+- **`05` TURNO (F1.2):** agregar `cierre_iniciado_por` / `cierre_iniciado_en` (estado en cierre) y `confirmado_por`; la diferencia de apertura se registra como ajuste de caja con su movimiento **sin turno**, para que el esperado del turno no la cuente dos veces.
 - **`03` §9 y `06` §4 (D-11):** la tanda 1 de RF-COM-07 y RF-COM-08 cubre la recepción sin pedido y el vínculo a factura. El vínculo a pedido, la sugerencia y los pedidos van en la tanda 2.
 - **`03` RN-PRE-07 y `05` (D-5):** las reglas de descuento por medio, con día, % y monto mínimo, y efectivo y transferencia como un solo medio.
 - **`05` (D-7):** columna del efectivo entregado en el componente de pago.

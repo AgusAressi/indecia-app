@@ -8,7 +8,7 @@
 |---|---|---|
 | Fase 0 | Análisis de brechas, plan y dudas | Terminado (07/11/2026) |
 | F1.1 | Redondeo del total hacia abajo (RN-VEN-01) | Terminado (07/11/2026), con presentación a 2 decimales que suma el total |
-| F1.2 | Turno compartido de la caja menor, apertura con diferencia y estado en cierre | Pendiente |
+| F1.2 | Turno compartido de la caja menor, apertura con diferencia y estado en cierre | Terminado (07/11/2026), sin desplegar |
 | F1.3 | Vuelto con efectivo entregado | Pendiente |
 | F1.4 | Descuento manual con tope y reglas configurables de descuento por medio | Pendiente |
 | F1.5 | Anular venta pagada en un paso (M-13) | Pendiente |
@@ -123,7 +123,7 @@ Depende de acceso. Precede a ventas/cobros. Cierre: cada saldo y movimiento tien
 | CTA-02 | Registrar aperturas/saldos con fecha y conciliación; no inventar saldos reales | P0 | Parcial; apertura explícita con fecha implementada; conciliación y carga real pendientes |
 | CTA-03 | Transferencias entre cajas y bancos como dos efectos vinculados, sin venta/gasto ficticio | P0 | Terminado; dos movimientos vinculados, permisos y reintentos probados |
 | CTA-04 | Consultar cuentas/movimientos y limitar información sensible por rol | P0 | Parcial; saldos protegidos y opciones sin saldos para vendedor; consulta detallada de movimientos pendiente |
-| TUR-01 | Abrir turno con responsable y fondo real; impedir aperturas incompatibles | P0 | Reabierto (TP2 F1.2): un solo turno en la caja menor en el que vende cualquiera; apertura con diferencia y motivo (RF-CAJ-04/05) |
+| TUR-01 | Abrir turno con responsable y fondo real; impedir aperturas incompatibles | P0 | Terminado (TP2 F1.2): un solo turno en la caja menor en el que vende cualquiera; apertura con diferencia y motivo; cierre en dos pasos (RF-CAJ-04/05, M-14) |
 | TUR-02 | Movimientos de efectivo del turno y efectivo esperado | P0 | Terminado; efectivo esperado incluye cobros, transferencias y diferencias |
 | TUR-03 | Cerrar contando solo efectivo, registrar diferencias con motivo y conservar fondo variable | P0 | Terminado; diferencias con motivo permitidas a ambas en su turno |
 | TUR-04 | Traspaso manual a caja mayor y entrega/recepción de fondo entre turnos | P0 | Terminado; cierre con retiro explícito solo administración/superadmin y apertura siguiente por fondo retenido |
@@ -342,6 +342,7 @@ Al terminar cada entrega agregar una fila breve con IDs cerrados, comandos/prueb
 
 | 02/11/2026 | ABM de cuentas/personas/productos/usuarios y correcciones auditadas | BICA conserva apertura al cambiar tipo sin operaciones; borrado lógico; reversión/anulación/ajuste compensatorios. Pruebas y límites en guía 24. |
 
+| 07/11/2026 | TP2 F1.2: turno compartido de la caja menor (TUR-01) | `npm test` (101+27), typecheck, build; `verify-shared-shift.mjs` (nuevo, en CI) y los demás scripts MySQL sobre bases desechables; migración y rollback probados. Despliegue: `changes/2026-11-turno-compartido/` (precheck, rollback). |
 | 07/11/2026 | TP2 F1.1: total redondeado hacia abajo (VTA-02) | `npm test` (96+25), tests MySQL, typecheck, build y `verify-cash-commerce.mjs` contra un MySQL desechable. Presentación a 2 decimales con filas derivadas en venta, revisión, ticket, correo y detalle; redondeo positivo oculto; aserción vieja del script corregida. |
 | 07/11/2026 | TP2 Fase 0: análisis de brechas de la tanda 1, plan por fases y decisiones D-1 a D-25 | `changes/2026-11-tp2-fase-0/`. Reabiertos VTA-02, VTA-07, TUR-01, PRE-03, PRE-05, INV-05, COMP-03; DEC-01 modificado. Sin cambios de código. |
 

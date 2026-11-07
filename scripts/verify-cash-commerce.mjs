@@ -39,6 +39,8 @@ try {
  await call('POST',`/accounts/${accounts.FLOW_MP.id}/opening`,actors.super,{amount:'0',cutoff:new Date().toISOString(),idempotencyKey:key()},409);
  const superOpen={accountId:accounts.FLOW_PETTY.id,openingCash:'10000',idempotencyKey:key()};const initial=await call('POST','/cash/shifts',actors.super,superOpen);assert.equal((await call('POST','/cash/shifts',actors.super,superOpen)).shift.id,initial.shift.id);
  await call('POST','/cash/shifts',actors.seller,{accountId:accounts.FLOW_PETTY.id,openingCash:'10000',idempotencyKey:key()},409);
+ // F1.2 (M-14): el cierre es en dos pasos: empezar (en cierre) y confirmar.
+ await call('POST',`/cash/shifts/${initial.shift.id}/closing`,actors.super,{idempotencyKey:key()});
  await call('POST',`/cash/shifts/${initial.shift.id}/close`,actors.super,{countedCash:'10000',retainedCash:'10000',idempotencyKey:key()});
  const shift=(await call('POST','/cash/shifts',actors.seller,{accountId:accounts.FLOW_PETTY.id,openingCash:'10000',idempotencyKey:key()})).shift;
  await call('POST','/cash/transfers',actors.seller,{fromAccountId:accounts.FLOW_PETTY.id,toAccountId:accounts.FLOW_MAIN.id,amount:'1',shiftId:shift.id,reason:'Forbidden withdrawal',idempotencyKey:key()},403);
@@ -79,10 +81,12 @@ try {
  await call('POST','/payments',actors.seller,{customerId:String(rc.id),shiftId:shift.id,idempotencyKey:key(),components:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'200'}],allocations:openings.slice(0,200).map(c=>({collectibleId:String(c.id),amount:'1'}))});
  const visible=await call('GET','/collections?customerId='+rc.id,actors.seller);assert.equal(visible.collectibles.length,1);assert.equal(visible.collectibles[0].id,String(openings[200].id));
  const current=(await call('GET','/cash/shifts/current',actors.seller)).shift;const counted=(BigInt(current.expectedCash.split('.')[0])-1n).toString();
+ await call('POST',`/cash/shifts/${shift.id}/closing`,actors.seller,{idempotencyKey:key()});
  await call('POST',`/cash/shifts/${shift.id}/close`,actors.seller,{countedCash:counted,retainedCash:counted,idempotencyKey:key()},400);
  const closeInput={countedCash:counted,retainedCash:counted,reason:'Synthetic difference of one peso',idempotencyKey:key()};const closed=await call('POST',`/cash/shifts/${shift.id}/close`,actors.seller,closeInput);assert.equal(closed.shift.difference,'-1.00');assert.equal((await call('POST',`/cash/shifts/${shift.id}/close`,actors.seller,closeInput)).shift.id,shift.id);
  await call('POST','/sales',actors.seller,{...staleBody,shiftId:shift.id,idempotencyKey:key(),quoteHash:stale.quoteHash},409);
  const adminShift=(await call('POST','/cash/shifts',actors.admin,{accountId:accounts.FLOW_PETTY.id,openingCash:counted,idempotencyKey:key()})).shift;
+ await call('POST',`/cash/shifts/${adminShift.id}/closing`,actors.admin,{idempotencyKey:key()});
  await call('POST',`/cash/shifts/${adminShift.id}/close`,actors.admin,{countedCash:counted,retainedCash:'100',transferToAccountId:accounts.FLOW_MAIN.id,reason:'Explicit synthetic withdrawal',idempotencyKey:key()});
  const accountAfter=(await call('GET','/accounts',actors.admin)).accounts;assert.equal(accountAfter.find(a=>a.id===accounts.FLOW_PETTY.id).balance,'100.00');assert.equal(await db.transfer.count(),1);assert.equal(await db.accountMovement.count({where:{transferId:{not:null}}}),2);
  console.log('PASS: fresh MySQL financial flow, exact rounding, mixed/partial/multi-invoice collections, race, idempotence, stock, Payway pending, shared cash, differences and explicit withdrawal.');
@@ -95,12 +99,12 @@ try {
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH??'/usr/bin/chromium',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
   try{const page=await browser.newPage({viewport:{width:1440,height:1000}});await page.goto(browserOrigin);await page.getByLabel('Usuario',{exact:true}).fill('flow_seller');await page.getByLabel('Contraseña',{exact:true}).fill(password);await page.getByRole('button',{name:'Ingresar',exact:true}).click();await page.getByRole('button',{name:'Caja y turnos',exact:true}).click();
    await page.getByLabel('Caja menor',{exact:true}).selectOption(accounts.FLOW_PETTY.id);
-   await page.getByLabel('Efectivo inicial contado',{exact:true}).fill('100');await page.getByRole('button',{name:'Abrir turno',exact:true}).click();await page.getByRole('heading',{name:'Confirmar cierre de turno'}).waitFor();
+   await page.getByLabel('Efectivo inicial contado',{exact:true}).fill('100');await page.getByRole('button',{name:'Abrir turno',exact:true}).click();await page.getByRole('heading',{name:'Turno abierto de la caja'}).waitFor();
    await page.getByRole('button',{name:'Ventas',exact:true}).click();await page.getByLabel('Buscar producto o código',{exact:true}).fill('FLOW_UNIT');await page.getByRole('button',{name:'Buscar productos',exact:true}).click();await page.getByRole('button',{name:'Agregar',exact:true}).click();
    await page.getByRole('button',{name:'Calcular importe sin cobro',exact:true}).click();await page.getByText(/Importe calculado sin cobro/).waitFor();await page.getByRole('button',{name:'Agregar medio de pago',exact:true}).click();await page.getByRole('button',{name:/^Usar total calculado:/}).click();
    await page.getByRole('button',{name:'Calcular y revisar venta',exact:true}).click();await page.getByRole('heading',{name:'Revisar antes de confirmar'}).waitFor();await page.getByRole('button',{name:/^Usar total calculado:/}).click();await page.getByRole('button',{name:'Calcular y revisar venta',exact:true}).click();await page.getByRole('button',{name:'Confirmar venta',exact:true}).click();await page.getByText(/Venta .* confirmada\./).waitFor();
    assert.equal(await db.sale.count(),6);const browserReceipt=await db.paymentReceipt.findFirstOrThrow({orderBy:{id:'desc'}});assert.equal(browserReceipt.total.toFixed(2),'1900.00');
-   await page.getByRole('button',{name:'Caja y turnos',exact:true}).click();await page.getByLabel('Efectivo contado al cerrar',{exact:true}).fill('2000');await page.getByRole('button',{name:'Confirmar cierre',exact:true}).click();await page.getByRole('heading',{name:'Abrir turno',exact:true}).waitFor();
+   await page.getByRole('button',{name:'Caja y turnos',exact:true}).click();await page.getByRole('button',{name:'Empezar cierre',exact:true}).click();await page.getByLabel('Efectivo contado al cerrar',{exact:true}).fill('2000');await page.getByRole('button',{name:'Confirmar cierre',exact:true}).click();await page.getByRole('heading',{name:'Abrir turno',exact:true}).waitFor();
    console.log('PASS: Chromium opens shared cash, calculates a sale, fills/requotes discounted full cash payment, confirms once and closes seller turn.');
   }finally{await browser.close();await browserApp.close();await new Promise(r=>server.close(r));server=undefined;}
  }

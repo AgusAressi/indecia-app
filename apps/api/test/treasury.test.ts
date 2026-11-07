@@ -29,7 +29,7 @@ function databaseFixture(role = 'SELLER') {
   const actor = { id: 1n, role: { code: role } };
   const currentUser = { id: 1n, active: true, mustChangePassword: false, role: { code: role } };
   const account = { deletedAt: null as Date | null, id: 10n, code: 'CAJA_MENOR', name: 'Caja menor de prueba', kind: 'PETTY_CASH', currency: 'ARS', active: true, createdAt: new Date() };
-  let shift = { id: 20n, createdAt: new Date(), openedAt: new Date(), closedAt: null as Date | null, status: 'OPEN', openingCash: decimal('100'), expectedCash: null as Prisma.Decimal | null, countedCash: null as Prisma.Decimal | null, retainedCash: null as Prisma.Decimal | null, userId: 1n, accountId: 10n };
+  let shift = { id: 20n, createdAt: new Date(), openedAt: new Date(), closedAt: null as Date | null, status: 'OPEN', openingCash: decimal('100'), expectedCash: null as Prisma.Decimal | null, countedCash: null as Prisma.Decimal | null, retainedCash: null as Prisma.Decimal | null, userId: 1n, accountId: 10n, expectedOpeningCash: null as Prisma.Decimal | null, openingDifferenceReason: null as string | null, closingStartedAt: null as Date | null, closingStartedById: null as bigint | null, closedById: null as bigint | null };
   const operations = new Map<string, { id: bigint; requestHash: string; result: unknown; completedAt?: Date }>();
   let currentOperation = '';
   const references = { shift_account: 0, paymentComponent_account: 0, processorOpening_account: 0, settlement_account: 0, transfer_from: 0, transfer_to: 0, cashAdjustment_account: 0 };
@@ -43,7 +43,7 @@ function databaseFixture(role = 'SELLER') {
       if (!operations.has(currentOperation)) operations.set(currentOperation, { id: BigInt(operations.size + 1), requestHash: String(hash), result: null });
       return 1;
     },
-    user: { async findUnique() { return currentUser; } },
+    user: { async findUnique() { return currentUser; }, async findMany() { return [{ id: 1n, login: 'vendedora', person: { name: 'Vendedora ficticia' } }, { id: 2n, login: 'duena', person: { name: 'Dueña ficticia' } }]; } },
     operationRequest: {
       async findUniqueOrThrow() { return operations.get(currentOperation)!; },
       async update({ data }: { data: { result: unknown; completedAt: Date } }) { Object.assign(operations.get(currentOperation)!, data); return operations.get(currentOperation); },
@@ -55,20 +55,25 @@ function databaseFixture(role = 'SELLER') {
     accountMovement: {
       async aggregate() { return { _sum: { amount: movements.reduce((sum, row) => sum.plus(row.amount), decimal(0)) } }; },
       async count({ where }: { where: { openingId?: null } }) { return where.openingId === null ? movements.filter(row => row.openingId == null).length : movements.length; },
-      async create({ data }: { data: { amount: Prisma.Decimal } }) { movements.push(data); return data; },
+      async create({ data }: { data: { amount: Prisma.Decimal; shiftId?: bigint | null } }) { movements.push(data); return data; },
     },
     cashAdjustment: { async create({ data }: { data: Record<string, unknown> }) { const adjustment = { id: BigInt(adjustments.length + 1), ...data }; adjustments.push(adjustment); return adjustment; } },
-    shift: { async count() { return openShifts; }, async findUnique() { return shift; }, async findUniqueOrThrow() { return shift; }, async update({ data }: { data: Partial<typeof shift> }) { shift = { ...shift, ...data }; return shift; } },
+    shift: { async count() { return openShifts; }, async findFirst() { return null; }, async findMany() { return shift.status === 'CONFIRMED' ? [] : [shift]; }, async findUnique() { return shift; }, async findUniqueOrThrow() { return shift; }, async create({ data }: { data: Partial<typeof shift> }) { shift = { ...shift, id: 21n, status: 'OPEN', closedAt: null, expectedCash: null, countedCash: null, retainedCash: null, closingStartedAt: null, closingStartedById: null, closedById: null, ...data }; return shift; }, async update({ data }: { data: Partial<typeof shift> }) { shift = { ...shift, ...data }; return shift; } },
     auditEvent: { async create({ data }: { data: Record<string, unknown> }) { audits.push(data); return data; } },
   };
   const db = { async $transaction<T>(work: (client: typeof tx) => Promise<T>) { return work(tx); } } as unknown as PrismaClient;
-  return { db, actor, currentUser, movements, adjustments, openings, audits, operations, getShift: () => shift, account, references, setOpenShifts: (count: number) => { openShifts = count; }, setLivePayments: (count: number) => { livePayments = count; }, setLiveOutflows: (count: number) => { liveOutflows = count; } };
+  return { db, actor, currentUser, movements, adjustments, openings, audits, operations, getShift: () => shift, setShift: (data: Partial<typeof shift>) => { shift = { ...shift, ...data }; }, account, references, setOpenShifts: (count: number) => { openShifts = count; }, setLivePayments: (count: number) => { livePayments = count; }, setLiveOutflows: (count: number) => { liveOutflows = count; } };
 }
 
 test('seller closes own shift with justified difference, same retained cash, and retry creates no duplicate', async () => {
   const fixture = databaseFixture(); const store = prismaTreasuryStore(fixture.db);
   const input = { countedCash: '90.00', retainedCash: '90.00', reason: 'Diferencia física revisada', idempotencyKey: 'close-fixture-0001' };
+  // F1.2: confirmar exige el paso previo "en cierre" (M-14).
+  await assert.rejects(store.closeShift(20n, { ...input, idempotencyKey: 'close-fixture-early' }, fixture.actor as never), errorCode('SHIFT_NOT_CLOSING'));
+  const closing = await store.startClosing(20n, { idempotencyKey: 'closing-fixture-0001' }, fixture.actor as never);
+  assert.equal(closing.shift.status, 'CLOSING'); assert.equal(closing.shift.closingStartedBy?.name, 'Vendedora ficticia');
   const result = await store.closeShift(20n, input, fixture.actor as never);
+  assert.equal(result.shift.closedBy?.id, '1');
   assert.equal(result.shift.status, 'CONFIRMED'); assert.equal(result.shift.expectedCash, '100.00'); assert.equal(result.shift.countedCash, '90.00'); assert.equal(result.shift.difference, '-10.00');
   assert.equal(fixture.adjustments.length, 1); assert.equal(fixture.movements.length, 1); assert.equal(fixture.movements[0]!.amount.toString(), '-10');
   assert.deepEqual(await store.closeShift(20n, input, fixture.actor as never), result);
@@ -79,10 +84,37 @@ test('seller closes own shift with justified difference, same retained cash, and
 
 test('seller cannot withdraw during closure and a difference always needs a reason', async () => {
   const fixture = databaseFixture(); const store = prismaTreasuryStore(fixture.db);
+  await store.startClosing(20n, { idempotencyKey: 'closing-withdraw-0001' }, fixture.actor as never);
   await assert.rejects(store.closeShift(20n, { countedCash: '100', retainedCash: '50', transferToAccountId: '11', reason: 'Retiro', idempotencyKey: 'close-withdraw-0001' }, fixture.actor as never), errorCode('MANAGER_REQUIRED'));
   assert.equal(fixture.adjustments.length, 0); assert.equal(fixture.movements.length, 0);
   await assert.rejects(store.closeShift(20n, { countedCash: '90', retainedCash: '90', idempotencyKey: 'close-missing-0001' }, fixture.actor as never), errorCode('REASON_REQUIRED'));
-  assert.equal(fixture.getShift().status, 'OPEN'); assert.equal(fixture.movements.length, 0);
+  assert.equal(fixture.getShift().status, 'CLOSING'); assert.equal(fixture.movements.length, 0);
+});
+
+// F1.2 · RF-CAJ-05: quien abre (incluida la vendedora) siempre puede abrir registrando la diferencia con motivo.
+test('CA-CAJ-05: la vendedora abre con diferencia y motivo; sin motivo se rechaza; la política de cierre no la bloquea', async () => {
+  const fixture = databaseFixture(); const store = prismaTreasuryStore(fixture.db, { allowSellerDifferences: false });
+  fixture.setShift({ status: 'CONFIRMED' }); fixture.openings.push({ id: 1n }); fixture.movements.push({ amount: decimal('10000') });
+  await assert.rejects(store.openShift({ accountId: '10', openingCash: '9900', idempotencyKey: 'open-diff-0001' }, fixture.actor as never), errorCode('REASON_REQUIRED'));
+  const opened = await store.openShift({ accountId: '10', openingCash: '9900', openingDifferenceReason: 'Faltan $100 del fondo', idempotencyKey: 'open-diff-0002' }, fixture.actor as never);
+  assert.equal(opened.shift.status, 'OPEN'); assert.equal(opened.shift.expectedOpeningCash, '10000.00'); assert.equal(opened.shift.openingCash, '9900.00'); assert.equal(opened.shift.openingDifference, '-100.00');
+  assert.equal(fixture.adjustments.length, 1); assert.equal(String(fixture.adjustments[0]!.amount), '-100');
+  const movement = fixture.movements.at(-1)! as { amount: Prisma.Decimal; shiftId?: bigint | null; authorId?: bigint };
+  assert.equal(movement.amount.toString(), '-100'); assert.equal(movement.shiftId, null); assert.equal(movement.authorId, 1n);
+  // Ya hay un turno en la caja: nadie abre otro.
+  await assert.rejects(store.openShift({ accountId: '10', openingCash: '9900', idempotencyKey: 'open-diff-0003' }, fixture.actor as never), errorCode('SHIFT_ALREADY_OPEN'));
+});
+
+test('M-14: cancelar o confirmar el cierre solo lo hace quien lo empezó o administración', async () => {
+  const seller = databaseFixture(); const store = prismaTreasuryStore(seller.db);
+  seller.setShift({ status: 'CLOSING', closingStartedAt: new Date(), closingStartedById: 2n });
+  await assert.rejects(store.cancelClosing(20n, { idempotencyKey: 'cancel-other-0001' }, seller.actor as never), errorCode('CLOSING_NOT_OWNED'));
+  await assert.rejects(store.closeShift(20n, { countedCash: '100', retainedCash: '100', idempotencyKey: 'close-other-0001' }, seller.actor as never), errorCode('CLOSING_NOT_OWNED'));
+  const admin = databaseFixture('ADMIN'); const adminStore = prismaTreasuryStore(admin.db);
+  admin.setShift({ status: 'CLOSING', closingStartedAt: new Date(), closingStartedById: 2n });
+  const cancelled = await adminStore.cancelClosing(20n, { idempotencyKey: 'cancel-admin-0001' }, admin.actor as never);
+  assert.equal(cancelled.shift.status, 'OPEN'); assert.equal(cancelled.shift.closingStartedBy, null);
+  await assert.rejects(adminStore.cancelClosing(20n, { idempotencyKey: 'cancel-admin-0002' }, admin.actor as never), errorCode('SHIFT_NOT_CLOSING'));
 });
 
 test('zero opening is explicit and creates no forbidden zero account movement', async () => {

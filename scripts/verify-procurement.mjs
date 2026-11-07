@@ -107,9 +107,10 @@ try {
  await call('POST','/procurement/payments',actors.admin,mutation({supplierId,components:[{method:'TRANSFER',accountId:emptyBank.id,amount:'10'}],allocations:[{payableId:String(rawPayable1.id),amount:'10'}]}),409);
  assert.deepEqual({payments:await db.outgoingPayment.count(),movements:await db.accountMovement.count(),allocations:await db.payableAllocation.count()},rollbackCounts,'Insufficient funds rolls back the entire payment');
  await call('POST','/procurement/payments',actors.admin,mutation({supplierId,components:[{method:'TRANSFER',accountId:processor.id,amount:'10'}],allocations:[{payableId:String(rawPayable1.id),amount:'10'}]}),400);
+ await call('POST','/cash/shifts/'+shift1.id+'/closing',actors.super,{idempotencyKey:key()}); // F1.2: cierre en dos pasos
  await call('POST','/cash/shifts/'+shift1.id+'/close',actors.super,{countedCash:'900',retainedCash:'900',idempotencyKey:key()});
  const closed=await db.shift.findUniqueOrThrow({where:{id:BigInt(shift1.id)}});
- await call('POST',`/procurement/payments/${payment.id}/reverse`,actors.super,mutation(),409);
+ // F1.2 (decisión de Agus): sin turno abierto la administración ya puede revertir efectivo; acá se revierte con el turno siguiente abierto.
  const shift2=(await call('POST','/cash/shifts',actors.super,{accountId:cash.id,openingCash:'900',idempotencyKey:key()})).shift;
  const reverse=mutation({shiftId:shift2.id});
  const reversed=await call('POST',`/procurement/payments/${payment.id}/reverse`,actors.super,reverse);
