@@ -3,8 +3,8 @@ import { displayTotals, showRounding, subtractCents } from './salesPresentation'
 
 export type Product = { id: string; code: string; name: string; barcodes: string[]; active?: boolean; unit: 'UNIT' | 'KG' | 'PENDING'; price: string | null; sourceStock: string | null };
 export type CartLine = { product: Product; quantity: string; discount: string };
-export type SaleInput = { customerId?: string; businessDate?: string; saleDiscountPercent?: string; lines: { skuId: string; quantity: string; manualDiscountPercent?: string }[]; payments: { method: 'CASH' | 'TRANSFER' | 'DEBIT' | 'CREDIT' | 'QR'; accountId: string; amount: string; reference?: string; installments?: number }[] };
-export type Quote = { quoteHash: string; subtotal: string; roundingAdjustment: string; total: string; paid: string; pending: string; overpaid: string; cashDiscountEligible: boolean; lines: { skuId: string; name: string; unit: 'UNIT' | 'KG'; quantity: string; unitPrice: string; discountPercent: string; discountAmount: string; netAmount: string; stockAvailable: string; stockAfter: string; negativeStock: boolean; discountSource: string }[] };
+export type SaleInput = { customerId?: string; businessDate?: string; saleDiscountPercent?: string; lines: { skuId: string; quantity: string; manualDiscountPercent?: string }[]; payments: { method: 'CASH' | 'TRANSFER' | 'DEBIT' | 'CREDIT' | 'QR'; accountId: string; amount?: string; tendered?: string; reference?: string; installments?: number }[] };
+export type Quote = { quoteHash: string; subtotal: string; roundingAdjustment: string; total: string; paid: string; pending: string; overpaid: string; cashDiscountEligible: boolean; lines: { skuId: string; name: string; unit: 'UNIT' | 'KG'; quantity: string; unitPrice: string; discountPercent: string; discountAmount: string; netAmount: string; stockAvailable: string; stockAfter: string; negativeStock: boolean; discountSource: string }[]; payments?: { method: string; amount: string; tendered: string | null; change: string | null }[]; change?: string };
 
 /**
  * Presenta descuentos ya cotizados; no vuelve a calcular precios ni porcentajes. A 2 decimales y siempre cierra (F1.1):
@@ -56,7 +56,9 @@ export function validCart(lines: CartLine[]): boolean {
 
 /** No cotiza automáticamente mientras el usuario está completando un medio de pago. */
 export function previewPaymentsReady(payments: SaleInput['payments']): boolean {
-  return payments.every(payment => /^[1-9][0-9]{0,19}$/.test(payment.accountId) && /^\d{1,12}(?:\.\d{1,2})?$/.test(payment.amount) && /[1-9]/.test(payment.amount) && (payment.installments === undefined || (payment.method === 'CREDIT' && Number.isInteger(payment.installments) && payment.installments >= 1 && payment.installments <= 36)));
+  // F1.3: un efectivo puede venir sin importe si trae lo entregado (el servidor aplica lo que falta).
+  const positive = (value: string | undefined) => value !== undefined && /^\d{1,12}(?:\.\d{1,2})?$/.test(value) && /[1-9]/.test(value);
+  return payments.every(payment => /^[1-9][0-9]{0,19}$/.test(payment.accountId) && (positive(payment.amount) || (payment.method === 'CASH' && payment.amount === undefined && positive(payment.tendered))) && (payment.tendered === undefined || (payment.method === 'CASH' && positive(payment.tendered))) && (payment.installments === undefined || (payment.method === 'CREDIT' && Number.isInteger(payment.installments) && payment.installments >= 1 && payment.installments <= 36)));
 }
 
 export async function lookupBarcode(barcode: string, signal?: AbortSignal): Promise<Product | null> {

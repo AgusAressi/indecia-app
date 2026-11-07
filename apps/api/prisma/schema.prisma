@@ -553,6 +553,8 @@ model PaymentComponent {
   createdAt DateTime @default(now()) @db.DateTime(6)
   method PaymentMethod
   amount Decimal @db.Decimal(18,2)
+  /// F1.3 (RF-COB-03, D-7): efectivo entregado; solo en efectivo y >= amount (CHECK en la migración).
+  tenderedAmount Decimal? @db.Decimal(18,2)
   externalReference String? @db.VarChar(191)
   installments Int?
   receiptId BigInt @db.UnsignedBigInt

@@ -4,7 +4,7 @@ import { CommerceError } from './calculation.js';
 import type { Actor, CommerceOptions, ConfirmSaleInput, PaymentInput, SaleInput, CorrectionInput, SalesQuery } from './types.js';
 const identifier={type:'string',pattern:'^[1-9][0-9]{0,19}$'};
 const decimal={type:'string',pattern:'^\\d{1,12}(?:\\.\\d{1,2})?$'};
-const component={type:'object',additionalProperties:false,required:['method','accountId','amount'],properties:{method:{type:'string',enum:['CASH','TRANSFER','DEBIT','CREDIT','QR']},accountId:identifier,amount:decimal,reference:{type:'string',maxLength:191},installments:{type:'integer',minimum:1,maximum:36}}};
+const component={type:'object',additionalProperties:false,required:['method','accountId'],properties:{method:{type:'string',enum:['CASH','TRANSFER','DEBIT','CREDIT','QR']},accountId:identifier,amount:decimal,tendered:decimal,reference:{type:'string',maxLength:191},installments:{type:'integer',minimum:1,maximum:36}}};
 const line={type:'object',additionalProperties:false,required:['skuId','quantity'],properties:{skuId:identifier,quantity:{type:'string',pattern:'^\\d{1,12}(?:\\.\\d{1,3})?$'},manualDiscountPercent:{type:'string',pattern:'^\\d{1,3}(?:\\.\\d{1,6})?$'}}};
 const saleProperties={customerId:identifier,businessDate:{type:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'},saleDiscountPercent:{type:'string',pattern:'^\\d{1,3}(?:\\.\\d{1,6})?$'},lines:{type:'array',minItems:1,maxItems:100,items:line},payments:{type:'array',maxItems:10,items:component}};
 const pages={type:'object',additionalProperties:false,properties:{page:{type:'integer',minimum:1,maximum:1000000},pageSize:{type:'integer',minimum:1,maximum:100}}};
@@ -23,7 +23,7 @@ function strictBody(kind:'quote'|'sale'|'payment'|'policy'|'correction') {
   if(Array.isArray(data.lines)&&data.lines.some(value=>object(value)&&!valid(value,['skuId','quantity','manualDiscountPercent'],['skuId','quantity','manualDiscountPercent'])))return reject();
   for(const key of ['components','payments']){
    const values=data[key];
-   if(Array.isArray(values)&&values.some(value=>object(value)&&(!valid(value,['method','accountId','amount','reference','installments'],['method','accountId','amount','reference'])||(value.installments!==undefined&&(!Number.isInteger(value.installments)||typeof value.installments!=='number')))))return reject();
+   if(Array.isArray(values)&&values.some(value=>object(value)&&(!valid(value,['method','accountId','amount','tendered','reference','installments'],['method','accountId','amount','tendered','reference'])||(value.installments!==undefined&&(!Number.isInteger(value.installments)||typeof value.installments!=='number')))))return reject();
   }
   if(Array.isArray(data.allocations)&&data.allocations.some(value=>object(value)&&!valid(value,['collectibleId','amount'],['collectibleId','amount'])))return reject();
  };

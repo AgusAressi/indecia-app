@@ -73,6 +73,18 @@ try {
  const boundary=await quoteAndSell(cashBoundary,shift);assert.equal(boundary.q.total,'1172.00');assert.equal(boundary.q.cashDiscountEligible,true);assert.equal(boundary.result.sale.pending,'0.00');
  const overBody={...cashBoundary,payments:[{...cashBoundary.payments[0],amount:'1173'}]};const overQuote=await call('POST','/sales/quote',actors.seller,overBody);assert.equal(overQuote.overpaid,'1.00');
  await call('POST','/sales',actors.seller,{...overBody,shiftId:shift.id,idempotencyKey:key(),quoteHash:overQuote.quoteHash},400);
+ // F1.3 · RF-COB-03 (D-7): la vendedora carga solo lo entregado; se aplica lo que falta, el resto es vuelto y a la caja entra solo lo aplicado.
+ const centsOf=value=>BigInt(value.replace('.',''));const changeBody={lines:[{skuId:String(kg.id),quantity:'0.1'}],payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'2000'}]};
+ const beforeChange=(await call('GET','/cash/shifts/current',actors.seller)).shift.expectedCash;
+ const changeQuote=await call('POST','/sales/quote',actors.seller,changeBody);assert.equal(changeQuote.total,'1172.00');assert.equal(changeQuote.cashDiscountEligible,true);assert.equal(changeQuote.overpaid,'0.00');assert.equal(changeQuote.change,'828.00');
+ const changeInput={...changeBody,shiftId:shift.id,idempotencyKey:key(),quoteHash:changeQuote.quoteHash};const changeSale=await call('POST','/sales',actors.seller,changeInput);
+ assert.equal(changeSale.payment.change,'828.00');assert.deepEqual(changeSale.payment.components,[{method:'CASH',amount:'1172.00',tendered:'2000.00',change:'828.00'}]);
+ assert.equal((await call('POST','/sales',actors.seller,changeInput)).payment.change,'828.00','El reintento devuelve el mismo vuelto');
+ assert.equal(centsOf((await call('GET','/cash/shifts/current',actors.seller)).shift.expectedCash)-centsOf(beforeChange),117200n,'A la caja entra solo lo aplicado');
+ const changeComponent=await db.paymentComponent.findFirstOrThrow({where:{receiptId:BigInt(changeSale.payment.id)}});assert.equal(changeComponent.amount.toFixed(2),'1172.00');assert.equal(changeComponent.tenderedAmount.toFixed(2),'2000.00');
+ assert.deepEqual(changeSale.ticket.payments,[{method:'CASH',amount:'1172.00',tendered:'2000.00',change:'828.00'}]);
+ await call('POST','/sales/quote',actors.seller,{...changeBody,payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'1172',tendered:'1000'}]},400);
+ await assert.rejects(db.$executeRaw`UPDATE PaymentComponent SET tenderedAmount=1 WHERE id=${changeComponent.id}`,'El CHECK rechaza un entregado menor que lo aplicado');
  // Desde 7fd89fa la vendedora ve lo que registró hoy, aunque la fecha del comprobante sea anterior (commerce/store.ts, sales-query.ts).
  const historical=await db.sale.update({where:{id:first.result.sale.id},data:{businessDate:new Date('2025-01-01T00:00:00Z')}});const detail=(await call('GET','/sales/'+historical.id,actors.seller,undefined,200)).sale;
  // F1.1: los renglones traen el descuento exacto (bruto − neto) en notación fija, para mostrar 2 decimales que cierran.

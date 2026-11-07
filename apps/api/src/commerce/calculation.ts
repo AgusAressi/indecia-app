@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import type { Quote, QuoteLine, SaleInput } from './types.js';
+import type { ComponentInput, Quote, QuoteLine, SaleInput } from './types.js';
 // Preserve intermediates beyond the database's fifteen fractional digits.
 const Decimal = Prisma.Decimal.clone({ precision: 50, rounding: Prisma.Decimal.ROUND_HALF_UP });
 export class CommerceError extends Error { constructor(public statusCode:number,public code:string,message:string){super(message);} }
@@ -21,14 +21,45 @@ export function saleBusinessDate(value: string | undefined, today = businessDate
 export function registeredToday(createdAt: Date, today = businessDate()): boolean { return businessDate(createdAt) === today; }
 export interface PricedSku {id:string;name:string;unit:'UNIT'|'KG'|'PENDING';price:string;stock:string;}
 export function saleInputSnapshot(input: SaleInput) {
- return { customerId: input.customerId ?? null, businessDate: input.businessDate ?? null, saleDiscountPercent: input.saleDiscountPercent ?? '0', lines: input.lines.map(line => ({ skuId: line.skuId, quantity: line.quantity, manualDiscountPercent: line.manualDiscountPercent ?? '0' })), payments: input.payments.map(payment => ({ method: payment.method, accountId: payment.accountId, amount: payment.amount, reference: payment.reference ?? null, installments: payment.installments ?? null })) };
+ return { customerId: input.customerId ?? null, businessDate: input.businessDate ?? null, saleDiscountPercent: input.saleDiscountPercent ?? '0', lines: input.lines.map(line => ({ skuId: line.skuId, quantity: line.quantity, manualDiscountPercent: line.manualDiscountPercent ?? '0' })), payments: input.payments.map(payment => ({ method: payment.method, accountId: payment.accountId, amount: payment.amount ?? null, tendered: payment.tendered ?? null, reference: payment.reference ?? null, installments: payment.installments ?? null })) };
+}
+export interface ResolvedPayment { input: ComponentInput & { amount: string }; applied: Prisma.Decimal; tendered: Prisma.Decimal|null; change: Prisma.Decimal|null }
+/**
+ * F1.3 · RF-COB-03 (D-7): resuelve lo aplicado de cada medio y el vuelto.
+ * - `amount` es lo aplicado: a la caja entra solo eso. `tendered` (solo efectivo) es lo entregado; vacío = pagó justo.
+ * - Un único efectivo puede venir sin `amount`: se aplica lo que falta para `due` (sin superar lo entregado).
+ *   Así la vendedora carga solo "Entregó" y el efectivo nunca aplica de más (no hay sobrepago por el vuelto).
+ * `strict` en false sirve para evaluar escenarios (elegibilidad del descuento) sin rechazar un efectivo que no hace falta.
+ */
+export function resolvePayments(payments: ComponentInput[], due: Prisma.Decimal, strict = true): { resolved: ResolvedPayment[]; paid: Prisma.Decimal; change: Prisma.Decimal } {
+ let fixed = new Decimal(0), auto = -1;
+ payments.forEach((p, index) => {
+  if (p.tendered !== undefined && p.method !== 'CASH') bad('TENDERED_NOT_CASH', 'El importe entregado solo se registra en efectivo.');
+  const tendered = p.tendered === undefined ? null : amount(p.tendered);
+  if (p.amount === undefined) {
+   if (p.method !== 'CASH' || !tendered) bad('INVALID_AMOUNT', 'Ingresá el importe de cada medio de pago.');
+   if (auto >= 0) bad('MULTIPLE_AUTO_CASH', 'Solo un pago en efectivo puede completarse con lo que falta; ingresá el importe de los demás.');
+   auto = index;
+  } else {
+   const applied = amount(p.amount);
+   if (tendered && tendered.lt(applied)) bad('TENDERED_INSUFFICIENT', 'Lo entregado no alcanza para el importe en efectivo.');
+   fixed = fixed.plus(applied);
+  }
+ });
+ const autoApplied = auto < 0 ? null : Decimal.min(new Decimal(payments[auto]!.tendered!), Decimal.max(due.minus(fixed), 0));
+ if (strict && autoApplied && autoApplied.lte(0)) bad('PAYMENT_ALREADY_COVERED', 'Los otros medios ya cubren el total: quitá el pago en efectivo.');
+ const resolved = payments.map((p, index): ResolvedPayment => {
+  const applied = index === auto ? autoApplied! : new Decimal(p.amount!);
+  const tendered = p.method === 'CASH' ? (p.tendered === undefined ? applied : new Decimal(p.tendered)) : null;
+  return { input: { ...p, amount: cents(applied) }, applied, tendered, change: tendered ? tendered.minus(applied) : null };
+ });
+ return { resolved, paid: resolved.reduce((sum, r) => sum.plus(r.applied), new Decimal(0)), change: resolved.reduce((sum, r) => sum.plus(r.change ?? 0), new Decimal(0)) };
 }
 export function calculateQuote(input:SaleInput,skus:PricedSku[],listPercent:string,cashPercent:string):Quote {
  saleBusinessDate(input.businessDate);
  if(!input.lines.length||input.lines.length>100)bad('INVALID_LINES','La venta debe tener entre uno y cien renglones.');
  if(new Set(input.lines.map(l=>l.skuId)).size!==input.lines.length)bad('DUPLICATE_SKU','Agrupá las cantidades del mismo producto en un renglón.');
  const lookup=new Map(skus.map(s=>[s.id,s]));const list=percent(listPercent),cash=percent(cashPercent),saleDiscount=percent(input.saleDiscountPercent??'0');
- const paid=input.payments.reduce((sum,p)=>sum.plus(amount(p.amount)),new Decimal(0));
  const allCash=input.payments.length>0&&input.payments.every(p=>p.method==='CASH'||p.method==='TRANSFER');
  function lines(useCash:boolean):QuoteLine[]{return input.lines.map(line=>{
   const sku=lookup.get(line.skuId);if(!sku)bad('PRODUCT_UNAVAILABLE','Uno de los productos no está disponible.');
@@ -45,12 +76,15 @@ export function calculateQuote(input:SaleInput,skus:PricedSku[],listPercent:stri
   return {skuId:sku!.id,name:sku!.name,unit:sku!.unit as 'UNIT'|'KG',quantity:quantity.toString(),unitPrice:price.toString(),discountPercent:discount.toString(),discountAmount:discountAmount.toString(),netAmount:net.toString(),stockAvailable:stock.toString(),stockAfter:after.toString(),negativeStock:after.lt(0),discountSource:source};
  });}
  const candidate=lines(true),candidateNet=candidate.reduce((s,l)=>s.plus(l.netAmount),new Decimal(0)),candidateTotal=candidateNet.toDecimalPlaces(0,Prisma.Decimal.ROUND_DOWN);
- const eligible=allCash&&paid.gte(candidateTotal);const calculated=eligible?candidate:lines(false);
+ // D-5/F1.3: la elegibilidad del descuento por medio se mide con lo APLICADO, nunca con lo entregado.
+ const candidatePaid=allCash?resolvePayments(input.payments,candidateTotal,false).paid:new Decimal(0);
+ const eligible=allCash&&candidatePaid.gte(candidateTotal);const calculated=eligible?candidate:lines(false);
  // RN-VEN-01: el total se redondea una sola vez, siempre hacia abajo (a favor del cliente). Elegibilidad y total usan el mismo criterio.
  const subtotal=calculated.reduce((s,l)=>s.plus(l.netAmount),new Decimal(0)),total=subtotal.toDecimalPlaces(0,Prisma.Decimal.ROUND_DOWN);
  if(total.gt('999999999999.99'))bad('SALE_TOO_LARGE','El total supera el límite admitido.');
+ const payment=resolvePayments(input.payments,total),paid=payment.paid;
  const pending=Decimal.max(total.minus(paid),0),overpaid=Decimal.max(paid.minus(total),0);
- const quote={subtotal:subtotal.toString(),roundingAdjustment:total.minus(subtotal).toString(),total:cents(total),paid:cents(paid),pending:cents(pending),overpaid:cents(overpaid),lines:calculated,cashDiscountEligible:eligible};
+ const quote={subtotal:subtotal.toString(),roundingAdjustment:total.minus(subtotal).toString(),total:cents(total),paid:cents(paid),pending:cents(pending),overpaid:cents(overpaid),lines:calculated,cashDiscountEligible:eligible,payments:payment.resolved.map(r=>({method:r.input.method,amount:cents(r.applied),tendered:r.tendered?cents(r.tendered):null,change:r.change?cents(r.change):null})),change:cents(payment.change)};
  const quoteHash=createHash('sha256').update(JSON.stringify({input:saleInputSnapshot(input),list:list.toString(),cash:cash.toString(),subtotal:quote.subtotal,total:quote.total,roundingAdjustment:quote.roundingAdjustment,lines:calculated.map(({stockAvailable:_a,stockAfter:_b,negativeStock:_c,...line})=>line)})).digest('hex');
  return {quoteHash,...quote};
 }
