@@ -55,3 +55,8 @@ Pendientes Payway: migración real el día anterior al uso en local; no son requ
 [ABM y correcciones auditadas](24-abm-y-correcciones.md).
 
 [Compras, recepciones, proveedores y gastos/pagos](25-compras-recepciones-proveedores-gastos-pagos.md).
+
+## Diseño del TP1 (fuente de verdad desde el 06/11/2026)
+
+- [Diseño completo del TP1](tp1/README.md): requisitos, lógica, datos, arquitectura, interfaz, seguridad y decisiones D-001 a D-026. Si contradice un documento anterior, prevalece el TP1 (ver `CLAUDE.md`).
+- [Especificación visual](../DESIGN.md).
