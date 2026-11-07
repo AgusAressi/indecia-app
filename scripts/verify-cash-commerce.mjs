@@ -19,6 +19,8 @@ const password = randomBytes(24).toString('hex');
 const key = () => 'flow-' + randomBytes(16).toString('hex');
 const app = buildApp({ checkDatabase: async()=>{await db.role.count();}, auth:{store:prismaAuthStore(db),publicOrigin:origin,secureCookies:false},treasury:prismaTreasuryStore(db),commerce:prismaCommerceStore(db),products:prismaProductsStore(db) });
 const accounts = {}; let server;
+// D-27 (conteo a ciegas): primero se declara lo contado y se abre con el esperado que devolvió el servidor.
+async function blindOpening(actor, accountId, openingCash) { const seen = await call('POST', '/cash/shifts/opening-count', actor, { accountId, openingCash, idempotencyKey: key() }); return { accountId, openingCash, expectedOpeningCash: seen.expectedOpeningCash, idempotencyKey: key() }; }
 async function call(method, path, actor, body, expected = 200) {
  const response = await app.inject({method,url:path,remoteAddress:'127.60.61.62',headers:{origin,...(actor?{cookie:actor.cookie,'x-csrf-token':actor.csrfToken}:{})},...(body===undefined?{}:{payload:body})});
  if(response.statusCode!==expected)throw new Error(`${method} ${path}: expected ${expected}, received ${response.statusCode}, code ${response.json().code??'none'}`);
@@ -37,12 +39,12 @@ try {
  await account('FLOW_PETTY','PETTY_CASH','10000.00');await account('FLOW_MAIN','MAIN_CASH','1000.00');await account('FLOW_MP','BANK','0.00');await account('FLOW_BICA','BANK','0.00');await account('FLOW_PAYWAY','PROCESSOR_PENDING','0.00');
  assert.equal(await db.accountMovement.count({where:{accountId:BigInt(accounts.FLOW_MP.id)}}),0,'Explicit zero opening creates no zero movement');
  await call('POST',`/accounts/${accounts.FLOW_MP.id}/opening`,actors.super,{amount:'0',cutoff:new Date().toISOString(),idempotencyKey:key()},409);
- const superOpen={accountId:accounts.FLOW_PETTY.id,openingCash:'10000',idempotencyKey:key()};const initial=await call('POST','/cash/shifts',actors.super,superOpen);assert.equal((await call('POST','/cash/shifts',actors.super,superOpen)).shift.id,initial.shift.id);
- await call('POST','/cash/shifts',actors.seller,{accountId:accounts.FLOW_PETTY.id,openingCash:'10000',idempotencyKey:key()},409);
+ const superOpen=await blindOpening(actors.super,accounts.FLOW_PETTY.id,'10000');const initial=await call('POST','/cash/shifts',actors.super,superOpen);assert.equal((await call('POST','/cash/shifts',actors.super,superOpen)).shift.id,initial.shift.id);
+ await call('POST','/cash/shifts/opening-count',actors.seller,{accountId:accounts.FLOW_PETTY.id,openingCash:'10000',idempotencyKey:key()},409);
  // F1.2 (M-14): el cierre es en dos pasos: empezar (en cierre) y confirmar.
  await call('POST',`/cash/shifts/${initial.shift.id}/closing`,actors.super,{idempotencyKey:key()});
  await call('POST',`/cash/shifts/${initial.shift.id}/close`,actors.super,{countedCash:'10000',retainedCash:'10000',idempotencyKey:key()});
- const shift=(await call('POST','/cash/shifts',actors.seller,{accountId:accounts.FLOW_PETTY.id,openingCash:'10000',idempotencyKey:key()})).shift;
+ const shift=(await call('POST','/cash/shifts',actors.seller,await blindOpening(actors.seller,accounts.FLOW_PETTY.id,'10000'))).shift;
  await call('POST','/cash/transfers',actors.seller,{fromAccountId:accounts.FLOW_PETTY.id,toAccountId:accounts.FLOW_MAIN.id,amount:'1',shiftId:shift.id,reason:'Forbidden withdrawal',idempotencyKey:key()},403);
  const list=await db.priceList.create({data:{name:'Flow 5%',discountPercent:'5',surchargePercent:'0'}});const person=await db.person.create({data:{name:'Flow Customer'}});const customer=await db.customer.create({data:{personId:person.id,creditEnabled:true,priceListId:list.id}});
  const unit=await db.sku.create({data:{code:'FLOW_UNIT',unit:'UNIT',sourceStock:'2.5000',sourceCost:'500',product:{create:{name:'Flow Unit Product'}},basePrice_sku:{create:{amount:'2000',validFrom:new Date(Date.now()-60000)}}}});
@@ -85,7 +87,7 @@ try {
  await call('POST',`/cash/shifts/${shift.id}/close`,actors.seller,{countedCash:counted,retainedCash:counted,idempotencyKey:key()},400);
  const closeInput={countedCash:counted,retainedCash:counted,reason:'Synthetic difference of one peso',idempotencyKey:key()};const closed=await call('POST',`/cash/shifts/${shift.id}/close`,actors.seller,closeInput);assert.equal(closed.shift.difference,'-1.00');assert.equal((await call('POST',`/cash/shifts/${shift.id}/close`,actors.seller,closeInput)).shift.id,shift.id);
  await call('POST','/sales',actors.seller,{...staleBody,shiftId:shift.id,idempotencyKey:key(),quoteHash:stale.quoteHash},409);
- const adminShift=(await call('POST','/cash/shifts',actors.admin,{accountId:accounts.FLOW_PETTY.id,openingCash:counted,idempotencyKey:key()})).shift;
+ const adminShift=(await call('POST','/cash/shifts',actors.admin,await blindOpening(actors.admin,accounts.FLOW_PETTY.id,counted))).shift;
  await call('POST',`/cash/shifts/${adminShift.id}/closing`,actors.admin,{idempotencyKey:key()});
  await call('POST',`/cash/shifts/${adminShift.id}/close`,actors.admin,{countedCash:counted,retainedCash:'100',transferToAccountId:accounts.FLOW_MAIN.id,reason:'Explicit synthetic withdrawal',idempotencyKey:key()});
  const accountAfter=(await call('GET','/accounts',actors.admin)).accounts;assert.equal(accountAfter.find(a=>a.id===accounts.FLOW_PETTY.id).balance,'100.00');assert.equal(await db.transfer.count(),1);assert.equal(await db.accountMovement.count({where:{transferId:{not:null}}}),2);
@@ -99,7 +101,7 @@ try {
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH??'/usr/bin/chromium',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
   try{const page=await browser.newPage({viewport:{width:1440,height:1000}});await page.goto(browserOrigin);await page.getByLabel('Usuario',{exact:true}).fill('flow_seller');await page.getByLabel('Contraseña',{exact:true}).fill(password);await page.getByRole('button',{name:'Ingresar',exact:true}).click();await page.getByRole('button',{name:'Caja y turnos',exact:true}).click();
    await page.getByLabel('Caja menor',{exact:true}).selectOption(accounts.FLOW_PETTY.id);
-   await page.getByLabel('Efectivo inicial contado',{exact:true}).fill('100');await page.getByRole('button',{name:'Abrir turno',exact:true}).click();await page.getByRole('heading',{name:'Turno abierto de la caja'}).waitFor();
+   await page.getByLabel('Efectivo inicial contado',{exact:true}).fill('100');await page.getByRole('button',{name:'Ver diferencia',exact:true}).click();await page.getByText('Sin diferencia',{exact:true}).waitFor();await page.getByRole('button',{name:'Abrir turno',exact:true}).click();await page.getByRole('heading',{name:'Turno abierto de la caja'}).waitFor();
    await page.getByRole('button',{name:'Ventas',exact:true}).click();await page.getByLabel('Buscar producto o código',{exact:true}).fill('FLOW_UNIT');await page.getByRole('button',{name:'Buscar productos',exact:true}).click();await page.getByRole('button',{name:'Agregar',exact:true}).click();
    await page.getByRole('button',{name:'Calcular importe sin cobro',exact:true}).click();await page.getByText(/Importe calculado sin cobro/).waitFor();await page.getByRole('button',{name:'Agregar medio de pago',exact:true}).click();await page.getByRole('button',{name:/^Usar total calculado:/}).click();
    await page.getByRole('button',{name:'Calcular y revisar venta',exact:true}).click();await page.getByRole('heading',{name:'Revisar antes de confirmar'}).waitFor();await page.getByRole('button',{name:/^Usar total calculado:/}).click();await page.getByRole('button',{name:'Calcular y revisar venta',exact:true}).click();await page.getByRole('button',{name:'Confirmar venta',exact:true}).click();await page.getByText(/Venta .* confirmada\./).waitFor();

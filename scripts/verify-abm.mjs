@@ -19,6 +19,8 @@ const key = () => `abm-${randomBytes(12).toString('hex')}`;
 const reason = 'Synthetic ABM integration verification';
 const app = buildApp({ checkDatabase: async () => {}, auth: { store: prismaAuthStore(db), publicOrigin: origin, secureCookies: false }, people: prismaPeopleStore(db), products: prismaProductsStore(db), treasury: prismaTreasuryStore(db), commerce: prismaCommerceStore(db), correctionDatabase: db });
 const actors = {};
+// D-27 (conteo a ciegas): primero se declara lo contado y se abre con el esperado que devolvió el servidor.
+async function blindOpening(actor, accountId, openingCash) { const seen = await call('POST', '/cash/shifts/opening-count', actor, { accountId, openingCash, idempotencyKey: key() }); return { accountId, openingCash, expectedOpeningCash: seen.expectedOpeningCash, idempotencyKey: key() }; }
 async function call(method, path, actor, body, expected = 200) {
   const response = await app.inject({ method, url: path, remoteAddress: '127.62.63.64', headers: { origin, ...(actor ? { cookie: actor.cookie, 'x-csrf-token': actor.csrfToken } : {}) }, ...(body === undefined ? {} : { payload: body }) });
   assert.equal(response.statusCode, expected, `${method} ${path}: ${response.body}`);
@@ -114,7 +116,7 @@ try {
   assert(await db.auditEvent.count({ where: { entity: 'Account', entityId: bica.id, reason } }) >= 4);
   // A closed financial period stays immutable: corrections post into a new open shift.
   const cash = await account('ABM_CASH', 'PETTY_CASH', '100');
-  const shift1 = (await call('POST', '/cash/shifts', actors.super, { accountId: cash.id, openingCash: '100', idempotencyKey: key() })).shift;
+  const shift1 = (await call('POST', '/cash/shifts', actors.super, await blindOpening(actors.super, cash.id, '100'))).shift;
   await db.warehouse.upsert({ where: { name: 'Depósito principal' }, create: { name: 'Depósito principal' }, update: {} });
   const correctionSku = (await call('POST', '/products', actors.admin, { code: 'ABM_CORRECT', name: 'ABM correction product', unit: 'UNIT', price: '10', reason }, 201)).product;
   const saleInput = { lines: [{ skuId: correctionSku.id, quantity: '1' }], payments: [{ method: 'CASH', accountId: cash.id, amount: '10' }] };
@@ -127,7 +129,7 @@ try {
   await call('POST', `/cash/shifts/${shift1.id}/close`, actors.super, { countedCash: '110', retainedCash: '110', idempotencyKey: key() });
   const closedSnapshot = await db.shift.findUniqueOrThrow({ where: { id: BigInt(shift1.id) } });
   // F1.2 (decisión de Agus): sin turno abierto la administración ya puede devolver efectivo; acá se devuelve con el turno siguiente abierto.
-  const shift2 = (await call('POST', '/cash/shifts', actors.super, { accountId: cash.id, openingCash: '110', idempotencyKey: key() })).shift;
+  const shift2 = (await call('POST', '/cash/shifts', actors.super, await blindOpening(actors.super, cash.id, '110'))).shift;
   const reversal = { reason, idempotencyKey: key(), shiftId: shift2.id };
   await call('POST', `/payments/${paymentId}/reverse`, actors.seller, reversal, 403);
   const reversed = await call('POST', `/payments/${paymentId}/reverse`, actors.super, reversal);

@@ -54,10 +54,24 @@ try {
   customer = await db.customer.create({ data: { personId: person.id, creditEnabled: true } });
 
   // CA-CAJ-05 · Apertura con esperado = saldo de la caja; la diferencia se registra con motivo y no bloquea.
+  // D-27 · Conteo a ciegas: sin turno no se informa el esperado; se ve recién al declarar lo contado.
+  const pettyId = accounts.SH_PETTY.id;
   const before = await call('GET', '/cash/shifts/current', actors.seller);
-  assert.equal(before.shift, null); assert.equal(before.account.expectedOpeningCash, '10000.00');
-  await call('POST', '/cash/shifts', actors.seller, { accountId: accounts.SH_PETTY.id, openingCash: '9900', idempotencyKey: key() }, 400, 'REASON_REQUIRED');
-  const openInput = { accountId: accounts.SH_PETTY.id, openingCash: '9900', openingDifferenceReason: 'Faltan $100 del fondo (ficticio)', idempotencyKey: key() };
+  assert.equal(before.shift, null); assert.equal(before.account.id, pettyId); assert.equal(before.account.expectedOpeningCash, undefined);
+  await call('POST', '/cash/shifts', actors.seller, { accountId: pettyId, openingCash: '9900', idempotencyKey: key() }, 400);
+  // Sin conteo declarado, acertar o no el esperado da la misma respuesta (no es un oráculo del saldo).
+  for (const guess of ['10000', '1234']) await call('POST', '/cash/shifts', actors.seller, { accountId: pettyId, openingCash: '9900', expectedOpeningCash: guess, openingDifferenceReason: 'Sin declarar (ficticio)', idempotencyKey: key() }, 409, 'OPENING_COUNT_NOT_DECLARED');
+  const firstCount = await call('POST', '/cash/shifts/opening-count', actors.seller, { accountId: pettyId, openingCash: '9800', idempotencyKey: key() });
+  assert.equal(firstCount.expectedOpeningCash, '10000.00'); assert.equal(firstCount.difference, '-200.00');
+  // Recontar se permite; cada conteo declarado queda auditado y se abre con el último.
+  const recount = await call('POST', '/cash/shifts/opening-count', actors.seller, { accountId: pettyId, openingCash: '9900', idempotencyKey: key() });
+  assert.equal(recount.difference, '-100.00');
+  await call('POST', '/cash/shifts', actors.seller, { accountId: pettyId, openingCash: '9800', expectedOpeningCash: '10000.00', openingDifferenceReason: 'Primer conteo (ficticio)', idempotencyKey: key() }, 409, 'OPENING_COUNT_NOT_DECLARED');
+  await call('POST', '/cash/shifts', actors.admin, { accountId: pettyId, openingCash: '9900', expectedOpeningCash: '10000.00', openingDifferenceReason: 'Conteo ajeno (ficticio)', idempotencyKey: key() }, 409, 'OPENING_COUNT_NOT_DECLARED');
+  const declaredCounts = await db.auditEvent.findMany({ where: { action: 'cash.shift.opening_count_declared', entity: 'Account', entityId: String(pettyId) }, orderBy: { id: 'asc' } });
+  assert.deepEqual(declaredCounts.map(event => [event.actorId, event.changes.openingCash, event.changes.expectedOpeningCash]), [[actors.seller.id, '9800.00', '10000.00'], [actors.seller.id, '9900.00', '10000.00']]);
+  await call('POST', '/cash/shifts', actors.seller, { accountId: pettyId, openingCash: '9900', expectedOpeningCash: '10000.00', idempotencyKey: key() }, 400, 'REASON_REQUIRED');
+  const openInput = { accountId: pettyId, openingCash: '9900', expectedOpeningCash: '10000.00', openingDifferenceReason: 'Faltan $100 del fondo (ficticio)', idempotencyKey: key() };
   const opened = (await call('POST', '/cash/shifts', actors.seller, openInput)).shift;
   assert.equal((await call('POST', '/cash/shifts', actors.seller, openInput)).shift.id, opened.id, 'Reintento de apertura sin duplicar');
   assert.equal(opened.expectedOpeningCash, '10000.00'); assert.equal(opened.openingCash, '9900.00'); assert.equal(opened.openingDifference, '-100.00'); assert.equal(opened.expectedCash, '9900.00');
@@ -66,7 +80,7 @@ try {
   const openingMovement = await db.accountMovement.findFirstOrThrow({ where: { adjustmentId: openingAdjustment.id } });
   assert.equal(openingMovement.shiftId, null); assert.equal(openingMovement.authorId, actors.seller.id);
   assert.equal(await balance(accounts.SH_PETTY.id), '9900.00');
-  await call('POST', '/cash/shifts', actors.admin, { accountId: accounts.SH_PETTY.id, openingCash: '9900', idempotencyKey: key() }, 409, 'SHIFT_ALREADY_OPEN');
+  await call('POST', '/cash/shifts/opening-count', actors.admin, { accountId: accounts.SH_PETTY.id, openingCash: '9900', idempotencyKey: key() }, 409, 'SHIFT_ALREADY_OPEN');
 
   // CA-CAJ-04 · La dueña vende en el turno que abrió la vendedora y queda como autora.
   const ownerSale = await sell(cashBody('2000', String(customer.id)), opened.id, actors.admin);
@@ -139,7 +153,7 @@ try {
   assert.equal(reversalMovement.shiftId, null); assert.equal(reversalMovement.authorId, actors.admin.id);
   const afterReversal = (BigInt(expected.split('.')[0]) - 2000n).toString() + '.00';
   assert.equal(await balance(accounts.SH_PETTY.id), afterReversal);
-  assert.equal((await call('GET', '/cash/shifts/current', actors.seller)).account.expectedOpeningCash, afterReversal);
+  assert.equal((await call('POST', '/cash/shifts/opening-count', actors.vendedora2, { accountId: accounts.SH_PETTY.id, openingCash: afterReversal, idempotencyKey: key() })).expectedOpeningCash, afterReversal);
   // Si el esperado cambió desde que se mostró, la apertura no registra una diferencia que quien abre no vio.
   await call('POST', '/cash/shifts', actors.vendedora2, { accountId: accounts.SH_PETTY.id, openingCash: afterReversal, expectedOpeningCash: expected, idempotencyKey: key() }, 409, 'OPENING_EXPECTED_CHANGED');
   const next = (await call('POST', '/cash/shifts', actors.vendedora2, { accountId: accounts.SH_PETTY.id, openingCash: afterReversal, expectedOpeningCash: afterReversal, idempotencyKey: key() })).shift;
@@ -158,6 +172,8 @@ try {
   assert.equal(sellerView.countedCash, null); assert.equal(sellerView.retainedCash, null); assert.equal(sellerView.difference, null);
   const adminView = (await call('GET', '/cash/shifts', actors.admin)).shifts.find(item => item.id === next.id);
   assert.equal(adminView.retainedCash, '1000.00');
+  // D-27 · Un conteo declarado antes de un turno anterior no sirve para abrir el siguiente (se ata por id de turno, no por hora).
+  await call('POST', '/cash/shifts', actors.seller, { accountId: pettyId, openingCash: '9900', expectedOpeningCash: '10000.00', openingDifferenceReason: 'Conteo viejo (ficticio)', idempotencyKey: key() }, 409, 'OPENING_COUNT_NOT_DECLARED');
 
   console.log('PASS: turno compartido (MySQL): apertura con diferencia y motivo, venta de la dueña en el turno de la vendedora, 20 cobros concurrentes, carrera con el cierre, efectivo rechazado en cierre y tarjeta aceptada, cancelar/confirmar con permisos, idempotencia y devolución sin turno.');
 } finally { await app.close(); await db.$disconnect(); }

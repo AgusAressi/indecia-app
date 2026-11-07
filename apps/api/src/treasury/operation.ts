@@ -17,7 +17,7 @@ export async function runOperation<T>(db: PrismaClient, actor: { id: bigint; rol
     await tx.$queryRaw`SELECT id FROM User WHERE id = ${actor.id} FOR UPDATE`;
     const current = await tx.user.findUnique({ where: { id: actor.id }, include: { role: true } });
     if (!current?.active || current.mustChangePassword || !isRole(current.role.code)) throw new DomainError(403, 'ACCOUNT_NOT_ALLOWED', 'La cuenta no puede realizar esta operación.');
-    const permission = requiredPermission ?? ({ 'account.create':'config.manage', 'account.opening':'config.manage', 'shift.open':'shifts.open.own', 'shift.close':'shifts.close.own', 'shift.closing.start':'shifts.close.own', 'shift.closing.cancel':'shifts.close.own', 'account.transfer':'treasury.manage', 'shift.adjust':'treasury.manage' } as Record<string,string>)[action];
+    const permission = requiredPermission ?? ({ 'account.create':'config.manage', 'account.opening':'config.manage', 'shift.open':'shifts.open.own', 'shift.opening.count':'shifts.open.own','shift.close':'shifts.close.own', 'shift.closing.start':'shifts.close.own', 'shift.closing.cancel':'shifts.close.own', 'account.transfer':'treasury.manage', 'shift.adjust':'treasury.manage' } as Record<string,string>)[action];
     if (!permission || !permissionsByRole[current.role.code].includes(permission)) throw new DomainError(403, 'OPERATION_PERMISSION_REQUIRED', 'No tenés permiso para esta operación.');
     await tx.$executeRaw`INSERT INTO OperationRequest (actorId, action, requestKey, requestHash) VALUES (${actor.id}, ${action}, ${key}, ${hash}) ON DUPLICATE KEY UPDATE id=id`;
     const request = await tx.operationRequest.findUniqueOrThrow({ where: { actorId_action_requestKey: { actorId: actor.id, action, requestKey: key } } });

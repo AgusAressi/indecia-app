@@ -78,9 +78,30 @@ Lo que no se pudo mirar: el panel no estaba visible, así que no hay capturas. S
     - la caja en cierre no se deshabilita.
   - **Riesgo residual:** con el turno compartido, todo se atribuye a la sesión abierta en el mostrador. El cierre de sesión al confirmar la caja es F3.8 (D-26); R-SEG-05 sigue en 6 hasta entonces.
 
-## Para que decida Agus
-1. **¿Conteo a ciegas al abrir?** Hoy quien abre ve el efectivo esperado **antes** de contar (RF-CAJ-05 lo muestra). Seguridad advierte que así el conteo no es independiente. La alternativa es mostrar el esperado recién después de cargar lo contado.
-2. **Diferencias de apertura en un informe.** Una diferencia de apertura puede reflejar un faltante del cierre anterior. La auditoría ya guarda el turno anterior y quién lo cerró. ¿Las mostramos junto con las de cierre en un informe de administración? Sería un informe de la Fase 3 o de prioridad 2.
+## Decisiones de Agus al revisar
+1. **Conteo a ciegas al abrir: sí (D-27).** Se implementó como ajuste de F1.2, en un commit propio (ver abajo).
+2. **Diferencias de apertura en un informe: sí (D-28).** Van en la Fase 3 (F3.9), junto con las de cierre.
+3. **No se usa en el local hasta F3.8** (D-26).
+
+## Ajuste · Conteo a ciegas (D-27)
+- `GET /cash/shifts/current` sin turno ya no devuelve el esperado.
+- Nueva `POST /cash/shifts/opening-count` (V A S): bloquea la caja, audita el conteo declarado (`cash.shift.opening_count_declared`) y recién ahí devuelve el esperado y la diferencia.
+- Se puede **recontar**: cada conteo queda en la auditoría con autor y hora.
+- `POST /cash/shifts` exige el esperado visto (409 `OPENING_EXPECTED_CHANGED` si cambió) y que lo contado sea el **último conteo declarado por esa persona** desde el turno anterior (409 `OPENING_COUNT_NOT_DECLARED`). Así ningún conteo que vio el esperado queda sin auditar.
+- Pantalla: "Efectivo contado" → "Ver diferencia" → motivo si hay diferencia → "Abrir turno" o "Recontar".
+- **Verificación:**
+  - typecheck OK; `npm test`: API 101 OK, web 27 OK;
+  - `verify-shared-shift` (sin esperado antes de contar, recuento auditado, conteo viejo o ajeno → 409), `verify-cash-commerce`, `verify-abm`, `verify-procurement` y `verify-auth`: todos PASS en MySQL desechable;
+  - navegador: el esperado no aparece antes de contar; recontar funciona; abre con motivo; sin scroll horizontal en el celular.
+- **Revisiones del ajuste** (`revisor`: aprobado con cambios; `seguridad`: sin bloqueantes). Lo aplicado:
+  - Sin un conteo declarado, abrir da siempre `OPENING_COUNT_NOT_DECLARED`, se mande el esperado que se mande. Antes, la diferencia entre ese error y `OPENING_EXPECTED_CHANGED` permitía adivinar el saldo sin dejar rastro.
+  - El esperado que se registra al abrir es el del conteo auditado y tiene que seguir siendo el saldo actual.
+  - El conteo se ata al último turno de la caja **por id, no por hora**: así no depende de que Node y MySQL tengan el mismo reloj o la misma zona horaria. Un conteo de antes del turno anterior no sirve (está probado en `verify-shared-shift`).
+  - "Recontar" vacía el campo.
+- **Limitación aceptada (seguridad M-1):** el conteo a ciegas protege el traspaso de la caja entre personas. A quien estuvo en el turno anterior no le oculta el esperado. Por ejemplo, el historial deja ver el `expectedCash` de un turno que esa persona abrió y que cerró otra sin retiro y sin diferencia. El dato es del propio turno de la vendedora; no es N2.
+- **Para más adelante:**
+  - índice `(action, entity, entityId)` en `AuditEvent` si la tabla crece (`datos-migraciones`);
+  - mostrar la cantidad de recuentos de cada apertura (F3.9).
 
 ## Pendiente de llevar al diseño (en `../2026-11-tp2-fase-0/dudas.md`)
 - `06` §4: rutas nuevas y `shiftId` opcional.

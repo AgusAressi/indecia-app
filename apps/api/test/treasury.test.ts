@@ -59,7 +59,7 @@ function databaseFixture(role = 'SELLER') {
     },
     cashAdjustment: { async create({ data }: { data: Record<string, unknown> }) { const adjustment = { id: BigInt(adjustments.length + 1), ...data }; adjustments.push(adjustment); return adjustment; } },
     shift: { async count() { return openShifts; }, async findFirst() { return null; }, async findMany() { return shift.status === 'CONFIRMED' ? [] : [shift]; }, async findUnique() { return shift; }, async findUniqueOrThrow() { return shift; }, async create({ data }: { data: Partial<typeof shift> }) { shift = { ...shift, id: 21n, status: 'OPEN', closedAt: null, expectedCash: null, countedCash: null, retainedCash: null, closingStartedAt: null, closingStartedById: null, closedById: null, ...data }; return shift; }, async update({ data }: { data: Partial<typeof shift> }) { shift = { ...shift, ...data }; return shift; } },
-    auditEvent: { async create({ data }: { data: Record<string, unknown> }) { audits.push(data); return data; } },
+    auditEvent: { async create({ data }: { data: Record<string, unknown> }) { audits.push(data); return data; }, async findFirst({ where }: { where: Record<string, unknown> }) { return [...audits].reverse().find(row => row.action === where.action && row.entityId === where.entityId && row.actorId === where.actorId) ?? null; } },
   };
   const db = { async $transaction<T>(work: (client: typeof tx) => Promise<T>) { return work(tx); } } as unknown as PrismaClient;
   return { db, actor, currentUser, movements, adjustments, openings, audits, operations, getShift: () => shift, setShift: (data: Partial<typeof shift>) => { shift = { ...shift, ...data }; }, account, references, setOpenShifts: (count: number) => { openShifts = count; }, setLivePayments: (count: number) => { livePayments = count; }, setLiveOutflows: (count: number) => { liveOutflows = count; } };
@@ -95,14 +95,27 @@ test('seller cannot withdraw during closure and a difference always needs a reas
 test('CA-CAJ-05: la vendedora abre con diferencia y motivo; sin motivo se rechaza; la política de cierre no la bloquea', async () => {
   const fixture = databaseFixture(); const store = prismaTreasuryStore(fixture.db, { allowSellerDifferences: false });
   fixture.setShift({ status: 'CONFIRMED' }); fixture.openings.push({ id: 1n }); fixture.movements.push({ amount: decimal('10000') });
-  await assert.rejects(store.openShift({ accountId: '10', openingCash: '9900', idempotencyKey: 'open-diff-0001' }, fixture.actor as never), errorCode('REASON_REQUIRED'));
-  const opened = await store.openShift({ accountId: '10', openingCash: '9900', openingDifferenceReason: 'Faltan $100 del fondo', idempotencyKey: 'open-diff-0002' }, fixture.actor as never);
+  // D-27 · Conteo a ciegas: sin declarar lo contado no se abre; al declararlo se ve el esperado y queda auditado.
+  // Sin conteo declarado la respuesta no depende del esperado enviado: no sirve como oráculo del saldo.
+  await assert.rejects(store.openShift({ accountId: '10', openingCash: '9900', expectedOpeningCash: '10000', openingDifferenceReason: 'Sin declarar', idempotencyKey: 'open-diff-0000' }, fixture.actor as never), errorCode('OPENING_COUNT_NOT_DECLARED'));
+  await assert.rejects(store.openShift({ accountId: '10', openingCash: '9900', expectedOpeningCash: '1234', openingDifferenceReason: 'Sin declarar', idempotencyKey: 'open-diff-0004' }, fixture.actor as never), errorCode('OPENING_COUNT_NOT_DECLARED'));
+  const first = await store.declareOpeningCount({ accountId: '10', openingCash: '9800', idempotencyKey: 'count-0001' }, fixture.actor as never);
+  assert.deepEqual(first, { expectedOpeningCash: '10000.00', openingCash: '9800.00', difference: '-200.00' });
+  const recount = await store.declareOpeningCount({ accountId: '10', openingCash: '9900', idempotencyKey: 'count-0002' }, fixture.actor as never);
+  assert.equal(recount.difference, '-100.00');
+  assert.deepEqual(fixture.audits.filter(row => row.action === 'cash.shift.opening_count_declared').map(row => (row.changes as { openingCash: string }).openingCash), ['9800.00', '9900.00']);
+  // Se abre con el último conteo declarado, no con uno anterior.
+  await assert.rejects(store.openShift({ accountId: '10', openingCash: '9800', expectedOpeningCash: '10000', openingDifferenceReason: 'Primer conteo', idempotencyKey: 'open-diff-0005' }, fixture.actor as never), errorCode('OPENING_COUNT_NOT_DECLARED'));
+  await assert.rejects(store.openShift({ accountId: '10', openingCash: '9900', expectedOpeningCash: '9000', openingDifferenceReason: 'Esperado viejo', idempotencyKey: 'open-diff-0006' }, fixture.actor as never), errorCode('OPENING_EXPECTED_CHANGED'));
+  await assert.rejects(store.openShift({ accountId: '10', openingCash: '9900', expectedOpeningCash: '10000', idempotencyKey: 'open-diff-0001' }, fixture.actor as never), errorCode('REASON_REQUIRED'));
+  const opened = await store.openShift({ accountId: '10', openingCash: '9900', expectedOpeningCash: '10000', openingDifferenceReason: 'Faltan $100 del fondo', idempotencyKey: 'open-diff-0002' }, fixture.actor as never);
   assert.equal(opened.shift.status, 'OPEN'); assert.equal(opened.shift.expectedOpeningCash, '10000.00'); assert.equal(opened.shift.openingCash, '9900.00'); assert.equal(opened.shift.openingDifference, '-100.00');
   assert.equal(fixture.adjustments.length, 1); assert.equal(String(fixture.adjustments[0]!.amount), '-100');
   const movement = fixture.movements.at(-1)! as { amount: Prisma.Decimal; shiftId?: bigint | null; authorId?: bigint };
   assert.equal(movement.amount.toString(), '-100'); assert.equal(movement.shiftId, null); assert.equal(movement.authorId, 1n);
   // Ya hay un turno en la caja: nadie abre otro.
-  await assert.rejects(store.openShift({ accountId: '10', openingCash: '9900', idempotencyKey: 'open-diff-0003' }, fixture.actor as never), errorCode('SHIFT_ALREADY_OPEN'));
+  await assert.rejects(store.openShift({ accountId: '10', openingCash: '9900', expectedOpeningCash: '10000', idempotencyKey: 'open-diff-0003' }, fixture.actor as never), errorCode('SHIFT_ALREADY_OPEN'));
+  await assert.rejects(store.declareOpeningCount({ accountId: '10', openingCash: '9900', idempotencyKey: 'count-0003' }, fixture.actor as never), errorCode('SHIFT_ALREADY_OPEN'));
 });
 
 test('M-14: cancelar o confirmar el cierre solo lo hace quien lo empezó o administración', async () => {

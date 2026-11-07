@@ -12,7 +12,8 @@ export interface AccountInput { code: string; name: string; kind: typeof account
 export interface AccountUpdateInput { code?: string; name?: string; kind?: typeof accountKinds[number]; active?: boolean; reason: string; idempotencyKey: string; }
 export interface AccountDeleteInput { reason: string; idempotencyKey: string; }
 export interface OpeningInput { amount: string; cutoff: string; idempotencyKey: string; }
-export interface OpenShiftInput { accountId: string; openingCash: string; expectedOpeningCash?: string; openingDifferenceReason?: string; idempotencyKey: string; }
+export interface OpenShiftInput { accountId: string; openingCash: string; expectedOpeningCash: string; openingDifferenceReason?: string; idempotencyKey: string; }
+export interface OpeningCountInput { accountId: string; openingCash: string; idempotencyKey: string; }
 export interface ClosingInput { idempotencyKey: string; }
 export interface CloseShiftInput { countedCash: string; retainedCash: string; transferToAccountId?: string; reason?: string; idempotencyKey: string; }
 export interface TransferInput { fromAccountId: string; toAccountId: string; amount: string; shiftId?: string; reason: string; idempotencyKey: string; }
@@ -24,7 +25,8 @@ export interface TreasuryStore {
   deleteAccount(id: bigint, input: AccountDeleteInput, actor: Actor): Promise<{account: AccountDTO}>;
   initializeAccount(id: bigint, input: OpeningInput, actor: Actor): Promise<{account: AccountDTO}>;
   options(actor: Actor): Promise<{accounts: {id:string;code:string;name:string;kind:string}[];canAdjustDifference:boolean;canTransferOwnCash:boolean}>;
-  currentShift(actor: Actor): Promise<{shift: ShiftDTO | null; account: {id:string;name:string;expectedOpeningCash:string} | null}>;
+  currentShift(actor: Actor): Promise<{shift: ShiftDTO | null; account: {id:string;name:string} | null}>;
+  declareOpeningCount(input: OpeningCountInput, actor: Actor): Promise<{expectedOpeningCash:string;openingCash:string;difference:string}>;
   shifts(actor: Actor): Promise<{shifts: ShiftDTO[]}>;
   openShift(input: OpenShiftInput, actor: Actor): Promise<{shift: ShiftDTO}>;
   startClosing(id: bigint, input: ClosingInput, actor: Actor): Promise<{shift: ShiftDTO}>;
@@ -145,25 +147,45 @@ export function prismaTreasuryStore(db:PrismaClient, policy:{allowSellerDifferen
   },
   initializeAccount:async(id,input,actor)=>{const amount=money(input.amount),cutoff=openingCutoff(input.cutoff);return runOperation(db,actor,'account.opening',input.idempotencyKey,{id:String(id),...input},async(tx,ctx)=>{assertSuper(ctx.actor);const[account]=await lockAccounts(tx,[id]);await writeOpening(tx,account!,amount,cutoff,ctx);return{account:await accountDto(tx,account!)};});},
   options:async actor=>({accounts:(await db.account.findMany({where:{active:true,deletedAt:null,currency:'ARS'},select:{id:true,code:true,name:true,kind:true},orderBy:{id:'asc'}})).map(a=>({...a,id:String(a.id)})),canAdjustDifference:manager(actor)||sellerDifferences,canTransferOwnCash:manager(actor)}),
-  // F1.2: el turno actual es el de la caja menor (D-2: una sola), sea de quien sea. Sin turno, informa el esperado de apertura.
+  // F1.2: el turno actual es el de la caja menor (D-2: una sola), sea de quien sea.
+  // D-27 (conteo a ciegas): sin turno informa solo la caja, nunca el esperado; se conoce después de declarar lo contado.
   currentShift:async actor=>db.$transaction(async tx=>{
    const shifts=await tx.shift.findMany({where:{status:{in:['OPEN','CLOSING']},account:{kind:'PETTY_CASH'}},orderBy:{id:'desc'},take:2});
    if(shifts.length>1)throw new DomainError(409,'AMBIGUOUS_OPEN_SHIFT','Hay más de un turno abierto en las cajas. Requiere revisión de administración.');
    if(shifts[0])return{shift:await shiftDto(tx,shifts[0]),account:null};
    const petty=await tx.account.findMany({where:{kind:'PETTY_CASH',active:true,deletedAt:null},orderBy:{id:'asc'},take:2});
    const only=petty.length===1&&await tx.accountOpening.count({where:{accountId:petty[0]!.id}})?petty[0]!:null;
-   return{shift:null,account:only?{id:String(only.id),name:only.name,expectedOpeningCash:decimalString(await accountBalance(tx,only.id))}:null};
+   return{shift:null,account:only?{id:String(only.id),name:only.name}:null};
   }),
+  // D-27 · RF-CAJ-05: quien abre declara lo contado y recién ahí ve el esperado y la diferencia.
+  // Puede recontar: cada conteo declarado queda auditado con autor y hora.
+  declareOpeningCount:async(input,actor)=>{const accountId=requireId(input.accountId),openingCash=money(input.openingCash,{nonnegative:true});return runOperation(db,actor,'shift.opening.count',input.idempotencyKey,input,async(tx,ctx)=>{
+   const[account]=await lockAccounts(tx,[accountId]);if(account!.kind!=='PETTY_CASH')throw new DomainError(400,'PETTY_CASH_REQUIRED','El turno corresponde a una caja menor.');await assertInitializedAccount(tx,account!);
+   if(await cashShiftOf(tx,accountId))throw new DomainError(409,'SHIFT_ALREADY_OPEN','La caja ya tiene un turno abierto. Vendé en ese turno o pedí que lo cierren.');
+   const expected=await accountBalance(tx,accountId),difference=openingCash.minus(expected);
+   // El conteo queda atado al último turno de la caja por id (no por hora: así no depende de que Node y MySQL tengan el mismo reloj o zona).
+   const lastShift=await tx.shift.findFirst({where:{accountId},orderBy:{id:'desc'},select:{id:true}});
+   await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'cash.shift.opening_count_declared',entity:'Account',entityId:String(accountId),changes:{openingCash:decimalString(openingCash),expectedOpeningCash:decimalString(expected),difference:decimalString(difference),afterShiftId:lastShift?String(lastShift.id):null}}});
+   return{expectedOpeningCash:decimalString(expected),openingCash:decimalString(openingCash),difference:decimalString(difference)};
+  });},
   // La vendedora ve los turnos que abrió, empezó a cerrar o cerró, y el turno actual de la caja.
   shifts:async actor=>db.$transaction(async tx=>({shifts:await Promise.all((await tx.shift.findMany({where:manager(actor)?{}:{OR:[{userId:actor.id},{closingStartedById:actor.id},{closedById:actor.id},{status:{in:['OPEN','CLOSING']}}]},orderBy:{id:'desc'},take:50})).map(s=>shiftDto(tx,s,actor)))})),
-  openShift:async(input,actor)=>{const accountId=requireId(input.accountId),openingCash=money(input.openingCash,{nonnegative:true}),seenExpected=input.expectedOpeningCash===undefined?null:money(input.expectedOpeningCash);return runOperation(db,actor,'shift.open',input.idempotencyKey,input,async(tx,ctx)=>{
+  openShift:async(input,actor)=>{const accountId=requireId(input.accountId),openingCash=money(input.openingCash,{nonnegative:true}),seenExpected=money(input.expectedOpeningCash);return runOperation(db,actor,'shift.open',input.idempotencyKey,input,async(tx,ctx)=>{
    const[account]=await lockAccounts(tx,[accountId]);if(account!.kind!=='PETTY_CASH')throw new DomainError(400,'PETTY_CASH_REQUIRED','El turno corresponde a una caja menor.');await assertInitializedAccount(tx,account!);
    if(await cashShiftOf(tx,accountId))throw new DomainError(409,'SHIFT_ALREADY_OPEN','La caja ya tiene un turno abierto. Vendé en ese turno o pedí que lo cierren.');
    // RF-CAJ-05: esperado = saldo de la caja (fondo que dejó el turno anterior + movimientos auditados entre turnos).
    // Quien abre, incluida la vendedora, siempre puede abrir registrando la diferencia con motivo: no se bloquea.
    const expected=await accountBalance(tx,accountId),difference=openingCash.minus(expected);
    // Si el saldo cambió desde que se mostró (p. ej. una devolución de administración), no se registra una diferencia que quien abre no vio.
-   if(seenExpected!==null&&!seenExpected.eq(expected))throw new DomainError(409,'OPENING_EXPECTED_CHANGED','El efectivo esperado cambió mientras contabas. Actualizá la caja y volvé a contar.');
+   // D-27: se abre con el último conteo que declaró esta persona desde el turno anterior; así todo conteo que vio el esperado queda auditado.
+   // Se comprueba ANTES de mirar el esperado: sin conteo declarado la respuesta es siempre la misma, y no sirve para adivinar el saldo.
+   const lastShift=await tx.shift.findFirst({where:{accountId},orderBy:{id:'desc'},select:{id:true}});
+   const declared=await tx.auditEvent.findFirst({where:{action:'cash.shift.opening_count_declared',entity:'Account',entityId:String(accountId),actorId:ctx.actor.id},orderBy:{id:'desc'},select:{changes:true}});
+   const count=declared?.changes as {openingCash?:string;expectedOpeningCash?:string;afterShiftId?:string|null}|null|undefined;
+   const sameWindow=count?.afterShiftId===(lastShift?String(lastShift.id):null);
+   if(!sameWindow||count?.openingCash===undefined||count.expectedOpeningCash===undefined||!new Prisma.Decimal(count.openingCash).eq(openingCash))throw new DomainError(409,'OPENING_COUNT_NOT_DECLARED','Primero cargá lo contado y mirá la diferencia; después abrí el turno con ese conteo.');
+   // El esperado que se registra es el que el servidor le mostró en ese conteo, y tiene que seguir siendo el saldo actual.
+   if(!seenExpected.eq(count.expectedOpeningCash)||!expected.eq(count.expectedOpeningCash))throw new DomainError(409,'OPENING_EXPECTED_CHANGED','El efectivo esperado cambió mientras contabas. Volvé a contar.');
    const reason=validReason(input.openingDifferenceReason,!difference.isZero());
    const shift=await tx.shift.create({data:{accountId,userId:ctx.actor.id,openedAt:new Date(),openingCash,expectedOpeningCash:expected,openingDifferenceReason:difference.isZero()?null:reason}});
    if(!difference.isZero()){
