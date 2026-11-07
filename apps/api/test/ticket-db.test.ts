@@ -25,7 +25,7 @@ test('MySQL: confirmación y ticket atómicos, correlativo, destinatario congela
       const body={customerId:String(customer.id),businessDate:'2000-01-01',saleDiscountPercent:'10',lines:[{skuId:String(sku.id),quantity:'1'}],payments:[]};
       const quote=await store.quote(body,actor),input={...body,shiftId:String(shift.id),idempotencyKey:marker,quoteHash:quote.quoteHash};
       const first:any=await store.confirm(input,actor);saleId=BigInt(first.sale.id);
-      assert.match(first.sale.number,/^0001-\d{8}$/);assert.equal(first.ticket.number,first.sale.number);assert.equal(first.ticket.customerName,marker);
+      assert.match(first.sale.number,/^0002-\d{8}$/);assert.equal(first.ticket.number,first.sale.number);assert.equal(first.ticket.customerName,marker);
       assert.equal(first.ticket.pending,'90.00');assert.equal(first.ticket.lines[0].discountPercent,'10');
       const list=await readSales(scoped,{page:1,pageSize:25,number:first.sale.number},actor);
       assert.equal(list.total,1);assert.equal(list.sales[0].hasTicket,true);assert.equal(list.sales[0].businessDate,'2000-01-01');

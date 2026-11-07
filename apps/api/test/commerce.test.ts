@@ -63,10 +63,11 @@ test('sales query routes validate filters and preserve authenticated seller scop
    const scope=filtered.json().scope;
    assert.equal(scope.page,2);
    assert.equal(scope.from,role==='SELLER'?'2026-11-03':'2026-10-01');
-   assert.equal((await app.inject({method:'GET',url:'/sales?source=archive',headers:auth.headers})).statusCode,role==='SELLER'?403:200);
+   assert.equal((await app.inject({method:'GET',url:'/sales?source=archive&from=2026-10-01&to=2026-11-30',headers:auth.headers})).statusCode,role==='SELLER'?403:200);
+   assert.equal((await app.inject({method:'GET',url:'/sales',headers:auth.headers})).statusCode,role==='SELLER'?200:400,'D-36: administración sin período');
    for(const query of ['state=unknown','source=all','pageSize=101','from=2026-02-30','from=2026-11-03&to=2026-11-01'])assert.equal((await app.inject({method:'GET',url:`/sales?${query}`,headers:auth.headers})).statusCode,400,query);
    // AJV elimina campos extra; un sellerId inventado nunca reemplaza al actor.
-   const extra=await app.inject({method:'GET',url:'/sales?sellerId=123',headers:auth.headers});
+   const extra=await app.inject({method:'GET',url:'/sales?sellerId=123&from=2026-10-01&to=2026-11-30',headers:auth.headers});
    assert.equal(extra.statusCode,200);
    assert.equal(extra.json().scope.sellerId,undefined);
   }finally{await app.close();}

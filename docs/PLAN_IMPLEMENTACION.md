@@ -342,6 +342,7 @@ Al terminar cada entrega agregar una fila breve con IDs cerrados, comandos/prueb
 
 | 02/11/2026 | ABM de cuentas/personas/productos/usuarios y correcciones auditadas | BICA conserva apertura al cambiar tipo sin operaciones; borrado lógico; reversión/anulación/ajuste compensatorios. Pruebas y límites en guía 24. |
 
+| 08/11/2026 | TP2 cambio chico: consultas de ventas acotadas para administración (D-36, índice `Sale(businessDate, id)`) y punto de venta 0002 (D-34) | `npm test`, typecheck; verificación completa en el MySQL de prueba. Migración aditiva `202611080003_sale_business_date_index`. |
 | 08/11/2026 | TP2 F1.3: vuelto con efectivo entregado (RF-COB-03, D-7) | `npm test`, typecheck, build; `verify-cash-commerce` (vuelto en venta, mixto y cobro, CHECK) y los demás scripts en el MySQL de prueba; navegador. Migración aditiva `202611080001_payment_tendered`; despliegue y reversión en `docs/changes/2026-11-vuelto/`. |
 | 07/11/2026 | TP2 F1.2: turno compartido de la caja menor (TUR-01) | `npm test` (101+27), typecheck, build; `verify-shared-shift.mjs` (nuevo, en CI) y los demás scripts MySQL sobre bases desechables; migración y rollback probados. Despliegue: `changes/2026-11-turno-compartido/` (precheck, rollback). |
 | 07/11/2026 | TP2 F1.1: total redondeado hacia abajo (VTA-02) | `npm test` (96+25), tests MySQL, typecheck, build y `verify-cash-commerce.mjs` contra un MySQL desechable. Presentación a 2 decimales con filas derivadas en venta, revisión, ticket, correo y detalle; redondeo positivo oculto; aserción vieja del script corregida. |

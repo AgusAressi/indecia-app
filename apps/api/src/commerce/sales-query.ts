@@ -7,10 +7,17 @@ function validDate(value: string) {
   const date = new Date(`${value}T00:00:00.000Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value && value >= '1000-01-01';
 }
+const MAX_PERIOD_DAYS = 366;
 /** Los filtros del navegador nunca pueden ampliar el alcance del vendedor. */
 export function salesScope(query: SalesQuery, actor: Actor, today = businessDate()) {
   if ((query.from && !validDate(query.from)) || (query.to && !validDate(query.to)) || (query.from && query.to && query.from > query.to)) throw new CommerceError(400, 'INVALID_SALES_PERIOD', 'Revisá el período de consulta.');
   if (actor.role.code === 'SELLER' && query.source === 'archive') throw new CommerceError(403, 'FORBIDDEN', 'El histórico externo es exclusivo de administración.');
+  // D-36: administración consulta siempre un período acotado (hasta un año), así los totales nunca recorren toda la tabla.
+  if (actor.role.code !== 'SELLER') {
+    if (!query.from || !query.to) throw new CommerceError(400, 'SALES_PERIOD_REQUIRED', 'Elegí el período de consulta (desde y hasta).');
+    const days = (Date.parse(`${query.to}T00:00:00Z`) - Date.parse(`${query.from}T00:00:00Z`)) / 86400000;
+    if (days > MAX_PERIOD_DAYS) throw new CommerceError(400, 'SALES_PERIOD_TOO_LONG', 'El período de consulta puede ser de hasta un año.');
+  }
   return { ...query, source: query.source ?? 'system', state: query.state ?? 'all',
     ...(actor.role.code === 'SELLER' ? { from: today, to: today, ownSellerId: actor.id } : { ownSellerId: undefined }),
   };
