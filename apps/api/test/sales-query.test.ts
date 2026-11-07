@@ -73,7 +73,7 @@ test('D-36: administración necesita desde y hasta, y el período es de hasta un
   for (const period of [{}, { from: '2026-11-01' }, { to: '2026-11-30' }]) assert.throws(() => salesScope({ ...query, ...period }, admin), { code: 'SALES_PERIOD_REQUIRED' });
   assert.equal(salesScope({ ...query, from: '2025-11-08', to: '2026-11-08' }, admin).from, '2025-11-08');
   assert.equal(salesScope({ ...query, from: '2024-01-01', to: '2024-12-31' }, admin).to, '2024-12-31');
-  assert.throws(() => salesScope({ ...query, from: '2025-11-07', to: '2026-11-09' }, admin), { code: 'SALES_PERIOD_TOO_LONG' });
+  assert.throws(() => salesScope({ ...query, from: '2025-11-07', to: '2026-11-08' }, admin), { code: 'SALES_PERIOD_TOO_LONG' }, 'Un año más un día (367 días con las dos puntas)');
   assert.throws(() => salesScope({ ...query, source: 'archive', from: '2020-01-01', to: '2026-11-08' }, admin), { code: 'SALES_PERIOD_TOO_LONG' });
   assert.equal(salesScope(query, seller, '2026-11-03').from, '2026-11-03');
 });

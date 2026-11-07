@@ -16,7 +16,8 @@ export function salesScope(query: SalesQuery, actor: Actor, today = businessDate
   if (actor.role.code !== 'SELLER') {
     if (!query.from || !query.to) throw new CommerceError(400, 'SALES_PERIOD_REQUIRED', 'Elegí el período de consulta (desde y hasta).');
     const days = (Date.parse(`${query.to}T00:00:00Z`) - Date.parse(`${query.from}T00:00:00Z`)) / 86400000;
-    if (days > MAX_PERIOD_DAYS) throw new CommerceError(400, 'SALES_PERIOD_TOO_LONG', 'El período de consulta puede ser de hasta un año.');
+    // Las dos puntas cuentan: un año bisiesto completo son 366 días; uno más ya es demasiado.
+    if (days + 1 > MAX_PERIOD_DAYS) throw new CommerceError(400, 'SALES_PERIOD_TOO_LONG', 'El período de consulta puede ser de hasta un año.');
   }
   return { ...query, source: query.source ?? 'system', state: query.state ?? 'all',
     ...(actor.role.code === 'SELLER' ? { from: today, to: today, ownSellerId: actor.id } : { ownSellerId: undefined }),
