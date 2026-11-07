@@ -8,7 +8,7 @@ export interface ProductSummary {
   brandName: string | null; category: string | null; unit: 'PENDING' | 'UNIT' | 'KG';
   active?: boolean; sourceStock: string | null; stockAvailable?: string | null; price: string | null; cost?: string | null;
 }
-export interface ProductsQuery { page: number; pageSize: number; q?: string; }
+export interface ProductsQuery { page: number; pageSize: number; q?: string; barcode?: string; }
 export type BarcodeResult = { kind: 'updated'; product: ProductSummary } | { kind: 'not-found' } | { kind: 'conflict' } | { kind: 'forbidden' };
 export interface ProductWrite { code?: string; name?: string; brandName?: string | null; unit?: ProductSummary['unit']; price?: string; barcode?: string | null; active?: boolean; reason?: string; }
 export interface ProductsStore {
@@ -51,6 +51,7 @@ export function prismaProductsStore(db: PrismaClient): ProductsStore {
         { barcode_sku: { some: { code: { contains: query.q } } } }, { product: { brandName: { contains: query.q } } },
         { product: { category: { is: { OR: [{ name: { contains: query.q } }, { parent: { is: { name: { contains: query.q } } } }] } } } },
       ] } : {};
+      if (query.barcode) where.barcode_sku = { some: { code: query.barcode } };
       Object.assign(where, { deletedAt: null, ...(actor.role.code === 'SELLER' ? { active: true, product: { active: true } } : {}) });
       const select = withPrice(new Date());
       // Cost is not selected at all for a seller, including SQL and ORM projections.
@@ -141,15 +142,21 @@ function actorFor(request: FastifyRequest, reply: FastifyReply, currentUser: Pro
   return { id: actor.id, role: { code: actor.role.code } };
 }
 export function registerProducts(app: FastifyInstance, { store, currentUser }: ProductsOptions) {
-  app.get<{ Querystring: { page?: number; pageSize?: number; q?: string } }>('/products', {
+  app.get<{ Querystring: { page?: number; pageSize?: number; q?: string; barcode?: string } }>('/products', {
     config: { permission: 'inventory.read' },
     schema: { querystring: { type: 'object', additionalProperties: false, properties: {
       page: { type: 'integer', minimum: 1, maximum: 1000000 }, pageSize: { type: 'integer', minimum: 1, maximum: 100 }, q: { type: 'string', maxLength: 100 },
+      barcode: { type: 'string', minLength: 1, maxLength: 100 },
     } } },
   }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const actor = actorFor(request, reply, currentUser); if (!actor) return;
     const query: ProductsQuery = { page: request.query.page ?? 1, pageSize: request.query.pageSize ?? 25, ...(request.query.q?.trim() ? { q: request.query.q.trim() } : {}) };
+    if (request.query.barcode !== undefined) {
+      const barcode = request.query.barcode.trim();
+      if (!barcode || /[\s\x00-\x1f\x7f]/u.test(barcode)) return reply.code(400).send({ message: 'Ingresá un código sin espacios ni caracteres de control.' });
+      query.barcode = barcode;
+    }
     const result = await store.list(query, actor);
     return { products: result.products.map(row => productDto(row, actor)), total: result.total, page: query.page, pageSize: query.pageSize };
   });

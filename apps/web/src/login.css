@@ -1,0 +1,109 @@
+@layer components {
+  .auth-layout {
+    min-height: 100dvh;
+    justify-content: center;
+    padding: 40px 24px;
+    background: var(--color-background-app);
+    color: var(--color-gray-12);
+    font-family: var(--font-inter);
+  }
+
+  .auth-layout .auth-card {
+    width: 100%;
+    max-width: 400px;
+    margin: 0;
+    padding: 28px;
+    background: white;
+    border: 1px solid var(--color-gray-5);
+    border-radius: 8px;
+    box-shadow: none;
+  }
+
+  .auth-card .eyebrow, .auth-layout .auth-footer { display: none; }
+
+  .auth-card h1 {
+    margin: 0;
+    font-family: var(--font-inter);
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: -.4px;
+    color: var(--color-gray-12);
+  }
+
+  .auth-card .form-description {
+    margin: 8px 0 24px;
+    color: var(--color-gray-11);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .auth-card label {
+    margin: 20px 0 6px;
+    color: var(--color-gray-11);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .auth-card label:first-child { margin-top: 0; }
+
+  .auth-card input {
+    min-height: 40px;
+    padding: 9px 10px;
+    border: 1px solid var(--color-gray-5);
+    border-radius: 4px;
+    color: var(--color-gray-12);
+    font-family: var(--font-inter);
+    font-size: 14px;
+  }
+
+  .auth-card input:focus-visible, .auth-card button:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  .auth-card input:disabled { background: var(--color-gray-3); }
+
+  .auth-card .primary-button {
+    min-height: 40px;
+    padding: 10px 16px;
+    border: 1px solid var(--color-accent);
+    border-radius: 4px;
+    background: var(--color-accent);
+    color: white;
+    font-family: var(--font-inter);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .auth-card .primary-button:hover:not(:disabled) { background: var(--color-accent-hover); }
+
+  .auth-card .form-footnote {
+    margin: 24px 0 0;
+    padding-top: 20px;
+    border-top: 1px solid var(--color-gray-4);
+    color: var(--color-gray-9);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .auth-card :where(.message, .error-message) {
+    padding: 12px;
+    border-radius: 4px;
+    font-size: 13px;
+    line-height: 1.5;
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+
+  .auth-card .error-message {
+    background: var(--color-tag-red-bg);
+    color: var(--color-tag-red);
+    border-color: var(--color-tag-red-bg);
+  }
+
+  @media (max-width: 480px) {
+    .auth-layout { padding: 32px 20px; }
+    .auth-layout .auth-card { padding: 24px 20px; }
+  }
+}

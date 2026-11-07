@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ApiError } from '../src/api.ts';
+import { cancelSale, listSales } from '../src/features/sales/salesApi.ts';
+import { businessToday, currentSalesWeek, initialSalesFilters, salesDate, salesMoney } from '../src/features/sales/salesPresentation.ts';
+
+test('Esta semana incluye lunes a domingo y respeta el día de Córdoba al cruzar mes y año', () => {
+  for (const date of ['2026-11-02T12:00:00Z', '2026-11-03T12:00:00Z', '2026-11-08T23:00:00Z']) {
+    assert.deepEqual(currentSalesWeek(new Date(date)), { from: '2026-11-02', to: '2026-11-08' });
+  }
+  assert.deepEqual(currentSalesWeek(new Date('2027-01-01T12:00:00Z')), { from: '2026-12-28', to: '2027-01-03' });
+  assert.deepEqual(currentSalesWeek(new Date('2026-11-02T02:00:00Z')), { from: '2026-10-26', to: '2026-11-01' });
+});
+
+test('el período inicial respeta Córdoba, fin de mes y alcance diario de SELLER', () => {
+  const instant = new Date('2026-11-01T01:00:00.000Z');
+  assert.equal(businessToday(instant), '2026-10-31');
+  assert.deepEqual(initialSalesFilters(false, instant), { source: 'system', from: '2026-10-01', to: '2026-10-31', state: 'all', customer: '', seller: '', number: '' });
+  const seller = initialSalesFilters(true, instant);
+  assert.equal(seller.from, '2026-10-31'); assert.equal(seller.to, '2026-10-31');
+  assert.equal(initialSalesFilters(false, new Date('2028-02-15T12:00:00Z')).to, '2028-02-29');
+});
+
+test('presentación conserva importes grandes exactos y fechas sin desplazamiento horario', () => {
+  assert.equal(salesMoney('1234567.89'), '$ 1.234.567,89');
+  assert.equal(salesMoney('1234567890123456.01'), '$ 1.234.567.890.123.456,01');
+  assert.equal(salesMoney('0'), '$ 0,00');
+  assert.equal(salesMoney('-0.5'), '$ -0,50');
+  assert.equal(salesDate('2026-10-01'), '01/10/2026');
+});
+
+test('listado codifica filtros y paginación sin mezclar orígenes ni enviar CSRF en lectura', async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async (url, options) => {
+    calls++;
+    const path = new URL(String(url), 'http://local.test');
+    assert.equal(path.pathname, '/api/sales');
+    assert.equal(path.searchParams.get('source'), 'archive');
+    assert.equal(path.searchParams.get('customer'), 'A & B');
+    assert.equal(path.searchParams.get('number'), '0001-01');
+    assert.equal(path.searchParams.has('seller'), false);
+    assert.equal(path.searchParams.get('page'), '2');
+    assert.equal(options?.credentials, 'same-origin');
+    assert.equal((options?.headers as Record<string, string>)['x-csrf-token'], undefined);
+    return new Response(JSON.stringify({ sales: [], total: 0 }), { status: 200 });
+  };
+  try {
+    await listSales({ ...initialSalesFilters(false), source: 'archive', customer: ' A & B ', number: '0001-01', page: 2, pageSize: 25 });
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = original; }
+});
+
+test('anulación mantiene método, CSRF y el mismo identificador de operación para un reintento', async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  const body = { reason: 'Corrección revisada', idempotencyKey: 'same-operation-123' };
+  globalThis.fetch = async (url, options) => {
+    calls++;
+    assert.equal(String(url), '/api/sales/venta%2F1/cancel');
+    assert.equal(options?.method, 'POST');
+    assert.equal(options?.credentials, 'same-origin');
+    assert.equal((options?.headers as Record<string, string>)['x-csrf-token'], 'csrf-memory');
+    assert.deepEqual(JSON.parse(String(options?.body)), body);
+    return new Response(null, { status: 204 });
+  };
+  try { await cancelSale('venta/1', body, 'csrf-memory'); await cancelSale('venta/1', body, 'csrf-memory'); assert.equal(calls, 2); assert.throws(() => cancelSale('', body, 'csrf-memory'), ApiError); }
+  finally { globalThis.fetch = original; }
+});
+
+test('listado propaga 401 y cancelación al cliente común', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response('{}', { status: 401 });
+  const query = { ...initialSalesFilters(false), page: 1, pageSize: 25 };
+  try {
+    await assert.rejects(listSales(query), error => error instanceof ApiError && error.status === 401);
+    globalThis.fetch = async (_url, options) => {
+      assert.equal(options?.signal?.aborted, true);
+      throw new Error('aborted');
+    };
+    const controller = new AbortController(); controller.abort();
+    await assert.rejects(listSales(query, controller.signal), ApiError);
+  } finally { globalThis.fetch = original; }
+});

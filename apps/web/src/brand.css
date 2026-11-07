@@ -1,0 +1,16 @@
+@layer components {
+  .indecia-logo {
+    display: block;
+    flex-shrink: 0;
+    width: 220px;
+    max-width: 100%;
+    aspect-ratio: 1175 / 392;
+    background-color: currentColor;
+    mask: url('/brand/indecia.svg') center / contain no-repeat;
+    color: var(--color-accent);
+  }
+
+  .auth-layout > .indecia-logo { margin-bottom: 28px; }
+  .ui-sidebar-brand-content .indecia-logo { width: 144px; color: white; }
+  .ui-mobile-bar .indecia-logo { width: 112px; color: white; }
+}

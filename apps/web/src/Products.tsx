@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, errorMessage, request, type Session } from './api';
 import './products.css';
+import { Plus, RefreshCw } from 'lucide-react';
+import { Button, Modal, ModuleHeader } from './ui';
 
 export type ProductSummary = {
   id: string;
@@ -31,7 +33,7 @@ function decimalText(value: string | null | undefined, money = false): string {
   const integer = (match[2] ?? '0').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   let fraction = (match[3] ?? '').replace(/0+$/, '');
   if (money) fraction = fraction.padEnd(2, '0');
-  return `${money ? 'ARS ' : ''}${sign}${integer}${fraction ? `,${fraction}` : ''}`;
+  return `${money ? '$ ' : ''}${sign}${integer}${fraction ? `,${fraction}` : ''}`;
 }
 
 export function Products({ session, onExpired }: Props) {
@@ -120,9 +122,9 @@ export function Products({ session, onExpired }: Props) {
   const pages = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
 
   return <>
-    <div className="page-heading"><p className="eyebrow">CATÁLOGO DEL LOCAL</p><h1>Productos</h1><p>Productos por unidad o a granel, con sus datos de origen.</p></div>
-    <section className="form-panel products-panel" aria-labelledby="products-list-title">
-      <div className="section-heading"><h2 id="products-list-title">Catálogo de productos</h2>{canEditBarcode && <button className="primary-button" disabled={saving} onClick={() => editDetails()}>Crear producto</button>}<button className="secondary-button" disabled={loading || saving} onClick={() => setRefresh(value => value + 1)}>Actualizar</button></div>
+    <ModuleHeader title="Productos" description="Productos por unidad o a granel, con sus datos de origen." actions={<><Button disabled={loading || saving} onClick={() => setRefresh(value => value + 1)}><RefreshCw size={16} strokeWidth={1.6} aria-hidden="true" />Actualizar</Button>{canEditBarcode && <Button variant="primary" disabled={saving} onClick={() => editDetails()}><Plus size={16} strokeWidth={1.6} aria-hidden="true" />Crear producto</Button>}</>} />
+    <section className="ui-data-panel products-panel" aria-labelledby="products-list-title">
+      <h2 id="products-list-title" className="ui-sr-only">Catálogo de productos</h2>
       <form className="products-search" onSubmit={submitSearch} role="search">
         <div><label htmlFor="products-search">Buscar producto</label><input id="products-search" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Nombre, código, barras, marca o categoría" maxLength={100} disabled={saving} /></div>
         <button className="primary-button" type="submit" disabled={saving}>Buscar</button>
@@ -139,16 +141,16 @@ export function Products({ session, onExpired }: Props) {
         </>}
       </div>
     </section>
-    {form && canEditBarcode && <section className="form-panel narrow-panel"><h2>{form.id ? 'Editar producto' : 'Crear producto'}</h2><form onSubmit={event => void saveDetails(event)}><fieldset disabled={saving}>
+    {form && canEditBarcode && <Modal open width={900} title={form.id ? "Editar producto" : "Crear producto"} preventClose={saving} onClose={() => { if (!saving) setForm(null); }}>{error && <p className="error-message" role="alert">{error}</p>}<section className="form-panel narrow-panel"><h2>{form.id ? 'Editar producto' : 'Crear producto'}</h2><form onSubmit={event => void saveDetails(event)}><fieldset disabled={saving}>
       <label htmlFor="product-code">Código</label><input id="product-code" required maxLength={100} value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} />
       <label htmlFor="product-name">Nombre del producto</label><input id="product-name" required maxLength={191} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
       <label htmlFor="product-brand">Marca</label><input id="product-brand" maxLength={191} value={form.brandName} onChange={e => setForm({ ...form, brandName: e.target.value })} />
       <label htmlFor="product-unit">Modalidad</label><select id="product-unit" value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value as ProductSummary['unit'] })}><option value="UNIT">Unidad</option><option value="KG">Granel (kg)</option><option value="PENDING">Pendiente</option></select><small>La modalidad solo puede cambiarse sin stock inicial ni operaciones vinculadas.</small>
-      <label htmlFor="product-price">Precio (ARS)</label><input id="product-price" required inputMode="decimal" pattern="[0-9]+([.][0-9]{1,6})?" value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} />
+      <label htmlFor="product-price">Precio ($)</label><input id="product-price" required inputMode="decimal" pattern="[0-9]+([.][0-9]{1,6})?" value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} />
       <label htmlFor="product-reason">Motivo</label><input id="product-reason" required minLength={3} maxLength={500} value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} /><div className="form-actions"><button className="primary-button">Guardar producto</button><button type="button" className="secondary-button" onClick={() => setForm(null)}>Cancelar</button></div>
-    </fieldset></form></section>}
-    {pending && <section className="form-panel narrow-panel"><h2>{pending.remove ? 'Borrar' : pending.product.active === false ? 'Reactivar' : 'Deshabilitar'} {pending.product.name}</h2><p>{pending.remove ? 'El producto dejará de aparecer en el catálogo. Las ventas, precios y demás referencias históricas se conservan.' : 'Los productos deshabilitados no pueden venderse y pueden reactivarse desde este catálogo.'}</p><form onSubmit={event => void changeState(event)}><fieldset disabled={saving}><label htmlFor="product-state-reason">Motivo del cambio</label><input id="product-state-reason" required minLength={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} /><div className="form-actions"><button className="primary-button">Confirmar cambio</button><button type="button" className="secondary-button" onClick={() => setPending(null)}>Cancelar</button></div></fieldset></form></section>}
-    {editing && canEditBarcode && <section className="form-panel narrow-panel products-edit" aria-labelledby="product-barcode-title"><h2 id="product-barcode-title">Código de barras de {editing.name}</h2><p className="form-description">Ingresá el código que corresponde a este producto. Los códigos compartidos del catálogo original se dejaron vacíos para revisarlos manualmente.</p>{editing.barcodes.length > 1 && <p className="message">Al guardar se reemplazarán los códigos actuales por el único código ingresado.</p>}<form onSubmit={event => void saveBarcode(event)} aria-busy={saving}><fieldset disabled={saving}><label htmlFor="product-barcode">Código de barras</label><input ref={barcodeInput} id="product-barcode" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={100} value={barcode} onChange={event => setBarcode(event.target.value)} aria-describedby="product-barcode-help" /><small id="product-barcode-help" className="products-edit-help">Se conservan los ceros iniciales. Dejalo vacío para quitar el código. No se puede usar un código asignado a otro producto.</small><div className="form-actions"><button type="submit" className="primary-button">{saving ? 'Guardando…' : 'Guardar código'}</button><button type="button" className="secondary-button" onClick={() => { setEditing(null); setBarcode(''); }}>Cancelar</button></div></fieldset></form></section>}
+    </fieldset></form></section></Modal>}
+    {pending && <Modal open width={560} title={pending.remove ? "Borrar producto" : "Cambiar estado del producto"} preventClose={saving} onClose={() => { if (!saving) setPending(null); }}>{error && <p className="error-message" role="alert">{error}</p>}<section className="form-panel narrow-panel"><h2>{pending.remove ? 'Borrar' : pending.product.active === false ? 'Reactivar' : 'Deshabilitar'} {pending.product.name}</h2><p>{pending.remove ? 'El producto dejará de aparecer en el catálogo. Las ventas, precios y demás referencias históricas se conservan.' : 'Los productos deshabilitados no pueden venderse y pueden reactivarse desde este catálogo.'}</p><form onSubmit={event => void changeState(event)}><fieldset disabled={saving}><label htmlFor="product-state-reason">Motivo del cambio</label><input id="product-state-reason" required minLength={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} /><div className="form-actions"><button className="primary-button">Confirmar cambio</button><button type="button" className="secondary-button" onClick={() => setPending(null)}>Cancelar</button></div></fieldset></form></section></Modal>}
+    {editing && canEditBarcode && <Modal open width={640} title="Editar código de barras" preventClose={saving} onClose={() => { if (!saving) setEditing(null); }}>{error && <p className="error-message" role="alert">{error}</p>}<section className="form-panel narrow-panel products-edit" aria-labelledby="product-barcode-title"><h2 id="product-barcode-title">Código de barras de {editing.name}</h2><p className="form-description">Ingresá el código que corresponde a este producto. Los códigos compartidos del catálogo original se dejaron vacíos para revisarlos manualmente.</p>{editing.barcodes.length > 1 && <p className="message">Al guardar se reemplazarán los códigos actuales por el único código ingresado.</p>}<form onSubmit={event => void saveBarcode(event)} aria-busy={saving}><fieldset disabled={saving}><label htmlFor="product-barcode">Código de barras</label><input ref={barcodeInput} id="product-barcode" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={100} value={barcode} onChange={event => setBarcode(event.target.value)} aria-describedby="product-barcode-help" /><small id="product-barcode-help" className="products-edit-help">Se conservan los ceros iniciales. Dejalo vacío para quitar el código. No se puede usar un código asignado a otro producto.</small><div className="form-actions"><button type="submit" className="primary-button">{saving ? 'Guardando…' : 'Guardar código'}</button><button type="button" className="secondary-button" onClick={() => { setEditing(null); setBarcode(''); }}>Cancelar</button></div></fieldset></form></section></Modal>}
   </>;
 }
 

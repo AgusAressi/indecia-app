@@ -270,6 +270,28 @@ model Shift {
   accountMovement_shift AccountMovement[] @relation("AccountMovement_shift")
 }
 
+// Archivo externo sin relaciones financieras ni de stock.
+model HistoricalSale {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  source String @db.VarChar(40)
+  sourceId BigInt @db.UnsignedBigInt
+  sourceHash String @db.Char(64)
+  importedAt DateTime @default(now()) @db.DateTime(6)
+  businessDate DateTime @db.Date
+  number String @db.VarChar(60)
+  customerSourceId BigInt @db.UnsignedBigInt
+  customerName String @db.VarChar(191)
+  sellerSourceId BigInt @db.UnsignedBigInt
+  sellerName String @db.VarChar(191)
+  paymentCondition String @db.VarChar(40)
+  cancelled Boolean
+  total Decimal @db.Decimal(18,2)
+  pendingReported Decimal @db.Decimal(18,2)
+  @@unique([source, sourceId])
+  @@unique([source, number])
+  @@index([businessDate, id])
+}
+
 model Sale {
   cancelledAt DateTime? @db.DateTime(6)
   id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
@@ -294,6 +316,36 @@ model Sale {
   @@index([shiftId])
   saleLine_sale SaleLine[] @relation("SaleLine_sale")
   collectible_sale Collectible? @relation("Collectible_sale")
+  ticket SaleTicket?
+}
+
+// Secuencia propia de ventas nuevas; independiente de los IDs y del archivo externo.
+model SaleSequence {
+  id String @id @db.VarChar(20)
+  lastValue BigInt @default(0) @db.UnsignedBigInt
+}
+
+model SaleTicket {
+  saleId BigInt @id @db.UnsignedBigInt
+  sale Sale @relation(fields: [saleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  payload Json
+  email TicketEmail?
+}
+
+// Se crea en la misma transacción que la venta; el envío ocurre después del commit.
+model TicketEmail {
+  saleId BigInt @id @db.UnsignedBigInt
+  ticket SaleTicket @relation(fields: [saleId], references: [saleId], onDelete: Restrict, onUpdate: Restrict)
+  recipient String? @db.VarChar(254)
+  status String @default("NO_RECIPIENT") @db.VarChar(24)
+  attempts Int @default(0) @db.UnsignedInt
+  attemptToken String? @db.VarChar(36)
+  leaseUntil DateTime? @db.DateTime(6)
+  nextAttemptAt DateTime @default(now()) @db.DateTime(6)
+  sentAt DateTime? @db.DateTime(6)
+  errorCode String? @db.VarChar(40)
+  @@index([status, nextAttemptAt])
 }
 
 model SaleLine {

@@ -1,0 +1,28 @@
+import { ApiError, request } from '../../api';
+
+export type SalesSource = 'system' | 'archive';
+export type SalesFilters = { source: SalesSource; from: string; to: string; state: 'all' | 'active' | 'cancelled'; customer: string; seller: string; number: string };
+export type SalesQuery = SalesFilters & { page: number; pageSize: number };
+export type SaleLine = { skuId: string; name: string; unit: 'UNIT' | 'KG'; quantity: string; unitPrice: string; netAmount: string };
+export type SaleRow = {
+  id: string; source: SalesSource; number: string; businessDate: string; createdAt?: string;
+  customerName: string; sellerName: string; total: string; pending: string;
+  cancelled: boolean; readOnly: boolean; hasLineDetails: boolean;
+  sourceId?: string; paid?: string; paymentCondition?: string; lines?: SaleLine[]; hasTicket?: boolean;
+};
+export type SalesResult = {
+  sales: SaleRow[]; total: number; page: number; pageSize: number; source: SalesSource;
+  summary: { activeCount: number; cancelledCount: number; activeTotal: string; cancelledTotal: string; pendingTotal: string };
+};
+
+export function listSales(query: SalesQuery, signal?: AbortSignal): Promise<SalesResult> {
+  const params = new URLSearchParams({ source: query.source, from: query.from, to: query.to, state: query.state, page: String(query.page), pageSize: String(query.pageSize) });
+  for (const key of ['customer', 'seller', 'number'] as const) if (query[key].trim()) params.set(key, query[key].trim());
+  return request<SalesResult>(`/sales?${params}`, { signal });
+}
+
+/** El caller conserva este cuerpo sin cambios para reintentar una confirmación incierta. */
+export function cancelSale(id: string, input: { reason: string; idempotencyKey: string }, csrfToken: string): Promise<unknown> {
+  if (!id) throw new ApiError(400);
+  return request(`/sales/${encodeURIComponent(id)}/cancel`, { method: 'POST', csrfToken, body: input });
+}

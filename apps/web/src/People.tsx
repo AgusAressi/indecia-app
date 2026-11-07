@@ -1,116 +1,117 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { errorMessage, request, type Session } from './api';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { Pencil, Plus, RefreshCw, Search, Trash2, UserCheck, UserX } from 'lucide-react';
+import type { Session } from './api';
+import { PersonForm, type PersonFormValues } from './features/people/PersonForm';
+import { peopleColumns } from './features/people/peopleColumns';
+import type { PeopleQuery, PersonSummary } from './features/people/peopleApi';
+import { usePeople } from './features/people/usePeople';
+import { usePersonActions } from './features/people/usePersonActions';
+import { Button, Modal, ModuleHeader, RecordTable, SelectDropdown, TextInput, type DropdownItem } from './ui';
 import './people.css';
 
-export type PersonSummary = {
-  id: string;
-  name: string;
-  document: string | null;
-  email: string | null;
-  phone: string | null;
-  active: boolean;
-  isCustomer: boolean;
-  isSupplier: boolean;
-};
-type PeopleResult = { people: PersonSummary[]; total: number; page: number; pageSize: number };
+export type { PersonSummary } from './features/people/peopleApi';
 type Props = { session: Session; onExpired: (error: unknown) => void };
+const initialForm: PersonFormValues = { name: '', document: '', phone: '', email: '', isCustomer: true, isSupplier: false };
 
 export function People({ session, onExpired }: Props) {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  const [kind, setKind] = useState('');
+  const [kind, setKind] = useState<PeopleQuery['kind']>();
   const [page, setPage] = useState(1);
-  const [refresh, setRefresh] = useState(0);
-  const [result, setResult] = useState<PeopleResult | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<PersonSummary | null>(null);
-  const [email, setEmail] = useState('');
   const [creating, setCreating] = useState(false);
-  const [name, setName] = useState('');
-  const [document, setDocument] = useState('');
-  const [phone, setPhone] = useState('');
-  const [isCustomer, setIsCustomer] = useState(true);
-  const [isSupplier, setIsSupplier] = useState(false);
+  const [form, setForm] = useState<PersonFormValues>(initialForm);
   const [action, setAction] = useState<{ person: PersonSummary; kind: 'status' | 'delete' } | null>(null);
   const [reason, setReason] = useState('');
-  const [saving, setSaving] = useState(false);
-  const emailInput = useRef<HTMLInputElement>(null);
-  const expired = useRef(onExpired);
-  expired.current = onExpired;
+  const personFormId = useId();
+  const reasonFormId = useId();
   const seller = session.user.role === 'SELLER';
+  const previousSeller = useRef(seller);
+  const people = usePeople({ query: { q: query, page, pageSize: 25, kind: seller ? undefined : kind }, onExpired });
+  const actions = usePersonActions({ csrfToken: session.csrfToken, seller, onExpired, onDone: message => { setNotice(message); people.reload(); } });
+  const { data: result, loading, lastPage } = people;
+  const { saving } = actions;
 
   useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true); setError(''); setResult(null);
-    const params = new URLSearchParams({ q: query, page: String(page), pageSize: '25' });
-    if (kind && !seller) params.set('kind', kind);
-    void request<PeopleResult>(`/people?${params}`, { signal: controller.signal }).then(data => {
-      if (!controller.signal.aborted) {
-        setResult(data);
-        const lastPage = Math.max(1, Math.ceil(data.total / data.pageSize));
-        if (page > lastPage) setPage(lastPage);
-      }
-    }).catch(failure => {
-      if (!controller.signal.aborted) { expired.current(failure); setError(errorMessage(failure)); }
-    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [query, kind, page, refresh, seller]);
-
+    if (previousSeller.current !== seller) { previousSeller.current = seller; people.reload(); }
+  }, [seller, people.reload]);
   useEffect(() => {
-    if (editing || creating) { emailInput.current?.focus(); emailInput.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
-  }, [editing, creating]);
+    if (lastPage !== null && page > lastPage) setPage(lastPage);
+  }, [lastPage, page]);
 
   function submitSearch(event: FormEvent) {
     event.preventDefault(); setPage(1); setQuery(search.trim()); setNotice(''); setEditing(null); setCreating(false);
-    setRefresh(value => value + 1);
+    actions.clearError(); people.reload();
   }
+  function clearErrors() { people.clearError(); actions.clearError(); }
+  function create() { setAction(null); setCreating(true); setEditing(null); setForm(initialForm); clearErrors(); setNotice(''); }
   function edit(person: PersonSummary) {
-    setCreating(false); setEditing(person); setName(person.name); setDocument(person.document ?? ''); setPhone(person.phone ?? ''); setEmail(person.email ?? ''); setError(''); setNotice('');
+    if (saving) return;
+    setAction(null); setCreating(false); setEditing(person);
+    setForm({ name: person.name, document: person.document ?? '', phone: person.phone ?? '', email: person.email ?? '', isCustomer: person.isCustomer, isSupplier: person.isSupplier });
+    clearErrors(); setNotice('');
   }
-  async function saveEmail(event: FormEvent) {
-    event.preventDefault();
+  function closeEditor() {
+    if (!saving) { setEditing(null); setCreating(false); actions.clearError(); }
+  }
+  function openAction(person: PersonSummary, actionKind: 'status' | 'delete') {
+    if (seller || saving) return;
+    setEditing(null); setCreating(false); setAction({ person, kind: actionKind }); setReason(''); actions.clearError(); setNotice('');
+  }
+  function closeAction() { if (!saving) { setAction(null); actions.clearError(); } }
+  async function savePerson() {
     if (!editing && !creating) return;
-    setSaving(true); setError(''); setNotice('');
-    try {
-      await request(creating ? '/people' : `/people/${encodeURIComponent(editing!.id)}`, { method: creating ? 'POST' : 'PATCH', csrfToken: session.csrfToken, body: seller ? { email: email.trim() || null } : { name, document: document || null, phone: phone || null, email: email.trim() || null, ...(creating ? { isCustomer, isSupplier } : {}) } });
-      setEditing(null); setCreating(false); setEmail(''); setNotice('Persona guardada.'); setRefresh(value => value + 1);
-    } catch (failure) { expired.current(failure); setError(errorMessage(failure)); }
-    finally { setSaving(false); }
+    people.clearError(); setNotice('');
+    const target = creating ? { mode: 'create' as const } : { mode: 'edit' as const, id: editing!.id };
+    if (await actions.save(target, form)) { setEditing(null); setCreating(false); setForm(initialForm); }
   }
   async function applyAction(event: FormEvent) {
     event.preventDefault(); if (!action) return;
-    setSaving(true); setError('');
-    try {
-      await request(`/people/${encodeURIComponent(action.person.id)}${action.kind === 'status' ? '/status' : ''}`, { method: action.kind === 'status' ? 'PATCH' : 'DELETE', csrfToken: session.csrfToken, body: { reason, ...(action.kind === 'status' ? { active: !action.person.active } : {}) } });
-      setAction(null); setReason(''); setNotice('Estado de persona actualizado.'); setRefresh(v => v + 1);
-    } catch (failure) { expired.current(failure); setError(errorMessage(failure)); } finally { setSaving(false); }
+    people.clearError();
+    const succeeded = action.kind === 'status' ? await actions.changeStatus(action.person, reason) : await actions.remove(action.person, reason);
+    if (succeeded) { setAction(null); setReason(''); }
   }
-  const pages = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
+  function rowActions(person: PersonSummary): DropdownItem[] {
+    const editAction: DropdownItem = { id: 'edit', label: seller ? 'Editar email' : 'Editar', icon: Pencil, disabled: saving, onSelect: () => edit(person) };
+    if (seller) return [editAction];
+    return [editAction,
+      { id: 'status', label: person.active ? 'Deshabilitar' : 'Reactivar', icon: person.active ? UserX : UserCheck, disabled: saving, onSelect: () => openAction(person, 'status') },
+      { kind: 'separator', id: 'separator' },
+      { id: 'delete', label: 'Borrar', icon: Trash2, danger: true, disabled: saving, onSelect: () => openAction(person, 'delete') },
+    ];
+  }
+  const pages = lastPage ?? 1;
+  const actionVerb = action?.kind === 'delete' ? 'Borrar' : action?.person.active ? 'Deshabilitar' : 'Reactivar';
 
-  return <>
-    <div className="page-heading"><p className="eyebrow">DATOS DEL NEGOCIO</p><h1>Personas</h1><p>{seller ? 'Consultá tus clientes y mantené actualizado su email de contacto.' : 'Clientes y proveedores, con sus datos de contacto en un solo lugar.'}</p></div>
-    <section className="form-panel people-panel" aria-labelledby="people-list-title">
-      <div className="section-heading">{!seller && <button type="button" className="primary-button" disabled={saving} onClick={() => { setCreating(true); setEditing(null); setName(''); setDocument(''); setPhone(''); setEmail(''); setIsCustomer(true); setIsSupplier(false); setError(''); }}>Crear persona</button>}<h2 id="people-list-title">{seller ? 'Clientes' : 'Clientes y proveedores'}</h2><button className="secondary-button" disabled={loading || saving} onClick={() => setRefresh(value => value + 1)}>Actualizar</button></div>
-      <form className="people-search" onSubmit={submitSearch} role="search">
-        <div className="people-search-input"><label htmlFor="people-search">Buscar persona</label><input id="people-search" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Nombre, documento, teléfono o email" maxLength={100} disabled={saving} /></div>
-        {!seller && <div><label htmlFor="people-kind">Perfil</label><select id="people-kind" value={kind} disabled={saving} onChange={event => { setKind(event.target.value); setPage(1); setEditing(null); setNotice(''); }}><option value="">Todos</option><option value="customer">Clientes</option><option value="supplier">Proveedores</option></select></div>}
-        <button className="primary-button" type="submit" disabled={saving}>Buscar</button>
+  return <div className="people-ui">
+    <ModuleHeader title="Personas" description={seller ? 'Consultá tus clientes y mantené actualizado su email de contacto.' : 'Clientes y proveedores, con sus datos de contacto en un solo lugar.'} actions={<>{!seller && <Button variant="primary" disabled={saving} onClick={create}><Plus size={16} strokeWidth={1.6} aria-hidden="true" />Crear persona</Button>}</>} />
+    <div className="people-toolbar">
+      <form className="people-search-form" onSubmit={submitSearch} role="search" aria-label="Buscar personas">
+        <TextInput id="people-search" label="Buscar persona" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Nombre, documento, teléfono o email" maxLength={100} disabled={saving} icon={<Search size={16} strokeWidth={1.6} />} />
       </form>
-      {error && <p className="error-message" role="alert">{error}</p>}
-      {notice && <p className="message" role="status">{notice}</p>}
-      <div aria-live="polite" aria-busy={loading}>
-        {loading ? <p className="people-state" role="status">Cargando personas…</p> : result && result.people.length === 0 ? <p className="people-state">{query || kind ? 'No encontramos personas con esa búsqueda.' : 'Todavía no hay personas cargadas.'}</p> : result && <>
-          <p className="people-count">{result.total} {result.total === 1 ? 'persona encontrada' : 'personas encontradas'}</p>
-          <div className="table-scroll"><table className="people-table"><caption className="sr-only">Personas y datos de contacto</caption><thead><tr><th>Nombre</th><th>Perfil</th><th>Documento</th><th>Teléfono</th><th>Email</th><th>Acciones</th></tr></thead><tbody>{result.people.map(person => <tr key={person.id}><td>{person.name}{!person.active && <small>Inactivo</small>}</td><td>{person.isCustomer && person.isSupplier ? 'Cliente y proveedor' : person.isCustomer ? 'Cliente' : person.isSupplier ? 'Proveedor' : 'Sin perfil'}</td><td>{person.document || 'Sin dato'}</td><td>{person.phone || 'Sin dato'}</td><td className="people-email">{person.email || 'Sin email'}</td><td><button type="button" className="text-button" disabled={saving} aria-label={`Editar email de ${person.name}`} onClick={() => edit(person)}>{seller ? 'Editar email' : 'Editar'}</button>{!seller && <><button type="button" className="text-button" disabled={saving} onClick={() => { setAction({ person, kind: 'status' }); setReason(''); }}>{person.active ? 'Deshabilitar' : 'Reactivar'}</button><button type="button" className="text-button" disabled={saving} onClick={() => { setAction({ person, kind: 'delete' }); setReason(''); }}>Borrar</button></>}</td></tr>)}</tbody></table></div>
-          <nav className="people-pagination" aria-label="Páginas de personas"><button type="button" className="secondary-button" disabled={page <= 1 || saving} onClick={() => { setPage(value => value - 1); setEditing(null); }}>Anterior</button><span>Página {page} de {pages}</span><button type="button" className="secondary-button" disabled={page >= pages || saving} onClick={() => { setPage(value => value + 1); setEditing(null); }}>Siguiente</button></nav>
-        </>}
+      {!seller && <SelectDropdown label="Perfil" value={kind ?? null} options={[{ value: 'customer', label: 'Clientes', color: 'blue' }, { value: 'supplier', label: 'Proveedores', color: 'purple' }]} onChange={value => { setKind(value ?? undefined); setPage(1); setEditing(null); setNotice(''); actions.clearError(); }} placeholder="Todos" clearable disabled={saving} />}
+      <div className="people-toolbar-actions"><Button disabled={loading || saving} onClick={() => { actions.clearError(); people.reload(); }}><RefreshCw size={16} strokeWidth={1.6} aria-hidden="true" />Actualizar</Button>
       </div>
-    </section>
-    {(editing || creating) && <section className="form-panel narrow-panel people-edit" aria-labelledby="person-email-title"><h2 id="person-email-title">{creating ? 'Crear persona' : `Editar ${editing?.name ?? ''}`}</h2><p className="form-description">Guardá un email de contacto. Completar este dato no suscribe a la persona a campañas de marketing.</p><form onSubmit={event => void saveEmail(event)} aria-busy={saving}><fieldset disabled={saving}>{!seller && <><label htmlFor="person-name">Nombre</label><input id="person-name" required maxLength={191} value={name} onChange={e => setName(e.target.value)} /><label htmlFor="person-document">Documento</label><input id="person-document" maxLength={40} value={document} onChange={e => setDocument(e.target.value)} /><label htmlFor="person-phone">Teléfono</label><input id="person-phone" maxLength={80} value={phone} onChange={e => setPhone(e.target.value)} />{creating && <><label><input type="checkbox" checked={isCustomer} onChange={e => setIsCustomer(e.target.checked)} /> Cliente</label><label><input type="checkbox" checked={isSupplier} onChange={e => setIsSupplier(e.target.checked)} /> Proveedor</label></>}</>}<label htmlFor="person-email">Email</label><input ref={emailInput} id="person-email" type="email" autoComplete="email" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} aria-describedby="person-email-help" /><small id="person-email-help" className="people-email-help">Dejalo vacío si querés quitar el email registrado.</small><div className="form-actions"><button type="submit" className="primary-button">{saving ? 'Guardando…' : 'Guardar persona'}</button><button type="button" className="secondary-button" onClick={() => { setEditing(null); setCreating(false); setEmail(''); }}>Cancelar</button></div></fieldset></form></section>}
-    {action && <section className="form-panel narrow-panel"><h2>{action.kind === 'delete' ? 'Borrar' : action.person.active ? 'Deshabilitar' : 'Reactivar'} {action.person.name}</h2><p>{action.kind === 'delete' ? 'Se quitará de los listados y no podrá usarse en nuevas operaciones. Se conservan sus referencias históricas.' : 'El historial se conserva. Las personas inactivas no están disponibles para nuevas ventas.'}</p><form onSubmit={event => void applyAction(event)}><fieldset disabled={saving}><label htmlFor="person-reason">Motivo</label><input id="person-reason" required minLength={3} maxLength={255} value={reason} onChange={e => setReason(e.target.value)} /><div className="form-actions"><button className="primary-button" type="submit">Confirmar</button><button className="secondary-button" type="button" onClick={() => setAction(null)}>Cancelar</button></div></fieldset></form></section>}
-  </>;
+    </div>
+    {people.error && <p className="people-feedback people-feedback-error" role="alert">{people.error}</p>}
+    {notice && <p className="people-feedback" role="status">{notice}</p>}
+    {(loading || result) && <RecordTable columns={peopleColumns} rows={result?.people ?? []} getRowId={person => person.id} onRowClick={edit} rowActions={rowActions} loading={loading} emptyMessage={query || kind ? 'No encontramos personas con esa búsqueda.' : 'Todavía no hay personas cargadas.'} caption="Personas y datos de contacto" />}
+    {result && <div className="people-table-footer"><p>{result.total} {result.total === 1 ? 'persona encontrada' : 'personas encontradas'}</p>
+      <nav className="people-page-controls" aria-label="Páginas de personas"><Button disabled={page <= 1 || saving || loading} onClick={() => { setPage(value => value - 1); setEditing(null); actions.clearError(); }}>Anterior</Button><span>Página {page} de {pages}</span><Button disabled={page >= pages || saving || loading} onClick={() => { setPage(value => value + 1); setEditing(null); actions.clearError(); }}>Siguiente</Button></nav>
+    </div>}
+    <Modal open={editing !== null || creating} onClose={closeEditor} title={creating ? 'Crear persona' : `Editar ${editing?.name ?? ''}`} description="Guardá un email de contacto. Completar este dato no suscribe a la persona a campañas de marketing." preventClose={saving}
+      footer={<><Button onClick={closeEditor} disabled={saving}>Cancelar</Button><Button variant="primary" type="submit" form={personFormId} disabled={saving}>{saving ? 'Guardando…' : 'Guardar persona'}</Button></>}>
+      <PersonForm formId={personFormId} values={form} onChange={setForm} onSubmit={() => void savePerson()} seller={seller} creating={creating} saving={saving} />
+      {actions.error && <p className="people-feedback people-feedback-error" role="alert">{actions.error}</p>}
+    </Modal>
+    <Modal open={action !== null} onClose={closeAction} width={480} title={`${actionVerb} ${action?.person.name ?? ''}`} preventClose={saving}
+      footer={<><Button onClick={closeAction} disabled={saving}>Cancelar</Button><Button variant={action?.kind === 'delete' ? 'danger' : 'primary'} type="submit" form={reasonFormId} disabled={saving}>{saving ? 'Guardando…' : 'Confirmar'}</Button></>}>
+      <p className="people-action-description">{action?.kind === 'delete' ? 'Se quitará de los listados y no podrá usarse en nuevas operaciones. Se conservan sus referencias históricas.' : 'El historial se conserva. Las personas inactivas no están disponibles para nuevas ventas.'}</p>
+      <form id={reasonFormId} className="people-form" onSubmit={event => void applyAction(event)} aria-busy={saving}><fieldset disabled={saving}><TextInput id="person-reason" label="Motivo" required minLength={3} maxLength={255} value={reason} onChange={event => setReason(event.target.value)} /></fieldset></form>
+      {actions.error && <p className="people-feedback people-feedback-error" role="alert">{actions.error}</p>}
+    </Modal>
+  </div>;
 }
 
 export default People;
