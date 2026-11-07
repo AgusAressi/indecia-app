@@ -11,7 +11,8 @@ export type Ticket = {
 };
 export function ticketNumber(sequence: bigint): string {
   if (sequence < 1n || sequence > 99999999n) bad('TICKET_SEQUENCE_EXHAUSTED','No se pudo asignar un número de comprobante.');
-  return `0001-${sequence.toString().padStart(8,'0')}`;
+  // D-34: punto de venta 0002, para no repetir los números del histórico de Loguisoft (0001).
+  return `0002-${sequence.toString().padStart(8,'0')}`;
 }
 export function validTicketEmail(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 254 && /^[^\s@<>,;:"\\]+@[^\s@<>,;:"\\]+\.[^\s@<>,;:"\\]+$/.test(value);

@@ -325,6 +325,8 @@ model Sale {
   sellerId BigInt @db.UnsignedBigInt
   seller User @relation("Sale_seller", fields: [sellerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([sellerId])
+  /// D-36: listado y totales por período.
+  @@index([businessDate, id])
   shiftId BigInt @db.UnsignedBigInt
   shift Shift @relation("Sale_shift", fields: [shiftId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([shiftId])

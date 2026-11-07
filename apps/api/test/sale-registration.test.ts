@@ -54,7 +54,7 @@ test('venta fechada en el pasado cobra al consumidor final en el turno actual, a
   input = { ...body, shiftId: '3', idempotencyKey: 'synthetic-date-123', quoteHash: quote.quoteHash };
   const result: any = await store.confirm(input, actor);
   assert.equal(result.sale.businessDate, '2000-01-01'); assert.equal(result.sale.pending, '0.00');
-  assert.equal(result.sale.number,'0001-00000001'); assert.equal(result.ticket.number,result.sale.number);
+  assert.equal(result.sale.number,'0002-00000001'); assert.equal(result.ticket.number,result.sale.number);
   assert.equal(tickets[0].email.create.status,'NO_RECIPIENT'); assert.equal(result.ticket.lines[0].discountPercent,'10');
   assert.equal(sale.sellerId, actor.id); assert.equal(sale.shiftId, shift.id);
   assert.ok(stock[0].postedAt >= sale.createdAt); assert.ok(receipts[0].receivedAt >= sale.createdAt);

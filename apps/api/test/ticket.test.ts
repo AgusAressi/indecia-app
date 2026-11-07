@@ -11,7 +11,7 @@ function fixture(): Ticket {
   return makeTicket({id:12n,number:ticketNumber(1n),businessDate:new Date('2020-01-01'),createdAt:new Date('2026-11-04T12:00:00Z')},'Cliente <img src=x>',quote,input);
 }
 test('numeración independiente de IDs: correlativos con ancho fijo y sin wrap al agotar la serie',()=>{
-  assert.equal(ticketNumber(1n),'0001-00000001');assert.equal(ticketNumber(42n),'0001-00000042');assert.equal(ticketNumber(99999999n),'0001-99999999');
+  assert.equal(ticketNumber(1n),'0002-00000001');assert.equal(ticketNumber(42n),'0002-00000042');assert.equal(ticketNumber(99999999n),'0002-99999999');
   assert.throws(()=>ticketNumber(0n));assert.throws(()=>ticketNumber(100000000n));
 });
 test('ticket usa snapshots exactos y correo HTML escapa nombres, sin cuentas internas ni recursos remotos',()=>{
@@ -72,7 +72,7 @@ function queueFixture() {
 }
 test('dos workers compiten por una única fila; un envío aceptado no se repite',async()=>{
   const {db,row}=queueFixture();let calls=0;
-  const sender={send:async(ticket:Ticket,to:string,messageId:string)=>{calls++;assert.equal(to,'cliente@example.com');assert.equal(ticket.number,'0001-00000001');assert.match(messageId,/^<indecia-ticket-/);}};
+  const sender={send:async(ticket:Ticket,to:string,messageId:string)=>{calls++;assert.equal(to,'cliente@example.com');assert.equal(ticket.number,'0002-00000001');assert.match(messageId,/^<indecia-ticket-/);}};
   await Promise.all([ticketEmailWorker(db,sender).tick(),ticketEmailWorker(db,sender).tick()]);
   assert.equal(calls,1);assert.equal(row.status,'SENT');await ticketEmailWorker(db,sender).tick();assert.equal(calls,1);
 });
