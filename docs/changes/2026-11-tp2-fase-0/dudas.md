@@ -44,6 +44,8 @@
 | D-26 | Para F3.8: con el turno compartido (F1.2), al confirmar el cierre, ¿a quién se le cierra la sesión (`08` §4.3, CP-SEG-05): a quien confirma o a quien lo empezó? | **Pendiente (F3.8)** |
 | D-27 | Al abrir el turno, ¿quien abre ve el efectivo esperado antes de contar? (lo planteó `seguridad` en F1.2) | **Conteo a ciegas** (cambia RF-CAJ-05): se carga lo contado y recién después se ven el esperado y la diferencia. Se puede **recontar**, y cada conteo declarado queda auditado con autor y hora. Se implementa como ajuste de F1.2 |
 | D-28 | ¿Las diferencias de apertura van a un informe? | **Sí**, en un informe de diferencias de caja de la Fase 3 (F3.9), junto con las de cierre |
+| D-29 | Para F3.1: hoy el ticket por correo se envía **automáticamente** al email del cliente al confirmar la venta (`commerce/store.ts`, `ticket-mail.ts`). Eso va contra D-18: solo a pedido o con consentimiento | **Queda apagado** (`TICKET_EMAIL_ENABLED=false`; el envío solo se activa con `'true'`) hasta ajustarlo en F3.1 |
+| D-30 | ¿La vendedora puede cargar ventas con fecha anterior? ¿A qué turno van? Hoy, cualquier rol (también la vendedora) puede elegir cualquier fecha igual o anterior a hoy, sin límite hacia atrás (`saleBusinessDate` en `commerce/calculation.ts`). El stock y el cobro se registran en el **turno abierto actual**: el efectivo entra en la caja de hoy, y la venta lleva la fecha comercial elegida | **Pendiente (Agus)** |
 
 ## Pendiente de llevar al diseño (`docs/tp1/`)
 Lo decide y edita Agus. Queda anotado para no perderlo:
