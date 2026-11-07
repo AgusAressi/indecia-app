@@ -70,7 +70,9 @@ try {
  const overBody={...cashBoundary,payments:[{...cashBoundary.payments[0],amount:'1173'}]};const overQuote=await call('POST','/sales/quote',actors.seller,overBody);assert.equal(overQuote.overpaid,'1.00');
  await call('POST','/sales',actors.seller,{...overBody,shiftId:shift.id,idempotencyKey:key(),quoteHash:overQuote.quoteHash},400);
  // Desde 7fd89fa la vendedora ve lo que registró hoy, aunque la fecha del comprobante sea anterior (commerce/store.ts, sales-query.ts).
- const historical=await db.sale.update({where:{id:first.result.sale.id},data:{businessDate:new Date('2025-01-01T00:00:00Z')}});await call('GET','/sales/'+historical.id,actors.seller,undefined,200);
+ const historical=await db.sale.update({where:{id:first.result.sale.id},data:{businessDate:new Date('2025-01-01T00:00:00Z')}});const detail=(await call('GET','/sales/'+historical.id,actors.seller,undefined,200)).sale;
+ // F1.1: los renglones traen el descuento exacto (bruto − neto) en notación fija, para mostrar 2 decimales que cierran.
+ assert.deepEqual(detail.lines.map(l=>[l.netAmount,l.discountAmount]).sort(),[['1465.96875','77.15625'],['1800','200']]);
  // Regression: 200 fully paid openings must not hide the 201st outstanding item.
  const rp=await db.person.create({data:{name:'Flow Regression Customer'}});const rc=await db.customer.create({data:{personId:rp.id,creditEnabled:true}});const openings=[];
  for(let n=0;n<201;n++){const o=await db.customerOpening.create({data:{customerId:rc.id,amount:n===200?'10':'1',cutoff:new Date(),sourceKey:'flow-regression-'+n}});const c=await db.collectible.create({data:{customerId:rc.id,amount:n===200?'10':'1',openingId:o.id}});openings.push(c);}

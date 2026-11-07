@@ -55,4 +55,4 @@ Ninguno. `Sale.roundingAdjustment` ya es `Decimal(30,15)` con signo. **Las venta
 1. El "total sin descuentos" tachado también se trunca: **sí**.
 2. Total $0 en una venta de menos de $1: **se acepta**, sin mínimo.
 3. Los documentos viejos `docs/23` (DEC-01) quedan como historia y no los edito; manda `03`.
-4. El ajuste se muestra con 2 decimales: **pendiente**. Con 2 decimales no cierra contra los renglones; la propuesta está en `review.md`.
+4. Presentación con 2 decimales: **sí**, con las filas de cierre derivadas para que siempre sumen el total (ver `review.md`).

@@ -4,7 +4,7 @@ import type { Session } from './api';
 import { Sales as SaleEditor } from './Commerce';
 import { Badge, Button, Modal, ModuleHeader, RecordTable, type ColumnDef } from './ui';
 import type { SaleRow, SalesFilters, SalesSource } from './features/sales/salesApi';
-import { businessToday, currentSalesWeek, initialSalesFilters, salesDate, salesMoney } from './features/sales/salesPresentation';
+import { businessToday, currentSalesWeek, initialSalesFilters, salesDate, salesMoney, displayTotals, showRounding } from './features/sales/salesPresentation';
 import { useSaleCancellation, useSales } from './features/sales/useSales';
 import './sales.css';
 import { SaleTicketScreen } from './features/sales/SaleTicket';
@@ -117,10 +117,12 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey, 
 }
 
 function SaleDetail({ sale, mayCancel, onCancel }: { sale: SaleRow; mayCancel: boolean; onCancel: () => void }) {
+  // F1.1: renglones a 2 decimales y filas de cierre derivadas, como en el ticket; lo guardado no cambia.
+  const shown = sale.lines?.length ? displayTotals(sale.lines, sale.total) : null;
   return <div className="sales-detail">
     <dl className="sales-detail-fields"><div><dt>Fecha</dt><dd>{salesDate(sale.businessDate)}</dd></div>{sale.createdAt && <div><dt>Fecha real de registro</dt><dd>{new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Cordoba' }).format(new Date(sale.createdAt))}</dd></div>}<div><dt>Estado</dt><dd><Badge color={sale.cancelled ? 'red' : 'green'}>{sale.cancelled ? 'Anulada' : 'Finalizada'}</Badge></dd></div><div><dt>Cliente</dt><dd>{sale.customerName}</dd></div><div><dt>Vendedor</dt><dd>{sale.sellerName}</dd></div>{sale.paymentCondition && <div><dt>Condición de origen</dt><dd>{sale.paymentCondition}</dd></div>}<div><dt>Origen</dt><dd>{sale.source === 'archive' ? 'Histórico Loguisoft · Solo consulta' : 'Indecia'}</dd></div></dl>
-    {sale.source === 'archive' ? <p className="sales-archive-note">Esta exportación no contiene el detalle de productos. No se reconstruyen cantidades, precios por unidad, medios de pago ni movimientos. Identificador original: {sale.sourceId}.</p> : <div className="table-scroll"><table><caption className="sr-only">Productos del comprobante</caption><thead><tr><th scope="col">Producto</th><th scope="col">Cantidad</th><th scope="col">Precio unitario</th><th scope="col">Importe</th></tr></thead><tbody>{sale.lines?.map((line, i) => <tr key={`${line.skuId}-${i}`}><td>{line.name}</td><td>{line.quantity} {line.unit === 'KG' ? 'kg' : 'un.'}</td><td>{salesMoney(line.unitPrice)}</td><td>{salesMoney(line.netAmount)}</td></tr>)}</tbody></table></div>}
-    <dl className="sales-detail-totals"><div><dt>Total del comprobante</dt><dd>{salesMoney(sale.total)}</dd></div>{sale.paid !== undefined && <div><dt>Cobrado vigente</dt><dd>{salesMoney(sale.paid)}</dd></div>}<div><dt>{sale.source === 'archive' ? 'Pendiente informado' : 'Saldo pendiente'}</dt><dd>{salesMoney(sale.pending)}</dd></div></dl>
+    {sale.source === 'archive' ? <p className="sales-archive-note">Esta exportación no contiene el detalle de productos. No se reconstruyen cantidades, precios por unidad, medios de pago ni movimientos. Identificador original: {sale.sourceId}.</p> : <div className="table-scroll"><table><caption className="sr-only">Productos del comprobante</caption><thead><tr><th scope="col">Producto</th><th scope="col">Cantidad</th><th scope="col">Precio unitario</th><th scope="col">Importe</th></tr></thead><tbody>{sale.lines?.map((line, i) => <tr key={`${line.skuId}-${i}`}><td>{line.name}</td><td>{line.quantity} {line.unit === 'KG' ? 'kg' : 'un.'}</td><td>{salesMoney(line.unitPrice)}</td><td>{salesMoney(shown?.lines[i] ?? line.netAmount)}</td></tr>)}</tbody></table></div>}
+    <dl className="sales-detail-totals">{shown && shown.discounts !== '0.00' && <><div><dt>Total sin descuentos</dt><dd>{salesMoney(shown.gross)}</dd></div><div><dt>Descuentos</dt><dd>{salesMoney(shown.discounts)}</dd></div></>}{shown && <div><dt>Subtotal con descuentos</dt><dd>{salesMoney(shown.subtotal)}</dd></div>}{shown && showRounding(shown.rounding) && <div><dt>Redondeo</dt><dd>{salesMoney(shown.rounding)}</dd></div>}<div><dt>Total del comprobante</dt><dd>{salesMoney(sale.total)}</dd></div>{sale.paid !== undefined && <div><dt>Cobrado vigente</dt><dd>{salesMoney(sale.paid)}</dd></div>}<div><dt>{sale.source === 'archive' ? 'Pendiente informado' : 'Saldo pendiente'}</dt><dd>{salesMoney(sale.pending)}</dd></div></dl>
     {mayCancel && sale.source === 'system' && !sale.readOnly && !sale.cancelled && <Button variant="danger" onClick={onCancel}><XCircle size={16} aria-hidden="true" />Anular venta</Button>}
   </div>;
 }

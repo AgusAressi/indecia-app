@@ -3,7 +3,7 @@ import { ApiError, request } from '../../api';
 export type SalesSource = 'system' | 'archive';
 export type SalesFilters = { source: SalesSource; from: string; to: string; state: 'all' | 'active' | 'cancelled'; customer: string; seller: string; number: string };
 export type SalesQuery = SalesFilters & { page: number; pageSize: number };
-export type SaleLine = { skuId: string; name: string; unit: 'UNIT' | 'KG'; quantity: string; unitPrice: string; netAmount: string };
+export type SaleLine = { skuId: string; name: string; unit: 'UNIT' | 'KG'; quantity: string; unitPrice: string; netAmount: string; discountAmount: string };
 export type SaleRow = {
   id: string; source: SalesSource; number: string; businessDate: string; createdAt?: string;
   customerName: string; sellerName: string; total: string; pending: string;

@@ -7,7 +7,7 @@
 | Fase TP2 | Funcionalidad | Estado |
 |---|---|---|
 | Fase 0 | Análisis de brechas, plan y dudas | Terminado (07/11/2026) |
-| F1.1 | Redondeo del total hacia abajo (RN-VEN-01) | Terminado (07/11/2026); presentación con 2 decimales pendiente de decisión (ver `changes/2026-11-redondeo/review.md`) |
+| F1.1 | Redondeo del total hacia abajo (RN-VEN-01) | Terminado (07/11/2026), con presentación a 2 decimales que suma el total |
 | F1.2 | Turno compartido de la caja menor, apertura con diferencia y estado en cierre | Pendiente |
 | F1.3 | Vuelto con efectivo entregado | Pendiente |
 | F1.4 | Descuento manual con tope y reglas configurables de descuento por medio | Pendiente |
@@ -342,7 +342,7 @@ Al terminar cada entrega agregar una fila breve con IDs cerrados, comandos/prueb
 
 | 02/11/2026 | ABM de cuentas/personas/productos/usuarios y correcciones auditadas | BICA conserva apertura al cambiar tipo sin operaciones; borrado lógico; reversión/anulación/ajuste compensatorios. Pruebas y límites en guía 24. |
 
-| 07/11/2026 | TP2 F1.1: total redondeado hacia abajo (VTA-02) | `npm test` (96+25), tests MySQL, typecheck, build y `verify-cash-commerce.mjs` contra un MySQL desechable. Pendientes: presentación con 2 decimales y una aserción vieja del script (ver `changes/2026-11-redondeo/review.md`). |
+| 07/11/2026 | TP2 F1.1: total redondeado hacia abajo (VTA-02) | `npm test` (96+25), tests MySQL, typecheck, build y `verify-cash-commerce.mjs` contra un MySQL desechable. Presentación a 2 decimales con filas derivadas en venta, revisión, ticket, correo y detalle; redondeo positivo oculto; aserción vieja del script corregida. |
 | 07/11/2026 | TP2 Fase 0: análisis de brechas de la tanda 1, plan por fases y decisiones D-1 a D-25 | `changes/2026-11-tp2-fase-0/`. Reabiertos VTA-02, VTA-07, TUR-01, PRE-03, PRE-05, INV-05, COMP-03; DEC-01 modificado. Sin cambios de código. |
 
 | 02/11/2026 | COMP-01/02/03/04/05 y GAS-01/03/04 implementados; GAS-02 parcial | Documento, recepción y pago separados; deuda, agenda, cuenta corriente, costos/lotes y correcciones auditadas. Pruebas MySQL/Chromium y límites en guía 25; aceptación y aperturas reales pendientes. |
