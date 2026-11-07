@@ -27,8 +27,8 @@ const pesos = (value: Prisma.Decimal) => { const [whole, fraction] = value.toFix
 export interface ResolvedPayment { input: ComponentInput & { amount: string }; applied: Prisma.Decimal; tendered: Prisma.Decimal|null; change: Prisma.Decimal|null }
 /**
  * F1.3 · RF-COB-03 (D-7): resuelve lo aplicado de cada medio y el vuelto.
- * - `amount` es lo aplicado: a la caja entra solo eso. `tendered` (solo efectivo) es lo entregado; vacío = pagó justo.
- * - Un único efectivo puede venir sin `amount`: se aplica lo que falta para `due` (sin superar lo entregado).
+ * - `amount` es lo aplicado: a la caja entra solo eso. `tendered` (solo efectivo) es lo entregado; vacío = no se registró (NULL, D-39).
+ * - Un único efectivo puede venir sin `amount`: aplica lo que falta para `due`, y lo entregado tiene que cubrirlo (D-37).
  *   Así la vendedora carga solo "Entregó" y el efectivo nunca aplica de más (no hay sobrepago por el vuelto).
  * `strict` en false sirve para evaluar escenarios (elegibilidad del descuento) sin rechazar un efectivo que no hace falta.
  */
@@ -88,10 +88,12 @@ export function calculateQuote(input:SaleInput,skus:PricedSku[],listPercent:stri
  const subtotal=calculated.reduce((s,l)=>s.plus(l.netAmount),new Decimal(0)),total=subtotal.toDecimalPlaces(0,Prisma.Decimal.ROUND_DOWN);
  if(total.gt('999999999999.99'))bad('SALE_TOO_LARGE','El total supera el límite admitido.');
  const payment=resolvePayments(input.payments,total),paid=payment.paid;
+ // D-38: advertir (sin bloquear) en cada efectivo cuyo vuelto supera N veces lo aplicado.
+ const warned=payment.resolved.map(r=>r.change!==null&&r.change.gt(r.applied.mul(changeWarningMultiple)));
  const pending=Decimal.max(total.minus(paid),0),overpaid=Decimal.max(paid.minus(total),0);
- const quote={subtotal:subtotal.toString(),roundingAdjustment:total.minus(subtotal).toString(),total:cents(total),paid:cents(paid),pending:cents(pending),overpaid:cents(overpaid),lines:calculated,cashDiscountEligible:eligible,payments:payment.resolved.map(r=>({method:r.input.method,amount:cents(r.applied),tendered:r.tendered?cents(r.tendered):null,change:r.change?cents(r.change):null})),change:cents(payment.change),
+ const quote={subtotal:subtotal.toString(),roundingAdjustment:total.minus(subtotal).toString(),total:cents(total),paid:cents(paid),pending:cents(pending),overpaid:cents(overpaid),lines:calculated,cashDiscountEligible:eligible,payments:payment.resolved.map((r,index)=>({method:r.input.method,amount:cents(r.applied),tendered:r.tendered?cents(r.tendered):null,change:r.change?cents(r.change):null,warning:warned[index]!})),change:cents(payment.change),
   // Decisión de Agus: advertir (sin bloquear) si en algún efectivo el vuelto supera N veces lo aplicado.
-  changeWarning:payment.resolved.some(r=>r.change!==null&&r.change.gt(r.applied.mul(changeWarningMultiple)))};
+  changeWarning:warned.some(Boolean)};
  const quoteHash=createHash('sha256').update(JSON.stringify({input:saleInputSnapshot(input),list:list.toString(),cash:cash.toString(),subtotal:quote.subtotal,total:quote.total,roundingAdjustment:quote.roundingAdjustment,lines:calculated.map(({stockAvailable:_a,stockAfter:_b,negativeStock:_c,...line})=>line)})).digest('hex');
  return {quoteHash,...quote};
 }

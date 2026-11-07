@@ -69,3 +69,20 @@ Las tres decisiones se aplicaron en la rama `tp2/f1-3-ajuste-vuelto` (D-37 a D-3
    - N vive en `CommercePolicy.changeWarningMultiple`: 5 por defecto, siempre mayor que cero, configurable con `PATCH /commerce/policy/change-warning` (solo administración, con motivo y auditoría).
    - Migración aditiva: `202611080002_change_warning`.
 3. **Entregado vacío queda en NULL.** Así se distingue de "pagó justo" (entregado igual al importe y vuelto 0). Sin entregado, ni el ticket ni el correo muestran vuelto.
+- **Revisión del ajuste:**
+  - `revisor`: aprobado.
+  - `seguridad`: sin bloqueantes.
+  - Correcciones aplicadas:
+    - tests del endpoint nuevo: vendedora, administración inactiva o con cambio de contraseña pendiente, valor 0 o inválido, sin motivo, y la auditoría con valor anterior y nuevo;
+    - cuerpo estricto;
+    - bloqueo del usuario antes de releer su rol;
+    - advertencia marcada por cada medio de pago, con estilo de advertencia y no de error;
+    - comentario de `resolvePayments` al día con D-37 y D-39.
+- **Verificación del ajuste:**
+  - typecheck OK;
+  - `npm test`: API 110, web 27;
+  - pasan los 5 `verify-*.mjs` y los 2 tests de MySQL en el MySQL de prueba.
+- **Para mirar:** `verify-shared-shift` falló 2 veces en local, bajo carga (17 y 18 de las 20 ventas concurrentes se confirmaron), y después pasó 10 veces seguidas. No se pudo reproducir. La aserción ahora informa el motivo de cada rechazo, para poder diagnosticarlo si vuelve a pasar en CI.
+- **Preguntas para Agus:**
+  - **Efectivo parcial con cuenta corriente:** con un único efectivo, la pantalla no muestra el campo de importe. Por D-37, para dejar saldo hay que cargar el importe, y hoy eso solo se puede agregando otro medio. ¿Se muestra el importe opcional cuando el cliente tiene cuenta corriente habilitada?
+  - **Pantalla para el umbral:** hoy el umbral solo se cambia por la API.

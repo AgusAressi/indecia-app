@@ -3,7 +3,7 @@ import type { RoleCode } from '../auth/policy.js';
 export type Actor = { id: bigint; role: { code: RoleCode } };
 // F1.3 (RF-COB-03): `amount` es lo aplicado. En efectivo, `tendered` es lo entregado; si falta `amount`, se aplica lo que falta.
 export type ComponentInput = { method: 'CASH'|'TRANSFER'|'DEBIT'|'CREDIT'|'QR'; accountId: string; amount?: string; tendered?: string; reference?: string; installments?: number };
-export interface QuotePayment { method: ComponentInput['method']; amount: string; tendered: string|null; change: string|null }
+export interface QuotePayment { method: ComponentInput['method']; amount: string; tendered: string|null; change: string|null; warning?: boolean }
 export type LineInput = { skuId: string; quantity: string; manualDiscountPercent?: string };
 export type SaleInput = { customerId?: string; businessDate?: string; saleDiscountPercent?: string; lines: LineInput[]; payments: ComponentInput[] };
 export type ConfirmSaleInput = SaleInput & { shiftId: string; idempotencyKey: string; quoteHash: string };

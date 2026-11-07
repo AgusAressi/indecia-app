@@ -7,7 +7,7 @@ import { calculateQuote, CommerceError, businessDate, saleBusinessDate, register
 import type { AuthStore } from '../src/auth/store.js';
 import { prismaCommerceStore } from '../src/commerce/store.js';
 import { salesScope } from '../src/commerce/sales-query.js';
-import type { PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import type { CommerceStore, SaleInput } from '../src/commerce/types.js';
 
 const skus:PricedSku[]=[{id:'1',name:'Synthetic granel',unit:'KG',price:'12345',stock:'0.1001'},{id:'2',name:'Synthetic unidad',unit:'UNIT',price:'2000',stock:'3.5'}];
@@ -235,15 +235,15 @@ const one=(skuId:string)=>({lines:[{skuId,quantity:'1'}]});
 test('RF-COB-03: entrega 20.000 para 12.345 → vuelto 7.655 y se aplica solo 12.345',()=>{
  const quote=calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',tendered:'20000'}]},changeSkus,'0','0');
  assert.equal(quote.total,'12345.00');assert.equal(quote.paid,'12345.00');assert.equal(quote.overpaid,'0.00');assert.equal(quote.pending,'0.00');
- assert.deepEqual(quote.payments,[{method:'CASH',amount:'12345.00',tendered:'20000.00',change:'7655.00'}]);assert.equal(quote.change,'7655.00');
+ assert.deepEqual(quote.payments,[{method:'CASH',amount:'12345.00',tendered:'20000.00',change:'7655.00',warning:false}]);assert.equal(quote.change,'7655.00');
  // Con el importe cargado a mano, mismo resultado.
  assert.equal(calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',amount:'12345',tendered:'20000'}]},changeSkus,'0','0').change,'7655.00');
 });
 test('RF-COB-03: entregado vacío queda vacío (NULL, sin vuelto); entregado menor o fuera del efectivo se rechaza',()=>{
  const exact=calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',amount:'12345'}]},changeSkus,'0','0');
- assert.deepEqual(exact.payments,[{method:'CASH',amount:'12345.00',tendered:null,change:null}]);assert.equal(exact.change,'0.00');
+ assert.deepEqual(exact.payments,[{method:'CASH',amount:'12345.00',tendered:null,change:null,warning:false}]);assert.equal(exact.change,'0.00');
  // Pagó justo declarado: entregado = importe, vuelto 0 (se distingue de "no se registró").
- assert.deepEqual(calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',amount:'12345',tendered:'12345'}]},changeSkus,'0','0').payments,[{method:'CASH',amount:'12345.00',tendered:'12345.00',change:'0.00'}]);
+ assert.deepEqual(calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',amount:'12345',tendered:'12345'}]},changeSkus,'0','0').payments,[{method:'CASH',amount:'12345.00',tendered:'12345.00',change:'0.00',warning:false}]);
  assert.throws(()=>calculateQuote({...one('7'),payments:[{method:'CASH',accountId:'1',amount:'12345',tendered:'10000'}]},changeSkus,'0','0'),throwsCode('TENDERED_INSUFFICIENT'));
  assert.throws(()=>calculateQuote({...one('7'),payments:[{method:'DEBIT',accountId:'2',amount:'12345',tendered:'20000'}]},changeSkus,'0','0'),throwsCode('TENDERED_NOT_CASH'));
  assert.throws(()=>calculateQuote({...one('7'),payments:[{method:'DEBIT',accountId:'2'}]},changeSkus,'0','0'),throwsCode('INVALID_AMOUNT'));
@@ -279,4 +279,24 @@ test('F1.3: advierte (sin bloquear) si el vuelto supera N veces lo aplicado; N c
  assert.equal(calculateQuote(sale('12000.01'),sku,'0','0').changeWarning,true,'Vuelto mayor que 5 veces: advierte');
  assert.equal(calculateQuote(sale('7000'),sku,'0','0','2').changeWarning,true,'Con umbral 2: vuelto 5.000 > 4.000');
  assert.equal(calculateQuote({lines:[{skuId:'1',quantity:'1'}],payments:[{method:'CASH',accountId:'1',amount:'2000'}]},sku,'0','0').changeWarning,false,'Sin entregado no hay vuelto ni advertencia');
+});
+
+// D-38 · Umbral de la advertencia de vuelto: solo administración activa, con motivo; audita valor anterior y nuevo.
+test('D-38: el umbral de vuelto lo cambia solo administración, valida el valor y audita de/hacia',async()=>{
+ const audits:any[]=[];let policy:any={id:'MAIN',cashDiscountPercent:new Prisma.Decimal('5'),changeWarningMultiple:new Prisma.Decimal('5')};let user:any={id:1n,active:true,mustChangePassword:false,role:{code:'ADMIN'}};
+ const tx:any={$queryRaw:async()=>[],$executeRaw:async(_:unknown,...values:unknown[])=>{policy={...policy,changeWarningMultiple:values[1]};return 1;},user:{findUnique:async()=>user},commercePolicy:{findUnique:async()=>policy},auditEvent:{create:async({data}:any)=>{audits.push(data);return data;}}};
+ const store=prismaCommerceStore({$transaction:async(fn:any)=>fn(tx)} as unknown as PrismaClient);
+ await assert.rejects(()=>store.setChangeWarning!('3','   ',{id:1n,role:{code:'ADMIN'}}),throwsCode('REASON_REQUIRED'));
+ for(const value of ['0','0.00','-1','1.234','abc'])await assert.rejects(()=>store.setChangeWarning!(value,'Motivo ficticio',{id:1n,role:{code:'ADMIN'}}),throwsCode('INVALID_CHANGE_WARNING'));
+ user={...user,role:{code:'SELLER'}};await assert.rejects(()=>store.setChangeWarning!('3','Motivo ficticio',{id:1n,role:{code:'SELLER'}}),throwsCode('FORBIDDEN'));
+ user={...user,role:{code:'ADMIN'},mustChangePassword:true};await assert.rejects(()=>store.setChangeWarning!('3','Motivo ficticio',{id:1n,role:{code:'ADMIN'}}),throwsCode('FORBIDDEN'));
+ user={...user,mustChangePassword:false,active:false};await assert.rejects(()=>store.setChangeWarning!('3','Motivo ficticio',{id:1n,role:{code:'ADMIN'}}),throwsCode('FORBIDDEN'));
+ assert.equal(audits.length,0);
+ user={...user,active:true};assert.deepEqual(await store.setChangeWarning!('3','Motivo ficticio',{id:1n,role:{code:'ADMIN'}}),{changeWarningMultiple:'3'});
+ assert.deepEqual(audits[0].changes,{changeWarningMultiple:{from:'5',to:'3'}});assert.equal(audits[0].reason,'Motivo ficticio');assert.equal(policy.cashDiscountPercent.toString(),'5');
+});
+test('D-38: la advertencia de vuelto se marca por medio de pago',()=>{
+ const sku=[{id:'1',name:'Producto ficticio',unit:'UNIT' as const,price:'2000',stock:'10'}];
+ const quote=calculateQuote({lines:[{skuId:'1',quantity:'1'}],payments:[{method:'CASH',accountId:'1',amount:'1000',tendered:'1500'},{method:'CASH',accountId:'1',tendered:'20000'}]},sku,'0','0');
+ assert.deepEqual(quote.payments.map(p=>p.warning),[false,true]);assert.equal(quote.changeWarning,true);
 });
