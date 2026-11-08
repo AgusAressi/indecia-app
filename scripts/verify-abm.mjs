@@ -37,6 +37,9 @@ async function account(code, kind, openingBalance = '100.00') {
 try {
   assert.equal(await db.user.count(), 0, 'Fresh DB must have no users');
   assert.equal(await db.account.count(), 0, 'Fresh DB must have no accounts');
+  // Las reglas de descuento por medio sembradas (D-5) dependen del día de la semana: se apagan para que los importes fijos
+  // de esta prueba valgan cualquier día. Base desechable.
+  await db.paymentMethodDiscountRule.updateMany({ data: { active: false } });
   const hash = await hashPassword(password);
   for (const [name, code] of [['super', 'SUPERADMIN'], ['admin', 'ADMIN'], ['seller', 'SELLER']]) {
     const role = await db.role.upsert({ where: { code }, create: { code }, update: {} });

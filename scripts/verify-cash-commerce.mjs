@@ -191,6 +191,33 @@ try {
  assert.equal((await db.paymentReceipt.findUniqueOrThrow({where:{id:BigInt(noCreditSale.result.payment.id)}})).reversedAt,null,'El 409 no revierte nada');
  const noCreditCancel=await call('POST',`/sales/${noCreditSale.result.sale.id}/cancel`,actors.admin,{reason:'Anulación ficticia sin cuenta',idempotencyKey:key()});
  assert.deepEqual(noCreditCancel.reversedPayments.map(p=>p.id),[noCreditSale.result.payment.id]);
+ // D-51: revertir solo el cobro de una venta con descuento por medio de pago (D-5) dejaría la cuenta corriente con el
+ // precio de efectivo; se anula la venta. Reglas activas, explícitas: SOLO la del jueves (y viernes) sembrada.
+ for(const r of (await call('GET','/commerce/discount-rules',actors.admin)).rules){const want=r.id===seeded[0].id;if(r.active!==want)await call('PATCH',`/commerce/discount-rules/${r.id}`,actors.admin,{active:want,reason:'Reglas ficticias de D-51',idempotencyKey:key()});}
+ assert.deepEqual((await call('GET','/commerce/discount-rules',actors.admin)).rules.filter(r=>r.active).map(r=>r.weekdays),[[4,5]],'D-51: solo la regla del jueves');
+ const creditPerson=await db.person.create({data:{name:'Flow Credit Customer'}});const credit=await db.customer.create({data:{personId:creditPerson.id,creditEnabled:true}});
+ const reverseBody=()=>({reason:'Devolución ficticia con descuento',idempotencyKey:key()});
+ const untouched=async(paymentId)=>{assert.equal((await db.paymentReceipt.findUniqueOrThrow({where:{id:BigInt(paymentId)}})).reversedAt,null,'El 409 no revierte nada');assert.equal(await db.accountMovement.count({where:{originKey:{startsWith:`payment-reverse:${paymentId}:`}}}),0,'El 409 no compensa ningún medio');};
+ const thuCredit=await quoteAndSell({customerId:String(credit.id),...dated(THU,'1',{payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'5000'}]})},shift,actors.admin);
+ assert.equal(thuCredit.q.total,'1900.00');
+ assert.equal((await db.priceAdjustment.findFirstOrThrow({where:{line:{saleId:BigInt(thuCredit.result.sale.id)}}})).ruleSnapshot.source,'CASH_POLICY');
+ assert.equal((await call('POST',`/payments/${thuCredit.result.payment.id}/reverse`,actors.admin,reverseBody(),409)).code,'PAYMENT_METHOD_DISCOUNT_NEEDS_CANCEL');
+ await untouched(thuCredit.result.payment.id);
+ assert.deepEqual((await call('POST',`/sales/${thuCredit.result.sale.id}/cancel`,actors.admin,{reason:'Anulación ficticia con descuento',idempotencyKey:key()})).reversedPayments.map(p=>p.id),[thuCredit.result.payment.id]);
+ // Efectivo + transferencia: la venta con descuento se cobra completa al confirmar, en un solo cobro con dos medios.
+ // Revertirlo da 409 y ninguno de los dos medios se compensa.
+ const thuMixed=await quoteAndSell({customerId:String(credit.id),...dated(THU,'1',{payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'900'},{method:'TRANSFER',accountId:accounts.FLOW_MP.id,amount:'1000'}]})},shift,actors.admin);
+ assert.equal(thuMixed.q.total,'1900.00');
+ assert.equal((await call('POST',`/payments/${thuMixed.result.payment.id}/reverse`,actors.admin,reverseBody(),409)).code,'PAYMENT_METHOD_DISCOUNT_NEEDS_CANCEL');
+ await untouched(thuMixed.result.payment.id);
+ // Control negativo: un lunes no hay regla activa, y el cobro de un cliente con cuenta corriente se revierte solo.
+ const monCredit=await quoteAndSell({customerId:String(credit.id),...dated(MON,'1',{payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'5000'}]})},shift,actors.admin);
+ assert.equal(monCredit.q.total,'2000.00');
+ assert((await call('POST',`/payments/${monCredit.result.payment.id}/reverse`,actors.admin,reverseBody())).payment.reversedAt,'Sin descuento por medio, el cobro se revierte');
+ // Un cobro ya revertido (la venta del jueves se anuló) responde PAYMENT_ALREADY_REVERSED, no "anulá la venta".
+ assert.equal((await call('POST',`/payments/${thuCredit.result.payment.id}/reverse`,actors.admin,reverseBody(),409)).code,'PAYMENT_ALREADY_REVERSED');
+ // Lo que sigue vende con la fecha de hoy e importes fijos: sin reglas activas, vale cualquier día de la semana.
+ await call('PATCH',`/commerce/discount-rules/${seeded[0].id}`,actors.admin,{active:false,reason:'Fin de las reglas ficticias de D-51',idempotencyKey:key()});
  // Efectivo + débito: compensa la caja y el pendiente de Payway en la misma operación.
  const paywayBefore=(await call('GET','/accounts',actors.admin)).accounts.find(a=>a.id===accounts.FLOW_PAYWAY.id).balance;
  const cardSale=await quoteAndSell(consumer([{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'500'},{method:'DEBIT',accountId:accounts.FLOW_PAYWAY.id,amount:'1500'}]),shift);
