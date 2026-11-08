@@ -5,9 +5,10 @@ import { prismaCommerceStore } from '../src/commerce/store.js';
 import { requestDigest } from '../src/treasury/operation.js';
 import type { ConfirmSaleInput } from '../src/commerce/types.js';
 
-test('venta fechada en el pasado cobra al consumidor final en el turno actual, audita y reintenta sin duplicar', async () => {
+// D-30: una fecha de hace años solo la carga administración, con motivo.
+test('venta fechada en el pasado (administración, con motivo) cobra al consumidor final en el turno actual, audita y reintenta sin duplicar', async () => {
   // Doble de persistencia: ejercita el store real sin generar movimientos en la base local.
-  const actor = { id: 7n, role: { code: 'SELLER' as const } };
+  const actor = { id: 7n, role: { code: 'ADMIN' as const } };
   const account = { id: 4n, active: true, currency: 'ARS', kind: 'PETTY_CASH' };
   // F1.2 (CA-CAJ-04): el turno lo abrió otra persona (99); la vendedora 7 vende y cobra en él y queda como autora.
   const shift = { id: 3n, userId: 99n, accountId: account.id, status: 'OPEN' };
@@ -28,6 +29,7 @@ test('venta fechada en el pasado cobra al consumidor final en el turno actual, a
     saleTicket: { create: async ({data}:any) => { tickets.push(data); return data; } },
     sku: { findMany: async () => [sku], findUniqueOrThrow: async () => ({ tracksStock: true }) },
     commercePolicy: { findUnique: async () => null }, stockOpening: { findMany: async () => [] },
+    accountantExport: { findUnique: async () => null }, paymentMethodDiscountRule: { findMany: async () => [] }, parameter: { findUnique: async () => null },
     stockMovement: { groupBy: async () => [], create: async ({ data }: any) => { stock.push(data); return data; } },
     sale: {
       create: async ({ data }: any) => sale = { ...data, id: 11n, createdAt: new Date(), cancelledAt: null },
@@ -49,7 +51,7 @@ test('venta fechada en el pasado cobra al consumidor final en el turno actual, a
   };
   const db = { ...tx, $transaction: async (fn: (client: any) => unknown) => fn(tx) } as unknown as PrismaClient;
   const store = prismaCommerceStore(db);
-  const body = { businessDate: '2000-01-01', saleDiscountPercent: '10', lines: [{ skuId: '2', quantity: '1' }], payments: [{ method: 'CASH' as const, accountId: '4', amount: '90.00' }] };
+  const body = { businessDate: '2000-01-01', businessDateReason: 'Venta ficticia olvidada', saleDiscountPercent: '10', discountReason: 'Cliente ficticio frecuente', lines: [{ skuId: '2', quantity: '1' }], payments: [{ method: 'CASH' as const, accountId: '4', amount: '90.00' }] };
   const quote = await store.quote(body, actor);
   input = { ...body, shiftId: '3', idempotencyKey: 'synthetic-date-123', quoteHash: quote.quoteHash };
   const result: any = await store.confirm(input, actor);
@@ -67,6 +69,8 @@ test('venta fechada en el pasado cobra al consumidor final en el turno actual, a
   shift.status = 'OPEN'; input = savedInput; operation = savedOperation;
   const audit = audits.find(event => event.action === 'sale.confirmed');
   assert.equal(audit.changes.businessDate, '2000-01-01'); assert.equal(audit.changes.registeredAt, sale.createdAt.toISOString()); assert.equal(audit.changes.saleDiscountPercent, '10');
+  assert.equal(audit.changes.businessDateReason, 'Venta ficticia olvidada'); assert.equal(audit.changes.discountReason, 'Cliente ficticio frecuente');
+  assert.equal(adjustments[0].reason, 'Cliente ficticio frecuente');
   assert.equal((await store.confirm(input, actor) as any).sale.id, result.sale.id);
   assert.equal(stock.length, 1); assert.equal(movements.length, 1); assert.equal(receipts.length, 1);
   assert.equal(tickets.length,1); assert.equal(sequence,1n);
@@ -74,7 +78,8 @@ test('venta fechada en el pasado cobra al consumidor final en el turno actual, a
   await assert.rejects(() => store.confirm(input, actor), { code: 'IDEMPOTENCY_CONFLICT' });
   assert.equal(movements.length, 1);
   // El detalle del vendedor también se acota por día real de registro, nunca por una fecha elegida.
-  assert.equal((await store.sale('11', actor) as any).sale.id, '11');
+  const seller = { id: 7n, role: { code: 'SELLER' as const } };
+  assert.equal((await store.sale('11', seller) as any).sale.id, '11');
   sale.createdAt = new Date('2000-01-01T12:00:00Z');
-  await assert.rejects(() => store.sale('11', actor), { code: 'SALE_NOT_FOUND' });
+  await assert.rejects(() => store.sale('11', seller), { code: 'SALE_NOT_FOUND' });
 });

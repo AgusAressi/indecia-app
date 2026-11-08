@@ -49,10 +49,18 @@ try {
  const list=await db.priceList.create({data:{name:'Flow 5%',discountPercent:'5',surchargePercent:'0'}});const person=await db.person.create({data:{name:'Flow Customer'}});const customer=await db.customer.create({data:{personId:person.id,creditEnabled:true,priceListId:list.id}});
  const unit=await db.sku.create({data:{code:'FLOW_UNIT',unit:'UNIT',sourceStock:'2.5000',sourceCost:'500',product:{create:{name:'Flow Unit Product'}},basePrice_sku:{create:{amount:'2000',validFrom:new Date(Date.now()-60000)}}}});
  const kg=await db.sku.create({data:{code:'FLOW_KG',unit:'KG',sourceStock:'10.0005',sourceCost:'8000',product:{create:{name:'Flow Bulk Product'}},basePrice_sku:{create:{amount:'12345',validFrom:new Date(Date.now()-60000)}}}});
- await call('PATCH','/commerce/policy',actors.super,{cashDiscountPercent:'5',reason:'Synthetic financial test policy'});
+ // F1.4 (D-5, D-43): el descuento fijo por efectivo se reemplazó por reglas por medio. La vendedora no ve ni cambia la configuración.
+ await call('GET','/commerce/discount-rules',actors.seller,undefined,403);await call('GET','/admin/parameters',actors.seller,undefined,403);
+ await call('POST','/commerce/discount-rules',actors.seller,{weekdays:[1],percent:'50',reason:'Regla no permitida',idempotencyKey:key()},403);
+ const seeded=(await call('GET','/commerce/discount-rules',actors.admin)).rules;
+ assert.deepEqual(seeded.map(r=>[r.weekdays,r.percent,r.minGross,r.active]),[[[4,5],'5','0.00',true],[[3],'10','30000.00',true]],'Semilla de D-5');
+ assert.equal((await call('GET','/admin/parameters',actors.admin)).parameters.find(p=>p.key==='sale.manualDiscount.sellerMaxPercent').value,'15','Semilla de D-40');
+ // Para el flujo de siempre (independiente del día en que corre): semillas apagadas y 5 % todos los días.
+ for(const r of seeded)await call('PATCH',`/commerce/discount-rules/${r.id}`,actors.admin,{active:false,reason:'Semilla apagada para la prueba',idempotencyKey:key()});
+ const everyDay=(await call('POST','/commerce/discount-rules',actors.admin,{weekdays:[0,1,2,3,4,5,6],percent:'5',minGross:'0',reason:'Regla ficticia de todos los días',idempotencyKey:key()})).rule;
  await call('POST','/sales/quote',actors.seller,{lines:[{skuId:String(unit.id),quantity:'0.5'}],payments:[]},400);
  await call('POST','/sales/quote',actors.seller,{lines:[{skuId:String(kg.id),quantity:'0.0001'}],payments:[]},400);
- const mixed={customerId:String(customer.id),lines:[{skuId:String(unit.id),quantity:'1',manualDiscountPercent:'10'},{skuId:String(kg.id),quantity:'0.125'}],payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'1000'},{method:'QR',accountId:accounts.FLOW_PAYWAY.id,amount:'2265',reference:'FLOW-QR'}]};
+ const mixed={customerId:String(customer.id),lines:[{skuId:String(unit.id),quantity:'1',manualDiscountPercent:'10'},{skuId:String(kg.id),quantity:'0.125'}],payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'1000'},{method:'QR',accountId:accounts.FLOW_PAYWAY.id,amount:'2265',reference:'FLOW-QR'}],discountReason:'Cliente ficticio frecuente'};
  const first=await quoteAndSell(mixed,shift);assert.equal(first.q.total,'3265.00');assert.equal(first.q.cashDiscountEligible,false);assert.equal(first.result.sale.pending,'0.00');
  const replay=await call('POST','/sales',actors.seller,first.input);assert.equal(replay.sale.id,first.result.sale.id);assert.equal(await db.sale.count(),1);assert.equal(await db.stockMovement.count(),2);assert.equal(await db.processorItem.count(),1);
  await call('POST','/sales',actors.seller,{...first.input,lines:[{skuId:String(unit.id),quantity:'2'}]},409);
@@ -115,6 +123,98 @@ try {
  for(let n=0;n<201;n++){const o=await db.customerOpening.create({data:{customerId:rc.id,amount:n===200?'10':'1',cutoff:new Date(),sourceKey:'flow-regression-'+n}});const c=await db.collectible.create({data:{customerId:rc.id,amount:n===200?'10':'1',openingId:o.id}});openings.push(c);}
  await call('POST','/payments',actors.seller,{customerId:String(rc.id),shiftId:shift.id,idempotencyKey:key(),components:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'200'}],allocations:openings.slice(0,200).map(c=>({collectibleId:String(c.id),amount:'1'}))});
  const visible=await call('GET','/collections?customerId='+rc.id,actors.seller);assert.equal(visible.collectibles.length,1);assert.equal(visible.collectibles[0].id,String(openings[200].id));
+ // ── F1.4 · reglas por día, tope, fecha por rol y mes pasado al contador (D-5, D-30, D-40, D-41) ──
+ for(const r of seeded)await call('PATCH',`/commerce/discount-rules/${r.id}`,actors.admin,{active:true,reason:'Semilla ficticia activa',idempotencyKey:key()});
+ await call('PATCH',`/commerce/discount-rules/${everyDay.id}`,actors.admin,{active:false,reason:'Fin de la regla ficticia',idempotencyKey:key()});
+ assert.equal((await db.auditEvent.findFirstOrThrow({where:{action:'discount_rule.deactivated',entityId:everyDay.id}})).changes.from.active,true);
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Cordoba',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const daysAgo=n=>new Date(Date.parse(today+'T00:00:00Z')-n*86400000).toISOString().slice(0,10);
+ const lastWeekday=w=>{for(let n=7;n<14;n++){const d=daysAgo(n);if(new Date(d+'T00:00:00Z').getUTCDay()===w)return d;}};
+ const [WED,THU,MON]=[lastWeekday(3),lastWeekday(4),lastWeekday(1)];
+ const dated=(date,quantity,extra={})=>({businessDate:date,businessDateReason:'Carga ficticia atrasada',lines:[{skuId:String(unit.id),quantity}],payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'100000'}],...extra});
+ const totalOf=async(body,actor=actors.admin)=>(await call('POST','/sales/quote',actor,body)).total;
+ assert.equal(await totalOf(dated(WED,'15')),'30000.00','Miércoles con $30.000 justos: sin descuento (D-5 dice "supera")');
+ assert.equal(await totalOf(dated(WED,'16')),'28800.00','Miércoles con más de $30.000: 10 %');
+ assert.equal(await totalOf(dated(THU,'1')),'1900.00','Jueves: 5 %');
+ assert.equal(await totalOf(dated(MON,'1')),'2000.00','Lunes: sin descuento');
+ // Caso abusivo: la vendedora no puede llevar una venta a un jueves pasado (ni cotizar ni confirmar).
+ const salesBefore=await db.sale.count();
+ assert.equal((await call('POST','/sales/quote',actors.seller,dated(THU,'1'),403)).code,'SALE_DATE_NOT_ALLOWED');
+ assert.equal((await call('POST','/sales',actors.seller,{...dated(THU,'1'),shiftId:shift.id,idempotencyKey:key(),quoteHash:'0'.repeat(64)},403)).code,'SALE_DATE_NOT_ALLOWED');
+ assert.equal(await db.sale.count(),salesBefore,'No se registró nada');
+ assert.equal((await call('POST','/sales/quote',actors.seller,{...dated(daysAgo(1),'1'),businessDateReason:undefined},400)).code,'SALE_DATE_REASON_REQUIRED');
+ await call('POST','/sales/quote',actors.seller,dated(daysAgo(1),'1'));
+ // Tope de la vendedora (D-40) y motivo obligatorio (RF-PRE-04).
+ const manual=(p,extra={})=>({lines:[{skuId:String(unit.id),quantity:'1',manualDiscountPercent:p}],payments:[],discountReason:'Cliente ficticio',...extra});
+ assert.equal((await call('POST','/sales/quote',actors.seller,manual('16'),403)).code,'MANUAL_DISCOUNT_ABOVE_LIMIT');
+ assert.equal((await call('POST','/sales/quote',actors.seller,{lines:[{skuId:String(unit.id),quantity:'1'}],saleDiscountPercent:'16',payments:[],discountReason:'Cliente ficticio'},403)).code,'MANUAL_DISCOUNT_ABOVE_LIMIT');
+ assert.equal(await totalOf(manual('15'),actors.seller),'1700.00');assert.equal(await totalOf(manual('40')),'1200.00');
+ assert.equal((await call('POST','/sales/quote',actors.seller,manual('5',{discountReason:undefined}),400)).code,'DISCOUNT_REASON_REQUIRED');
+ await call('PATCH','/admin/parameters/sale.manualDiscount.sellerMaxPercent',actors.admin,{value:'10',reason:'Tope ficticio',idempotencyKey:key()});
+ assert.equal((await call('POST','/sales/quote',actors.seller,manual('15'),403)).code,'MANUAL_DISCOUNT_ABOVE_LIMIT');
+ await call('PATCH','/admin/parameters/sale.manualDiscount.sellerMaxPercent',actors.admin,{value:'15',reason:'Tope ficticio de vuelta',idempotencyKey:key()});
+ assert.deepEqual((await db.auditEvent.findFirstOrThrow({where:{action:'parameter.updated'},orderBy:{id:'asc'}})).changes,{from:'15',to:'10'});
+ const manualSale=await quoteAndSell({...manual('10'),payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'5000'}]},shift);
+ const manualAdjustment=await db.priceAdjustment.findFirstOrThrow({where:{line:{saleId:BigInt(manualSale.result.sale.id)}}});assert.equal(manualAdjustment.reason,'Cliente ficticio');
+ // Mes ya pasado al contador (lo completará la exportación de F3): se rechaza la fecha.
+ const superUser=await db.user.findFirstOrThrow({where:{login:'flow_super'}});await db.accountantExport.create({data:{month:'2020-01',exportedById:superUser.id}});
+ assert.equal((await call('POST','/sales/quote',actors.admin,dated('2020-01-15','1'),409)).code,'SALE_MONTH_EXPORTED');
+ await call('POST','/sales/quote',actors.admin,dated('2020-02-15','1'));
+ // El medio y la regla entran en el quoteHash: cambiar el medio o desactivar la regla antes de confirmar da QUOTE_CHANGED.
+ const thuCash={...dated(THU,'1'),payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'5000'}]};const thuQuote=await call('POST','/sales/quote',actors.admin,thuCash);
+ assert.equal((await call('POST','/sales',actors.admin,{...thuCash,payments:[{method:'DEBIT',accountId:accounts.FLOW_PAYWAY.id,amount:'1900'}],shiftId:shift.id,idempotencyKey:key(),quoteHash:thuQuote.quoteHash},409)).code,'QUOTE_CHANGED');
+ await call('PATCH',`/commerce/discount-rules/${seeded[0].id}`,actors.admin,{active:false,reason:'Apagado ficticio',idempotencyKey:key()});
+ assert.equal((await call('POST','/sales',actors.admin,{...thuCash,shiftId:shift.id,idempotencyKey:key(),quoteHash:thuQuote.quoteHash},409)).code,'QUOTE_CHANGED');
+ await call('PATCH',`/commerce/discount-rules/${seeded[0].id}`,actors.admin,{active:true,reason:'Encendido ficticio',idempotencyKey:key()});
+ const thuSale=await quoteAndSell(thuCash,shift,actors.admin);assert.equal(thuSale.q.total,'1900.00');
+ const thuAdjustment=await db.priceAdjustment.findFirstOrThrow({where:{line:{saleId:BigInt(thuSale.result.sale.id)}}});assert.equal(thuAdjustment.reason,'Descuento por medio de pago');assert.equal(thuAdjustment.ruleSnapshot.ruleId,seeded[0].id);
+ const thuAudit=await db.auditEvent.findFirstOrThrow({where:{action:'sale.confirmed',entityId:thuSale.result.sale.id}});assert.equal(thuAudit.changes.businessDateReason,'Carga ficticia atrasada');assert.equal(thuAudit.changes.paymentMethodRule.id,seeded[0].id);
+ // ── F1.5 · Anular una venta pagada en un paso (M-13, D-6, D-42) ──
+ const expectedNow=async()=>centsOf((await call('GET','/cash/shifts/current',actors.seller)).shift.expectedCash);
+ const consumer=(payments)=>({lines:[{skuId:String(unit.id),quantity:'1'}],payments});
+ // Con vuelto: entregó $20.000; la caja devuelve solo lo aplicado.
+ const withChange=await quoteAndSell(consumer([{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'20000'}]),shift);
+ assert.equal((await call('POST',`/payments/${withChange.result.payment.id}/reverse`,actors.admin,{reason:'Devolución ficticia',idempotencyKey:key()},409)).code,'CONSUMER_PAYMENT_NEEDS_CANCEL');
+ const beforeCancel=await expectedNow();const cancelBody={reason:'Anulación ficticia con vuelto',idempotencyKey:key(),shiftId:shift.id};
+ await call('POST',`/sales/${withChange.result.sale.id}/cancel`,actors.seller,cancelBody,403);
+ const cancelledChange=await call('POST',`/sales/${withChange.result.sale.id}/cancel`,actors.admin,cancelBody);
+ assert.deepEqual(cancelledChange.reversedPayments.map(p=>[p.id,p.cash]),[[withChange.result.payment.id,withChange.q.total]]);
+ assert.equal(beforeCancel-await expectedNow(),centsOf(withChange.q.total),'La caja devuelve lo aplicado, no lo entregado');
+ assert.deepEqual(await call('POST',`/sales/${withChange.result.sale.id}/cancel`,actors.admin,cancelBody),cancelledChange,'El reintento no duplica');
+ assert.equal(await db.accountMovement.count({where:{originKey:{startsWith:`payment-reverse:${withChange.result.payment.id}:`}}}),1);
+ assert.equal((await db.stockMovement.aggregate({where:{saleLine:{saleId:BigInt(withChange.result.sale.id)}},_sum:{quantity:true}}))._sum.quantity.toString(),'0');
+ // P-1 (M-13): el cobro de un cliente SIN cuenta corriente tampoco se revierte solo; se anula la venta.
+ const noCreditPerson=await db.person.create({data:{name:'Flow Cash Customer'}});const noCredit=await db.customer.create({data:{personId:noCreditPerson.id,creditEnabled:false}});
+ const noCreditSale=await quoteAndSell({customerId:String(noCredit.id),...consumer([{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'5000'}])},shift);
+ const noCreditReverse=await call('POST',`/payments/${noCreditSale.result.payment.id}/reverse`,actors.admin,{reason:'Devolución ficticia sin cuenta',idempotencyKey:key()},409);
+ assert.equal(noCreditReverse.code,'CONSUMER_PAYMENT_NEEDS_CANCEL');assert.match(noCreditReverse.message,/sin cuenta corriente/);
+ assert.equal((await db.paymentReceipt.findUniqueOrThrow({where:{id:BigInt(noCreditSale.result.payment.id)}})).reversedAt,null,'El 409 no revierte nada');
+ const noCreditCancel=await call('POST',`/sales/${noCreditSale.result.sale.id}/cancel`,actors.admin,{reason:'Anulación ficticia sin cuenta',idempotencyKey:key()});
+ assert.deepEqual(noCreditCancel.reversedPayments.map(p=>p.id),[noCreditSale.result.payment.id]);
+ // Efectivo + débito: compensa la caja y el pendiente de Payway en la misma operación.
+ const paywayBefore=(await call('GET','/accounts',actors.admin)).accounts.find(a=>a.id===accounts.FLOW_PAYWAY.id).balance;
+ const cardSale=await quoteAndSell(consumer([{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'500'},{method:'DEBIT',accountId:accounts.FLOW_PAYWAY.id,amount:'1500'}]),shift);
+ await call('POST',`/sales/${cardSale.result.sale.id}/cancel`,actors.admin,{reason:'Anulación ficticia con débito',idempotencyKey:key()});
+ assert.equal((await call('GET','/accounts',actors.admin)).accounts.find(a=>a.id===accounts.FLOW_PAYWAY.id).balance,paywayBefore);
+ // D-42: un cobro que también pagó otra venta no se revierte desde la anulación; nada cambia.
+ const sharedA=await quoteAndSell({customerId:String(customer.id),lines:[{skuId:String(unit.id),quantity:'1'}],payments:[]},shift);const sharedB=await quoteAndSell({customerId:String(customer.id),lines:[{skuId:String(unit.id),quantity:'1'}],payments:[]},shift);
+ const open=(await call('GET','/collections?customerId='+customer.id,actors.seller)).collectibles;const ca=open.find(x=>x.number===sharedA.result.sale.number),cb=open.find(x=>x.number===sharedB.result.sale.number);
+ const sharedPayment=await call('POST','/payments',actors.seller,{customerId:String(customer.id),shiftId:shift.id,idempotencyKey:key(),components:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:String(Number(ca.pending)+Number(cb.pending))}],allocations:[{collectibleId:ca.id,amount:ca.pending},{collectibleId:cb.id,amount:cb.pending}]});
+ assert.equal((await call('POST',`/sales/${sharedA.result.sale.id}/cancel`,actors.admin,{reason:'Anulación ficticia compartida',idempotencyKey:key()},409)).code,'PAYMENT_SHARED_WITH_OTHER_SALES');
+ assert.equal((await db.sale.findUniqueOrThrow({where:{id:BigInt(sharedA.result.sale.id)}})).cancelledAt,null);assert.equal((await db.paymentReceipt.findUniqueOrThrow({where:{id:BigInt(sharedPayment.payment.id)}})).reversedAt,null);
+ // Falla a mitad de camino (después de revertir el cobro, al compensar el stock): no queda nada aplicado.
+ const midway=await quoteAndSell(consumer([{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'2000'}]),shift);
+ const soldMovement=await db.stockMovement.findFirstOrThrow({where:{saleLine:{saleId:BigInt(midway.result.sale.id)}}});
+ const planted=await db.stockMovement.create({data:{skuId:soldMovement.skuId,warehouseId:soldMovement.warehouseId,saleLineId:soldMovement.saleLineId,quantity:'0.001',postedAt:new Date(),originKey:`sale-cancel:${midway.result.sale.id}:movement:${soldMovement.id}`}});
+ const auditsBefore=await db.auditEvent.count(),midwayBefore=await expectedNow(),midwayBody={reason:'Anulación ficticia que falla',idempotencyKey:key()};
+ await call('POST',`/sales/${midway.result.sale.id}/cancel`,actors.admin,midwayBody,503);
+ assert.equal((await db.paymentReceipt.findUniqueOrThrow({where:{id:BigInt(midway.result.payment.id)}})).reversedAt,null);
+ assert.equal(await db.accountMovement.count({where:{originKey:{startsWith:`payment-reverse:${midway.result.payment.id}:`}}}),0);
+ assert.equal((await db.sale.findUniqueOrThrow({where:{id:BigInt(midway.result.sale.id)}})).cancelledAt,null);
+ assert.equal(await db.auditEvent.count(),auditsBefore);assert.equal(await expectedNow(),midwayBefore);
+ await db.stockMovement.delete({where:{id:planted.id}});
+ assert.equal((await call('POST',`/sales/${midway.result.sale.id}/cancel`,actors.admin,midwayBody)).reversedPayments.length,1,'Con la misma clave, después de la falla, se anula una sola vez');
+ console.log('PASS: F1.4 reglas por día (borde exacto de $30.000), tope y motivo, fecha por rol y mes pasado al contador, cotización ligada al medio y a la regla; F1.5 anulación pagada en un paso (vuelto, débito, cobro compartido, falla a mitad de camino).');
  const current=(await call('GET','/cash/shifts/current',actors.seller)).shift;const counted=(BigInt(current.expectedCash.split('.')[0])-1n).toString();
  await call('POST',`/cash/shifts/${shift.id}/closing`,actors.seller,{idempotencyKey:key()});
  await call('POST',`/cash/shifts/${shift.id}/close`,actors.seller,{countedCash:counted,retainedCash:counted,idempotencyKey:key()},400);

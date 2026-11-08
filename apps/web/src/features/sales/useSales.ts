@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, errorMessage } from '../../api';
-import { cancelSale, listSales, type SaleRow, type SalesQuery, type SalesResult } from './salesApi';
+import { cancelSale, listSales, type CancelSaleResult, type SaleRow, type SalesQuery, type SalesResult } from './salesApi';
 
 export function useSales(query: SalesQuery, onExpired: (error: unknown) => void, refreshKey = 0) {
   const [data, setData] = useState<SalesResult | null>(null);
@@ -25,19 +25,19 @@ export function useSaleCancellation(csrfToken: string, onExpired: (error: unknow
   const retry = useRef<{ id: string; body: { reason: string; idempotencyKey: string } } | null>(null);
   const pending = busy || uncertain;
   useEffect(() => { onPendingChange?.(pending); return () => onPendingChange?.(false); }, [pending, onPendingChange]);
-  async function apply(row: SaleRow, reason: string): Promise<boolean> {
-    if (busy || row.source !== 'system' || row.readOnly || row.cancelled || reason.trim().length < 3 || reason.trim().length > 255) return false;
+  async function apply(row: SaleRow, reason: string): Promise<CancelSaleResult | null> {
+    if (busy || row.source !== 'system' || row.readOnly || row.cancelled || reason.trim().length < 3 || reason.trim().length > 255) return null;
     setBusy(true); setError('');
     try {
       if (!retry.current) retry.current = { id: row.id, body: { reason: reason.trim(), idempotencyKey: crypto.randomUUID() } };
-      await cancelSale(retry.current.id, retry.current.body, csrfToken);
-      retry.current = null; setUncertain(false); return true;
+      const result = await cancelSale(retry.current.id, retry.current.body, csrfToken);
+      retry.current = null; setUncertain(false); return result;
     } catch (failure) {
       onExpired(failure);
       if (failure instanceof ApiError && (failure.status === 0 || failure.status >= 500)) {
         setUncertain(true); setError('No recibimos la confirmación. Reintentá la misma anulación para recuperar su resultado sin duplicarla.');
       } else { retry.current = null; setUncertain(false); setError(errorMessage(failure)); }
-      return false;
+      return null;
     } finally { setBusy(false); }
   }
   function clear() { if (!pending) { retry.current = null; setError(''); } }

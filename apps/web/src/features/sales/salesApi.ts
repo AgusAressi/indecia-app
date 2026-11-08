@@ -8,7 +8,7 @@ export type SaleRow = {
   id: string; source: SalesSource; number: string; businessDate: string; createdAt?: string;
   customerName: string; sellerName: string; total: string; pending: string;
   cancelled: boolean; readOnly: boolean; hasLineDetails: boolean;
-  sourceId?: string; paid?: string; paymentCondition?: string; lines?: SaleLine[]; hasTicket?: boolean;
+  sourceId?: string; paid?: string; customerId?: string | null; paymentCondition?: string; lines?: SaleLine[]; hasTicket?: boolean;
 };
 export type SalesResult = {
   sales: SaleRow[]; total: number; page: number; pageSize: number; source: SalesSource;
@@ -21,8 +21,10 @@ export function listSales(query: SalesQuery, signal?: AbortSignal): Promise<Sale
   return request<SalesResult>(`/sales?${params}`, { signal });
 }
 
+/** F1.5 (M-13): una venta pagada se anula en un paso; la respuesta trae los cobros revertidos en la misma operación. */
+export type CancelSaleResult = { sale: { id: string; cancelledAt: string }; reversedPayments: { id: string; total: string; cash: string; reversedAt: string }[] };
 /** El caller conserva este cuerpo sin cambios para reintentar una confirmación incierta. */
-export function cancelSale(id: string, input: { reason: string; idempotencyKey: string }, csrfToken: string): Promise<unknown> {
+export function cancelSale(id: string, input: { reason: string; idempotencyKey: string }, csrfToken: string): Promise<CancelSaleResult> {
   if (!id) throw new ApiError(400);
-  return request(`/sales/${encodeURIComponent(id)}/cancel`, { method: 'POST', csrfToken, body: input });
+  return request<CancelSaleResult>(`/sales/${encodeURIComponent(id)}/cancel`, { method: 'POST', csrfToken, body: input });
 }

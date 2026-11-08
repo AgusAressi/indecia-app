@@ -6,7 +6,7 @@ import { ticketNumber, validTicketEmail, makeTicket, ticketEmailContent, ticketD
 import { createTicketMailer, mailFailure, ticketEmailWorker } from '../src/commerce/ticket-mail.js';
 
 function fixture(): Ticket {
-  const input={lines:[{skuId:'1',quantity:'0.125',manualDiscountPercent:'10'}],payments:[{method:'CASH' as const,accountId:'9',amount:'1125.00'}]};
+  const input={lines:[{skuId:'1',quantity:'0.125',manualDiscountPercent:'10'}],payments:[{method:'CASH' as const,accountId:'9',amount:'1125.00'}],discountReason:'Motivo ficticio'};
   const quote=calculateQuote(input,[{id:'1',name:'Almendras <script>alert(1)</script>',unit:'KG',price:'10000',stock:'5'}],'0','0');
   return makeTicket({id:12n,number:ticketNumber(1n),businessDate:new Date('2020-01-01'),createdAt:new Date('2026-11-04T12:00:00Z')},'Cliente <img src=x>',quote,input);
 }
@@ -29,7 +29,7 @@ test('correo no se habilita con configuración parcial y fallos inciertos no se 
   assert.equal(mailFailure({code:'EAUTH'},1).status,'FAILED');assert.equal(mailFailure({code:'ETIMEDOUT'},1).status,'UNKNOWN');
 });
 test('ticket conserva importes pequeños sin notación científica para pantalla y correo',()=>{
-  const input={lines:[{skuId:'1',quantity:'0.001',manualDiscountPercent:'0.0001'}],payments:[]};
+  const input={lines:[{skuId:'1',quantity:'0.001',manualDiscountPercent:'0.0001'}],payments:[],discountReason:'Motivo ficticio'};
   const quote=calculateQuote(input,[{id:'1',name:'Granel',unit:'KG',price:'0.001',stock:'1'}],'0','0');
   const ticket=makeTicket({id:1n,number:ticketNumber(1n),businessDate:new Date('2026-11-04'),createdAt:new Date()},'Cliente',quote,input);
   assert.equal(ticket.discountAmount,'0.000000000001');assert.equal(ticket.lines[0].netAmount,'0.000000999999');
@@ -38,7 +38,7 @@ test('ticket conserva importes pequeños sin notación científica para pantalla
 
 // F1.1: caso ficticio pedido por Agus (budín $4.200 con 15 %, granola 0,125 kg y almendras 0,333 kg con 15 %).
 test('correo del ticket: 2 decimales y sin descuentos − descuentos = subtotal; subtotal + redondeo = total',()=>{
-  const input={lines:[{skuId:'1',quantity:'1',manualDiscountPercent:'15'},{skuId:'2',quantity:'0.125',manualDiscountPercent:'15'},{skuId:'3',quantity:'0.333',manualDiscountPercent:'15'}],payments:[]};
+  const input={lines:[{skuId:'1',quantity:'1',manualDiscountPercent:'15'},{skuId:'2',quantity:'0.125',manualDiscountPercent:'15'},{skuId:'3',quantity:'0.333',manualDiscountPercent:'15'}],payments:[],discountReason:'Motivo ficticio'};
   const quote=calculateQuote(input,[{id:'1',name:'Budín',unit:'UNIT',price:'4200',stock:'5'},{id:'2',name:'Granola',unit:'KG',price:'12345',stock:'5'},{id:'3',name:'Almendras',unit:'KG',price:'9870',stock:'5'}],'0','0');
   const ticket=makeTicket({id:1n,number:ticketNumber(1n),businessDate:new Date('2026-11-07'),createdAt:new Date()},'Consumidor final',quote,input);
   assert.equal(ticket.roundingAdjustment,'-0.35975');assert.equal(ticket.lines[1]!.netAmount,'1311.65625'); // el payload guardado no cambia

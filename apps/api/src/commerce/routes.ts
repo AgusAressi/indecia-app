@@ -2,24 +2,26 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isRole } from '../auth/policy.js';
 import { CommerceError } from './calculation.js';
 import type { Actor, CommerceOptions, ConfirmSaleInput, PaymentInput, SaleInput, CorrectionInput, SalesQuery } from './types.js';
+import type { ParameterInput, RuleInput } from './discount-config.js';
 const identifier={type:'string',pattern:'^[1-9][0-9]{0,19}$'};
 const decimal={type:'string',pattern:'^\\d{1,12}(?:\\.\\d{1,2})?$'};
 const component={type:'object',additionalProperties:false,required:['method','accountId'],properties:{method:{type:'string',enum:['CASH','TRANSFER','DEBIT','CREDIT','QR']},accountId:identifier,amount:decimal,tendered:decimal,reference:{type:'string',maxLength:191},installments:{type:'integer',minimum:1,maximum:36}}};
 const line={type:'object',additionalProperties:false,required:['skuId','quantity'],properties:{skuId:identifier,quantity:{type:'string',pattern:'^\\d{1,12}(?:\\.\\d{1,3})?$'},manualDiscountPercent:{type:'string',pattern:'^\\d{1,3}(?:\\.\\d{1,6})?$'}}};
-const saleProperties={customerId:identifier,businessDate:{type:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'},saleDiscountPercent:{type:'string',pattern:'^\\d{1,3}(?:\\.\\d{1,6})?$'},lines:{type:'array',minItems:1,maxItems:100,items:line},payments:{type:'array',maxItems:10,items:component}};
+const reasonText={type:'string',minLength:3,maxLength:255};
+const saleProperties={customerId:identifier,businessDate:{type:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'},businessDateReason:reasonText,saleDiscountPercent:{type:'string',pattern:'^\\d{1,3}(?:\\.\\d{1,6})?$'},discountReason:reasonText,lines:{type:'array',minItems:1,maxItems:100,items:line},payments:{type:'array',maxItems:10,items:component}};
 const pages={type:'object',additionalProperties:false,properties:{page:{type:'integer',minimum:1,maximum:1000000},pageSize:{type:'integer',minimum:1,maximum:100}}};
 const key={type:'string',minLength:8,maxLength:120,pattern:'^[A-Za-z0-9._:-]+$'};
 function actor(request:FastifyRequest,reply:FastifyReply,currentUser:CommerceOptions['currentUser']):Actor|undefined{const u=currentUser(request);if(!u||!isRole(u.role.code)){reply.code(401).send({message:'Iniciá sesión para continuar.'});return;}return{id:u.id,role:{code:u.role.code}};}
 
-function strictBody(kind:'quote'|'sale'|'payment'|'policy'|'changeWarning'|'correction') {
+function strictBody(kind:'quote'|'sale'|'payment'|'changeWarning'|'correction'|'rule'|'parameter') {
  return async (request:FastifyRequest,reply:FastifyReply) => {
   const reject=()=>reply.code(400).send({code:'INVALID_FIELDS',message:'Revisá los campos: importes, cantidades e identificadores deben ser texto.'});
   const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
   const valid=(value:Record<string,unknown>,allowed:string[],strings:string[])=>Object.keys(value).every(k=>allowed.includes(k))&&strings.every(k=>value[k]===undefined||typeof value[k]==='string');
   if(!object(request.body))return;
   const data=request.body;
-  const fields=kind==='correction'?['reason','idempotencyKey','shiftId']:kind==='policy'?['cashDiscountPercent','reason']:kind==='changeWarning'?['changeWarningMultiple','reason']:kind==='payment'?['customerId','shiftId','idempotencyKey','components','allocations']:kind==='sale'?['customerId','businessDate','saleDiscountPercent','shiftId','idempotencyKey','quoteHash','lines','payments']:['customerId','businessDate','saleDiscountPercent','lines','payments'];
-  if(!valid(data,fields,fields.filter(k=>!['components','allocations','lines','payments'].includes(k))))return reject();
+  const fields=kind==='correction'?['reason','idempotencyKey','shiftId']:kind==='rule'?['weekdays','percent','minGross','active','reason','idempotencyKey']:kind==='parameter'?['value','reason','idempotencyKey']:kind==='changeWarning'?['changeWarningMultiple','reason']:kind==='payment'?['customerId','shiftId','idempotencyKey','components','allocations']:kind==='sale'?['customerId','businessDate','businessDateReason','saleDiscountPercent','discountReason','shiftId','idempotencyKey','quoteHash','lines','payments']:['customerId','businessDate','businessDateReason','saleDiscountPercent','discountReason','lines','payments'];
+  if(!valid(data,fields,fields.filter(k=>!['components','allocations','lines','payments','weekdays','active'].includes(k))))return reject();
   if(Array.isArray(data.lines)&&data.lines.some(value=>object(value)&&!valid(value,['skuId','quantity','manualDiscountPercent'],['skuId','quantity','manualDiscountPercent'])))return reject();
   for(const key of ['components','payments']){
    const values=data[key];
@@ -49,7 +51,14 @@ export function registerCommerce(app:FastifyInstance,{store,currentUser}:Commerc
  app.get<{Querystring:{page?:number;pageSize?:number}}>('/payments',{config:{permission:'payments.write'},schema:{querystring:pages}},(req,reply)=>handle(req,reply,u=>store.payments({page:req.query.page??1,pageSize:req.query.pageSize??25},u)));
  app.get<{Querystring:{q?:string}}>('/commerce/customers',{config:{permission:'sales.write'},schema:{querystring:{type:'object',additionalProperties:false,properties:{q:{type:'string',maxLength:100}}}}},(req,reply)=>handle(req,reply,u=>store.customers(req.query.q?.trim()??'',u)));
  app.get('/commerce/options',{config:{permission:'payments.write'}},(req,reply)=>handle(req,reply,u=>store.options(u)));
- app.get('/commerce/policy',{preValidation:strictBody('policy'),config:{permission:'sales.write'}},(req,reply)=>handle(req,reply,u=>store.policy(u)));
+ // F1.4 (D-43): reglas de descuento por medio y parámetros. Solo administración (`commerce.manage`); la vendedora recibe 403.
+ const ruleBody={type:'object',additionalProperties:false,required:['reason','idempotencyKey'],properties:{weekdays:{type:'array',minItems:1,maxItems:7,uniqueItems:true,items:{type:'integer',minimum:0,maximum:6}},percent:{type:'string',pattern:'^\\d{1,3}(?:\\.\\d{1,6})?$'},minGross:decimal,active:{type:'boolean'},reason:reasonText,idempotencyKey:key}};
+ const unavailable=()=>{throw new CommerceError(503,'UNAVAILABLE','Configuración no disponible.');};
+ app.get('/commerce/discount-rules',{config:{permission:'commerce.manage'}},(req,reply)=>handle(req,reply,u=>store.discountRules?store.discountRules(u):unavailable()));
+ app.post<{Body:RuleInput}>('/commerce/discount-rules',{preValidation:strictBody('rule'),config:{permission:'commerce.manage'},schema:{body:{...ruleBody,required:['weekdays','percent','reason','idempotencyKey']}}},(req,reply)=>handle(req,reply,u=>store.createDiscountRule?store.createDiscountRule(req.body,u):unavailable()));
+ app.patch<{Params:{id:string};Body:RuleInput}>('/commerce/discount-rules/:id',{preValidation:strictBody('rule'),config:{permission:'commerce.manage'},schema:{params:{type:'object',additionalProperties:false,required:['id'],properties:{id:identifier}},body:ruleBody}},(req,reply)=>handle(req,reply,u=>store.updateDiscountRule?store.updateDiscountRule(req.params.id,req.body,u):unavailable()));
+ app.get('/admin/parameters',{config:{permission:'commerce.manage'}},(req,reply)=>handle(req,reply,u=>store.parameters?store.parameters(u):unavailable()));
+ app.patch<{Params:{key:string};Body:ParameterInput}>('/admin/parameters/:key',{preValidation:strictBody('parameter'),config:{permission:'commerce.manage'},schema:{params:{type:'object',additionalProperties:false,required:['key'],properties:{key:{type:'string',pattern:'^[a-zA-Z0-9._]{1,100}$'}}},body:{type:'object',additionalProperties:false,required:['value','reason','idempotencyKey'],properties:{value:{type:'string',maxLength:100},reason:reasonText,idempotencyKey:key}}}},(req,reply)=>handle(req,reply,u=>store.setParameter?store.setParameter(req.params.key,req.body,u):unavailable()));
+ app.get('/commerce/policy',{config:{permission:'sales.write'}},(req,reply)=>handle(req,reply,u=>store.policy(u)));
  app.patch<{Body:{changeWarningMultiple:string;reason:string}}>('/commerce/policy/change-warning',{preValidation:strictBody('changeWarning'),config:{permission:'commerce.manage'},schema:{body:{type:'object',additionalProperties:false,required:['changeWarningMultiple','reason'],properties:{changeWarningMultiple:{type:'string',pattern:'^\\d{1,5}(?:\\.\\d{1,2})?$'},reason:{type:'string',minLength:3,maxLength:255}}}}},(req,reply)=>handle(req,reply,u=>{if(!store.setChangeWarning)throw new CommerceError(404,'NOT_FOUND','No disponible.');return store.setChangeWarning(req.body.changeWarningMultiple,req.body.reason.trim(),u);}));
- app.patch<{Body:{cashDiscountPercent:string;reason:string}}>('/commerce/policy',{preValidation:strictBody('policy'),config:{permission:'commerce.manage'},schema:{body:{type:'object',additionalProperties:false,required:['cashDiscountPercent','reason'],properties:{cashDiscountPercent:{type:'string',pattern:'^\\d{1,3}(?:\\.\\d{1,6})?$'},reason:{type:'string',minLength:3,maxLength:255}}}}},(req,reply)=>handle(req,reply,u=>store.setPolicy(req.body.cashDiscountPercent,req.body.reason.trim(),u)));
 }

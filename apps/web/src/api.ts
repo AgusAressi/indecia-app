@@ -4,7 +4,22 @@ export type Session = { user: User; permissions: string[]; csrfToken: string };
 export type ManagedUser = User & { active: boolean };
 
 export class ApiError extends Error {
-  constructor(public status: number, public code?: string) { super('Request failed'); }
+  constructor(public status: number, public code?: string, public detail?: string) { super('Request failed'); }
+}
+
+/**
+ * F1.4/F1.5: para estos códigos el servidor pone en el mensaje un dato que la pantalla necesita (el tope, el cobro a
+ * revertir, el mes). Solo se extrae ese dato con un patrón cerrado; el texto del servidor nunca se muestra tal cual.
+ */
+const DETAIL_PATTERNS: Record<string, RegExp> = {
+  MANUAL_DISCOUNT_ABOVE_LIMIT: /tope de descuento manual es (\d{1,3}(?:\.\d{1,6})?) %/,
+  PAYMENT_SHARED_WITH_OTHER_SALES: /El cobro (\d{1,20}) /,
+  SALE_MONTH_EXPORTED: /Las ventas de (\d{2}\/\d{4}) /,
+};
+export function errorDetail(code: string | undefined, message: unknown): string | undefined {
+  const pattern = code ? DETAIL_PATTERNS[code] : undefined;
+  if (!pattern || typeof message !== 'string' || message.length > 500) return undefined;
+  return pattern.exec(message)?.[1];
 }
 
 export async function request<T>(path: string, options: { method?: string; body?: unknown; csrfToken?: string; signal?: AbortSignal } = {}): Promise<T> {
@@ -22,9 +37,9 @@ export async function request<T>(path: string, options: { method?: string; body?
   } catch { throw new ApiError(0); }
   finally { clearTimeout(timeout); options.signal?.removeEventListener('abort', abort); }
   if (!response.ok) {
-    let code: string | undefined;
-    try { const body = await response.json() as { code?: unknown }; if (typeof body.code === 'string' && /^[A-Z][A-Z0-9_]{1,60}$/.test(body.code)) code = body.code; } catch { /* No untrusted response text is exposed. */ }
-    throw new ApiError(response.status, code);
+    let code: string | undefined, detail: string | undefined;
+    try { const body = await response.json() as { code?: unknown; message?: unknown }; if (typeof body.code === 'string' && /^[A-Z][A-Z0-9_]{1,60}$/.test(body.code)) { code = body.code; detail = errorDetail(code, body.message); } } catch { /* No untrusted response text is exposed. */ }
+    throw new ApiError(response.status, code, detail);
   }
   if (response.status === 204) return undefined as T;
   try { return await response.json() as T; } catch { throw new ApiError(0); }
@@ -37,7 +52,6 @@ export function errorMessage(error: unknown, login = false): string {
     EMAIL_RECIPIENT_REQUIRED: 'Ingresá un correo válido para enviar este ticket.',
     EMAIL_UNCERTAIN: 'Revisá si llegó el correo antes de reintentar el envío.',
     TICKET_SEQUENCE_EXHAUSTED: 'No se pudo asignar el número de comprobante. Contactá a administración.',
-    SALE_HAS_PAYMENTS: 'Revertí primero los cobros vinculados; después anulá la venta.',
     SALE_ALREADY_CANCELLED: 'La venta ya está anulada. Actualizá el historial.',
     PAYMENT_ALREADY_REVERSED: 'El cobro ya está revertido. Actualizá el historial.',
     PAYMENT_ALREADY_SETTLED: 'El cobro ya tiene acreditaciones; requiere conciliación compensatoria.',
@@ -99,8 +113,30 @@ export function errorMessage(error: unknown, login = false): string {
     CASH_ACCOUNT_MISMATCH: 'El efectivo debe corresponder a la misma caja de tu turno abierto.',
     PROCESSOR_ACCOUNT_MISMATCH: 'Débito, crédito y QR deben registrarse en pendientes del procesador.',
     TRANSFER_ACCOUNT_MISMATCH: 'Seleccioná una cuenta bancaria para la transferencia.',
+    DISCOUNT_REASON_REQUIRED: 'Ingresá el motivo del descuento (entre 3 y 255 caracteres).',
+    MANUAL_DISCOUNT_ABOVE_LIMIT: 'Tu descuento manual supera el tope permitido. Para un descuento mayor, pedíselo a administración.',
+    SALE_DATE_NOT_ALLOWED: 'Solo podés cargar ventas de hoy o de ayer. Para otra fecha, pedíselo a administración.',
+    SALE_DATE_REASON_REQUIRED: 'Ingresá el motivo de la fecha anterior (entre 3 y 255 caracteres).',
+    INVALID_SALE_DATE: 'La fecha del comprobante no puede ser futura.',
+    SALE_MONTH_EXPORTED: 'Las ventas de ese mes ya se pasaron al contador: elegí otra fecha.',
+    PAYMENT_SHARED_WITH_OTHER_SALES: 'Un cobro de esta venta también pagó otras ventas. Revertilo desde Cobros y después anulá esta venta.',
+    CONSUMER_PAYMENT_NEEDS_CANCEL: 'Este cobro es de un consumidor final o de un cliente sin cuenta corriente: anulá la venta, que revierte el cobro en el mismo paso.',
+    SALE_PAYMENTS_CHANGED: 'Los cobros de la venta cambiaron mientras se anulaba. Revisá la venta y volvé a intentar.',
+    INVALID_WEEKDAYS: 'Elegí al menos un día de la semana.',
+    INVALID_PERCENT: 'Revisá el porcentaje: entre 0 y 100, con hasta seis decimales (en una regla de descuento, mayor que cero).',
+    INVALID_AMOUNT: 'Ingresá un monto mínimo válido, con hasta dos decimales (0 = sin mínimo).',
+    INVALID_CHANGE_WARNING: 'Ingresá cuántas veces lo aplicado puede ser el vuelto antes de advertir (mayor que cero).',
+    INVALID_PARAMETER: 'Revisá el valor del parámetro.',
+    NOTHING_TO_UPDATE: 'No hay cambios para guardar en la regla.',
+    RULE_NOT_FOUND: 'La regla ya no existe. Actualizá la pantalla.',
+    PARAMETER_NOT_FOUND: 'Ese parámetro no existe. Actualizá la pantalla.',
     SURCHARGE_NOT_CONFIGURED: 'Esta lista tiene un recargo que aún necesita configuración. Revisalo con administración.',
   };
+  if (error instanceof ApiError && error.detail) {
+    if (error.code === 'MANUAL_DISCOUNT_ABOVE_LIMIT') return `Tu tope de descuento manual es ${error.detail.replace('.', ',')} %. Para un descuento mayor, pedíselo a administración.`;
+    if (error.code === 'PAYMENT_SHARED_WITH_OTHER_SALES') return `El cobro ${error.detail} también pagó otras ventas. Revertilo desde Cobros y después anulá esta venta.`;
+    if (error.code === 'SALE_MONTH_EXPORTED') return `Las ventas de ${error.detail} ya se pasaron al contador: elegí otra fecha.`;
+  }
   if (error instanceof ApiError && error.code && messages[error.code]) return messages[error.code]!;
   if (status === 401) return login ? 'El usuario o la contraseña no son correctos.' : 'Tu sesión terminó. Volvé a ingresar.';
   if (status === 403) return 'No tenés permiso para esta acción. Actualizá tu sesión e intentá nuevamente.';

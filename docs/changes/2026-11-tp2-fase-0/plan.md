@@ -192,6 +192,8 @@ La tabla de `03` se amplió con D-1. RF-VTO-02, RF-VTO-08 y RF-COM-08 pasan a la
 - **Tests:** CA-PRE-09; un cambio de precio encola la etiqueta; la vendedora no recibe el último costo.
 
 ### F3.5 Exportación al contador y tarea mensual (RF-VEN-10)
+- **D-48:** agrupa por la fecha de cada evento (la venta por su fecha de comprobante, la anulación por su fecha), no por el estado actual de la venta. Anular una venta de un mes ya exportado se permite y cuenta en el mes de la anulación.
+- Completa `AccountantExport` (un registro por mes, D-30): desde ahí se rechazan ventas con fecha de ese mes.
 - **Tests:** CA-VEN-10, 403 para la vendedora y mes sin ventas.
 
 ### F3.6 Celular y comprobante (RF-VEN-02, RF-VEN-07, RF-VEN-05; D-22)
@@ -215,5 +217,6 @@ La tabla de `03` se amplió con D-1. RF-VTO-02, RF-VTO-08 y RF-COM-08 pasan a la
 ### F3.9 Reportes: informe de diferencias de caja (D-28, pedido de Agus al cerrar F1.2)
 - Diferencias de **apertura** (auditoría `cash.shift.opening_difference`: esperado, contado, motivo, turno anterior y quién lo cerró) junto con las de **cierre**, por fecha y por persona.
 - Suma los recuentos declarados al abrir (`cash.shift.opening_count_declared`, D-27).
+- **D-46 (control posterior de F1.4):** lista las ventas con fecha anterior (`businessDateReason` en `sale.confirmed`) y los descuentos manuales (`discountReason`, `manualDiscountRequested`), por vendedora.
 - Solo Administración y Superadmin (RN-PAN-01): nunca a la vendedora.
 - **Revisa:** `revisor` + `seguridad`.
