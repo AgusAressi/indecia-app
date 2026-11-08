@@ -33,9 +33,60 @@
   - Obs. 5: este archivo.
   - Obs. 3, pregunta para Agus: ver abajo.
 
-## Pregunta abierta para Agus
-**Obs. 3 del `revisor`:** una venta con descuento por medio cuyo cobro se revirtió **antes** de D-51 queda con saldo. Si después un cobro de cuenta corriente la paga junto con otra venta, queda trabada:
-- D-51 no deja revertir ese cobro;
-- D-42 no deja anular la venta, porque el cobro es compartido.
+## Venta trabada entre D-51 y D-42 (obs. 3 del `revisor`)
+Una venta con descuento por medio de pago queda trabada si se juntan dos cosas:
+- su cobro se revirtió **antes** de D-51, así que la venta quedó con saldo;
+- después la pagó un cobro compartido con otra venta.
 
-Como el sistema todavía no se usa en el local (F1.2: hasta F3.8), no debería haber datos así. Si los hubiera, habría que decidir si D-51 se aplica solo al cobro de la confirmación.
+En ese caso, D-51 no deja revertir el cobro vigente y D-42 no deja anular la venta.
+
+**Decisión de Agus (08/11/2026):** no se cambia el código. Antes de desplegar, se controla con la consulta de abajo.
+
+## Despliegue (lo hace Agus)
+1. **Control previo, de solo lectura** (solo `SELECT`): lista las ventas no anuladas que cumplen las tres condiciones:
+   - tienen un ajuste por medio de pago (`CASH_POLICY`);
+   - tienen algún cobro revertido;
+   - tienen algún cobro vigente que también pagó otra venta o una apertura.
+
+   **Lo esperable es que no devuelva filas**, porque el sistema todavía no se usa en el local. Si devuelve alguna, no desplegar y revisarla con Agus: habría que decidir si D-51 se aplica solo al cobro de la confirmación.
+
+```sql
+-- Solo lectura. Ventas no anuladas con descuento por medio de pago (CASH_POLICY), algún cobro revertido
+-- y algún cobro vigente que también pagó otra venta o apertura: D-51 no deja revertirlo y D-42 no deja anularla.
+SELECT
+  s.id                AS venta_id,
+  s.number            AS comprobante,
+  s.businessDate      AS fecha_comprobante,
+  s.total             AS total,
+  (SELECT GROUP_CONCAT(DISTINCT r.id ORDER BY r.id)
+     FROM PaymentAllocation a JOIN PaymentReceipt r ON r.id = a.receiptId
+    WHERE a.collectibleId = c.id AND r.reversedAt IS NOT NULL)          AS cobros_revertidos,
+  (SELECT GROUP_CONCAT(DISTINCT r.id ORDER BY r.id)
+     FROM PaymentAllocation a JOIN PaymentReceipt r ON r.id = a.receiptId
+    WHERE a.collectibleId = c.id AND r.reversedAt IS NULL
+      AND EXISTS (SELECT 1 FROM PaymentAllocation o
+                   WHERE o.receiptId = r.id AND o.collectibleId <> c.id)) AS cobros_vigentes_compartidos
+FROM Sale s
+JOIN Collectible c ON c.saleId = s.id
+WHERE s.cancelledAt IS NULL
+  AND EXISTS (SELECT 1 FROM SaleLine l JOIN PriceAdjustment pa ON pa.lineId = l.id
+               WHERE l.saleId = s.id
+                 AND JSON_UNQUOTE(JSON_EXTRACT(pa.ruleSnapshot, '$.source')) = 'CASH_POLICY')
+  AND EXISTS (SELECT 1 FROM PaymentAllocation a JOIN PaymentReceipt r ON r.id = a.receiptId
+               WHERE a.collectibleId = c.id AND r.reversedAt IS NOT NULL)
+  AND EXISTS (SELECT 1 FROM PaymentAllocation a JOIN PaymentReceipt r ON r.id = a.receiptId
+               WHERE a.collectibleId = c.id AND r.reversedAt IS NULL
+                 AND EXISTS (SELECT 1 FROM PaymentAllocation o
+                              WHERE o.receiptId = r.id AND o.collectibleId <> c.id))
+ORDER BY s.id
+LIMIT 500;
+```
+
+2. **Respaldo:** el habitual.
+3. **Código:** sin migración.
+4. **Reversión:** volver al código anterior.
+
+**Prueba de la consulta**, solo en `indecia-test-db` (`indecia_flow_cash_dev`, después de `verify-cash-commerce`). Se plantó el caso dentro de una transacción y se deshizo con `ROLLBACK`:
+- **Sin cambios:** 0 filas. La venta con descuento tiene su propio cobro vigente.
+- **Con el cobro original revertido:** 0 filas. Falta el cobro compartido.
+- **Con un cobro vigente de otras deudas asignado también a esa venta:** 1 fila, la venta esperada, con su cobro revertido y el cobro compartido.
