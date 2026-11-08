@@ -119,7 +119,7 @@ export function errorMessage(error: unknown, login = false): string {
     SALE_DATE_REASON_REQUIRED: 'Ingresá el motivo de la fecha anterior (entre 3 y 255 caracteres).',
     INVALID_SALE_DATE: 'La fecha del comprobante no puede ser futura.',
     SALE_MONTH_EXPORTED: 'Las ventas de ese mes ya se pasaron al contador: elegí otra fecha.',
-    PAYMENT_SHARED_WITH_OTHER_SALES: 'Un cobro de esta venta también pagó otras ventas. Revertilo desde Cobros y después anulá esta venta.',
+    PAYMENT_SHARED_WITH_OTHER_SALES: 'Un cobro de esta venta también pagó otras ventas o saldos iniciales. Revertilo desde Cobros y después anulá esta venta.',
     CONSUMER_PAYMENT_NEEDS_CANCEL: 'Este cobro es de un consumidor final o de un cliente sin cuenta corriente: anulá la venta, que revierte el cobro en el mismo paso.',
     PAYMENT_METHOD_DISCOUNT_NEEDS_CANCEL: 'Este cobro pagó una venta con descuento por medio de pago: anulá la venta, que revierte el cobro en el mismo paso.',
     SALE_PAYMENTS_CHANGED: 'Los cobros de la venta cambiaron mientras se anulaba. Revisá la venta y volvé a intentar.',
@@ -135,7 +135,7 @@ export function errorMessage(error: unknown, login = false): string {
   };
   if (error instanceof ApiError && error.detail) {
     if (error.code === 'MANUAL_DISCOUNT_ABOVE_LIMIT') return `Tu tope de descuento manual es ${error.detail.replace('.', ',')} %. Para un descuento mayor, pedíselo a administración.`;
-    if (error.code === 'PAYMENT_SHARED_WITH_OTHER_SALES') return `El cobro ${error.detail} también pagó otras ventas. Revertilo desde Cobros y después anulá esta venta.`;
+    if (error.code === 'PAYMENT_SHARED_WITH_OTHER_SALES') return `El cobro ${error.detail} también pagó otras ventas o saldos iniciales. Revertilo desde Cobros y después anulá esta venta.`;
     if (error.code === 'SALE_MONTH_EXPORTED') return `Las ventas de ${error.detail} ya se pasaron al contador: elegí otra fecha.`;
   }
   if (error instanceof ApiError && error.code && messages[error.code]) return messages[error.code]!;

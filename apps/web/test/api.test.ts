@@ -38,8 +38,8 @@ test('F1.4/F1.5: solo se toma un dato puntual del mensaje (tope, cobro, mes) con
   try {
     reply('MANUAL_DISCOUNT_ABOVE_LIMIT', 'Tu tope de descuento manual es 15 %. Para un descuento mayor, pedíselo a administración.', 403);
     await assert.rejects(request('/sales/quote', { method: 'POST', body: {} }), (error: unknown) => error instanceof ApiError && error.detail === '15' && errorMessage(error) === 'Tu tope de descuento manual es 15 %. Para un descuento mayor, pedíselo a administración.');
-    reply('PAYMENT_SHARED_WITH_OTHER_SALES', 'El cobro 42 también pagó otras ventas. Revertilo desde Cobros y después anulá esta venta.');
-    await assert.rejects(request('/sales/1/cancel', { method: 'POST', body: {} }), (error: unknown) => error instanceof ApiError && /^El cobro 42 también pagó otras ventas/.test(errorMessage(error)));
+    reply('PAYMENT_SHARED_WITH_OTHER_SALES', 'El cobro 42 también pagó otras ventas o saldos iniciales. Revertilo desde Cobros y después anulá esta venta.');
+    await assert.rejects(request('/sales/1/cancel', { method: 'POST', body: {} }), (error: unknown) => error instanceof ApiError && /^El cobro 42 también pagó otras ventas/.test(errorMessage(error)) && errorMessage(error) === 'El cobro 42 también pagó otras ventas o saldos iniciales. Revertilo desde Cobros y después anulá esta venta.');
     reply('SALE_MONTH_EXPORTED', 'Las ventas de 10/2026 ya se pasaron al contador: elegí otra fecha.');
     await assert.rejects(request('/sales', { method: 'POST', body: {} }), (error: unknown) => error instanceof ApiError && errorMessage(error) === 'Las ventas de 10/2026 ya se pasaron al contador: elegí otra fecha.');
     // Un mensaje que no respeta el patrón no pasa: se usa el texto local, sin el dato.

@@ -30,6 +30,10 @@ test('MySQL: confirmación y ticket atómicos, correlativo, destinatario congela
       assert.equal(first.ticket.pending,'90.00');assert.equal(first.ticket.lines[0].discountPercent,'10');
       const list=await readSales(scoped,{page:1,pageSize:25,number:first.sale.number,from:'2000-01-01',to:'2000-12-31'},actor);
       assert.equal(list.total,1);assert.equal(list.sales[0].hasTicket,true);assert.equal(list.sales[0].businessDate,'2000-01-01');
+      // D-44: sin período, administración encuentra la venta (de hace años) por su número, escrito de las tres formas; uno inexistente no trae nada.
+      const sequence=BigInt(first.sale.number.slice(5)).toString();
+      for(const typed of [sequence,`2-${sequence}`,first.sale.number]){const found=await readSales(scoped,{page:1,pageSize:25,number:typed},actor);assert.equal(found.total,1,typed);assert.equal(found.sales[0]!.id,first.sale.id,typed);}
+      assert.equal((await readSales(scoped,{page:1,pageSize:25,number:'0002-99999999'},actor)).total,0);
       await tx.person.update({where:{id:customer.personId},data:{name:'Nombre posterior',email:'posterior@example.com'}});
       const viewed:any=await store.ticket!(first.sale.id,actor);
       assert.equal(viewed.ticket.customerName,marker);assert.equal(viewed.email.recipient,'fixture@example.com');assert.equal(viewed.email.configured,false);

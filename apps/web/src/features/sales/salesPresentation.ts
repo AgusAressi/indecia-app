@@ -17,6 +17,15 @@ export function initialSalesFilters(seller: boolean, now = new Date()): SalesFil
   const lastDay = new Date(Date.UTC(year!, month!, 0)).toISOString().slice(0, 10);
   return { source: 'system', from: seller ? today : `${today.slice(0, 7)}-01`, to: seller ? today : lastDay, state: 'all', customer: '', seller: '', number: '' };
 }
+/** D-44: igual que `normalizeSaleNumber` de apps/api/src/commerce/sales-query.ts (si cambia una, cambiar la otra). "1234", "2-1234" y "0002-00001234" son el mismo comprobante; null si es solo parte de un número. */
+export function exactSaleNumber(value: string, pointOfSale = '0002'): string | null {
+  const match = /^(?:(\d{1,4})-)?(\d{1,8})$/.exec(value.trim());
+  return match ? `${(match[1] ?? pointOfSale).padStart(4, '0')}-${match[2]!.padStart(8, '0')}` : null;
+}
+/** D-44: administración puede dejar el período vacío solo para buscar un comprobante completo de las ventas del sistema. */
+export function salesPeriodOptional(filters: SalesFilters, seller: boolean): boolean {
+  return !seller && filters.source === 'system' && exactSaleNumber(filters.number) !== null;
+}
 export function salesMoney(value: string): string {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
   if (!match) return 'Sin dato';

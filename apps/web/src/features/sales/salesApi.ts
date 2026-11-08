@@ -16,7 +16,10 @@ export type SalesResult = {
 };
 
 export function listSales(query: SalesQuery, signal?: AbortSignal): Promise<SalesResult> {
-  const params = new URLSearchParams({ source: query.source, from: query.from, to: query.to, state: query.state, page: String(query.page), pageSize: String(query.pageSize) });
+  const params = new URLSearchParams({ source: query.source, state: query.state, page: String(query.page), pageSize: String(query.pageSize) });
+  // D-44: sin período (solo con un número completo) no se mandan las fechas vacías.
+  if (query.from) params.set('from', query.from);
+  if (query.to) params.set('to', query.to);
   for (const key of ['customer', 'seller', 'number'] as const) if (query[key].trim()) params.set(key, query[key].trim());
   return request<SalesResult>(`/sales?${params}`, { signal });
 }

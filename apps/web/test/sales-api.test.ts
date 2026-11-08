@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError } from '../src/api.ts';
 import { cancelSale, listSales } from '../src/features/sales/salesApi.ts';
-import { businessToday, currentSalesWeek, initialSalesFilters, salesDate, salesMoney } from '../src/features/sales/salesPresentation.ts';
+import { businessToday, currentSalesWeek, exactSaleNumber, initialSalesFilters, salesDate, salesMoney, salesPeriodOptional } from '../src/features/sales/salesPresentation.ts';
 
 test('Esta semana incluye lunes a domingo y respeta el día de Córdoba al cruzar mes y año', () => {
   for (const date of ['2026-11-02T12:00:00Z', '2026-11-03T12:00:00Z', '2026-11-08T23:00:00Z']) {
@@ -81,4 +81,22 @@ test('listado propaga 401 y cancelación al cliente común', async () => {
     const controller = new AbortController(); controller.abort();
     await assert.rejects(listSales(query, controller.signal), ApiError);
   } finally { globalThis.fetch = original; }
+});
+
+// D-44: sin período, solo un comprobante completo de las ventas del sistema, y sin mandar fechas vacías.
+test('D-44: número completo sin período, igual que el servidor', async () => {
+  for (const typed of ['1234', '2-1234', '0002-00001234']) assert.equal(exactSaleNumber(typed), '0002-00001234');
+  for (const partial of ['', '0002-', '12a4', '123456789']) assert.equal(exactSaleNumber(partial), null);
+  const base = { ...initialSalesFilters(false), from: '', to: '' };
+  assert.equal(salesPeriodOptional({ ...base, number: '1234' }, false), true);
+  assert.equal(salesPeriodOptional({ ...base, number: '12a4' }, false), false);
+  assert.equal(salesPeriodOptional({ ...base, number: '1234', source: 'archive' }, false), false);
+  assert.equal(salesPeriodOptional({ ...base, number: '1234' }, true), false, 'La vendedora no cambia');
+  const original = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const path = new URL(String(url), 'http://local.test');
+    assert.equal(path.searchParams.has('from'), false); assert.equal(path.searchParams.has('to'), false); assert.equal(path.searchParams.get('number'), '1234');
+    return new Response(JSON.stringify({ sales: [], total: 0 }), { status: 200 });
+  };
+  try { await listSales({ ...base, number: '1234', page: 1, pageSize: 25 }); } finally { globalThis.fetch = original; }
 });

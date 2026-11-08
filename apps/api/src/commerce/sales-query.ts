@@ -8,18 +8,33 @@ function validDate(value: string) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value && value >= '1000-01-01';
 }
 const MAX_PERIOD_DAYS = 366;
+/** Punto de venta de las ventas del sistema (D-34). */
+export const SYSTEM_POINT_OF_SALE = '0002';
+/**
+ * D-44: "1234", "2-1234" y "0002-00001234" son el mismo comprobante. Completa con ceros y, si falta, usa el punto de venta
+ * dado (la pantalla repite esta regla en `exactSaleNumber`, apps/web/src/features/sales/salesPresentation.ts). Devuelve null si no tiene la forma de un número de comprobante (entonces solo vale la búsqueda parcial con período).
+ */
+export function normalizeSaleNumber(value: string | undefined, pointOfSale: string): string | null {
+  const match = /^(?:(\d{1,4})-)?(\d{1,8})$/.exec(value?.trim() ?? '');
+  if (!match) return null;
+  return `${(match[1] ?? pointOfSale).padStart(4, '0')}-${match[2]!.padStart(8, '0')}`;
+}
 /** Los filtros del navegador nunca pueden ampliar el alcance del vendedor. */
 export function salesScope(query: SalesQuery, actor: Actor, today = businessDate()) {
   if ((query.from && !validDate(query.from)) || (query.to && !validDate(query.to)) || (query.from && query.to && query.from > query.to)) throw new CommerceError(400, 'INVALID_SALES_PERIOD', 'Revisá el período de consulta.');
   if (actor.role.code === 'SELLER' && query.source === 'archive') throw new CommerceError(403, 'FORBIDDEN', 'El histórico externo es exclusivo de administración.');
   // D-36: administración consulta siempre un período acotado (hasta un año), así los totales nunca recorren toda la tabla.
   if (actor.role.code !== 'SELLER') {
-    if (!query.from || !query.to) throw new CommerceError(400, 'SALES_PERIOD_REQUIRED', 'Elegí el período de consulta (desde y hasta).');
+    // D-44: sin período, solo la coincidencia exacta de un comprobante (sobre el índice único de Sale.number).
+    // El histórico de Loguisoft sigue pidiendo período hasta confirmar sus puntos de venta.
+    const exactNumber = !query.from && !query.to && (query.source ?? 'system') === 'system' ? normalizeSaleNumber(query.number, SYSTEM_POINT_OF_SALE) : null;
+    if (exactNumber) return { ...query, number: undefined, exactNumber, source: 'system' as const, state: query.state ?? 'all', ownSellerId: undefined };
+    if (!query.from || !query.to) throw new CommerceError(400, 'SALES_PERIOD_REQUIRED', 'Elegí el período de consulta (desde y hasta). Sin período solo se busca un número de comprobante completo, por ejemplo 0002-00001234 o 1234.');
     const days = (Date.parse(`${query.to}T00:00:00Z`) - Date.parse(`${query.from}T00:00:00Z`)) / 86400000;
     // Las dos puntas cuentan: un año bisiesto completo son 366 días; uno más ya es demasiado.
     if (days + 1 > MAX_PERIOD_DAYS) throw new CommerceError(400, 'SALES_PERIOD_TOO_LONG', 'El período de consulta puede ser de hasta un año.');
   }
-  return { ...query, source: query.source ?? 'system', state: query.state ?? 'all',
+  return { ...query, exactNumber: undefined as string | undefined, source: query.source ?? 'system', state: query.state ?? 'all',
     ...(actor.role.code === 'SELLER' ? { from: today, to: today, ownSellerId: actor.id } : { ownSellerId: undefined }),
   };
 }
@@ -43,6 +58,7 @@ export async function readSales(db: PrismaClient, query: SalesQuery, actor: Acto
   }
   if (scope.ownSellerId !== undefined) clauses.push(Prisma.sql`s.sellerId=${scope.ownSellerId}`);
   if (scope.state !== 'all') clauses.push(scope.state === 'cancelled' ? Prisma.sql`${cancelled}=TRUE` : Prisma.sql`${cancelled}=FALSE`);
+  if (scope.exactNumber) clauses.push(Prisma.sql`s.number=${scope.exactNumber}`);
   if (scope.number?.trim()) clauses.push(Prisma.sql`s.number LIKE ${like(scope.number.trim())} ESCAPE '!'`);
   if (scope.customer?.trim()) clauses.push(archive ? Prisma.sql`s.customerName LIKE ${like(scope.customer.trim())} ESCAPE '!'` : Prisma.sql`COALESCE(p.name,'Consumidor final') LIKE ${like(scope.customer.trim())} ESCAPE '!'`);
   if (scope.seller?.trim()) clauses.push(archive ? Prisma.sql`s.sellerName LIKE ${like(scope.seller.trim())} ESCAPE '!'` : Prisma.sql`COALESCE(sp.name,u.login) LIKE ${like(scope.seller.trim())} ESCAPE '!'`);

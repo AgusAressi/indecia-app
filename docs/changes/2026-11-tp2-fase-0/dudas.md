@@ -84,6 +84,7 @@ Lo decide y edita Agus. Queda anotado para no perderlo:
 - **`03` RF-COB-03 y `04` flujo de venta (D-37, D-38, D-39):** con solo "Entregó", lo entregado cubre lo que falta; advertencia de vuelto mayor que N veces lo aplicado (N configurable, 5 por defecto); entregado vacío = NULL.
 - **`06` §4.4 (F1.3):** cada medio lleva `amount` (lo aplicado) y, en efectivo, `tendered` (lo entregado), en lugar de solo `entregado`; un único efectivo sin `amount` aplica lo que falta. La respuesta suma `change` por medio y total. Así funciona el pago mixto.
 - **`08` §4.2 (D-14):** filas para "cargar costo pendiente" y "corregir fecha de lote" (Administración y Superadmin).
+- **`06` §4 `GET /sales` (D-44):** sin `from`/`to`, administración busca solo un comprobante completo, con coincidencia exacta; el número se normaliza (`1234`, `2-1234` y `0002-00001234` son el mismo). `03`: botón "Dejar a cuenta corriente" (lo aplicado lo indica la vendedora; con saldo no corresponde el descuento por medio de pago). Texto de D-42: "otras ventas o saldos iniciales".
 - **`04` M-13 (D-47, D-50, D-51):** revertir solo un cobro (Pagada → ConSaldo) exige que el cliente tenga cuenta corriente **al revertir** y que la venta no tenga descuento por medio de pago; si no, se anula la venta.
 - **`03` RF-CLI-02 y D-022 (D-25):** "vegano" pasa a sensible.
 - **`docs/23` y `docs/24` (prototipo):** quedan desactualizados en turno por responsable, apertura bloqueante, anulación en dos pasos y borrado de usuarios. Manda `docs/tp1/`.
