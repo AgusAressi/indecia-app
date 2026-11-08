@@ -93,10 +93,16 @@ export async function reversePayment(db:PrismaClient,value:string,input:Correcti
  return runOperation(db,actor,'payment.reverse',input.idempotencyKey,{id:value,...input},async(tx,ctx)=>{
   const before=await tx.paymentReceipt.findUnique({where:{id:receiptId},include:{paymentComponent_receipt:true,paymentAllocation_receipt:true}});
   if(!before)throw new CommerceError(404,'PAYMENT_NOT_FOUND','Cobro no encontrado.');
+  // Un cobro ya revertido responde eso antes que los controles de M-13 (el control con bloqueo de más abajo sigue).
+  if(before.reversedAt)fail('PAYMENT_ALREADY_REVERSED','El cobro ya está revertido.');
   // M-13 (D-6, P-1): solo se revierte aparte el cobro de un cliente con cuenta corriente. El de un consumidor final o de un
   // cliente sin cuenta corriente dejaría una venta de contado con saldo: se corrige anulando la venta.
   const credit=before.customerId===null?null:await tx.customer.findUnique({where:{id:before.customerId},select:{creditEnabled:true}});
   if(!credit?.creditEnabled)fail('CONSUMER_PAYMENT_NEEDS_CANCEL',before.customerId===null?'Este cobro es de un consumidor final: anulá la venta, que revierte el cobro en el mismo paso.':'Este cobro es de un cliente sin cuenta corriente: anulá la venta, que revierte el cobro en el mismo paso.');
+  // D-51: una venta con descuento por medio de pago (D-5) no puede quedar a cuenta corriente con el precio de efectivo.
+  // Como P-1, se controla antes de bloquear nada (el descuento confirmado no cambia).
+  const paidCollectibles=before.paymentAllocation_receipt.map(a=>a.collectibleId);
+  if(paidCollectibles.length&&await tx.priceAdjustment.count({where:{line:{sale:{collectible_sale:{id:{in:paidCollectibles}}}},ruleSnapshot:{path:'$.source',equals:'CASH_POLICY'}}}))fail('PAYMENT_METHOD_DISCOUNT_NEEDS_CANCEL','Este cobro pagó una venta con descuento por medio de pago: anulá la venta, que revierte el cobro en el mismo paso.');
   const shift=await lockForReversal(tx,[before],input.shiftId);
   await tx.$queryRaw`SELECT id FROM PaymentReceipt WHERE id=${receiptId} FOR UPDATE`;
   const receipt=await tx.paymentReceipt.findUniqueOrThrow({where:{id:receiptId}});

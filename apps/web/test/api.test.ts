@@ -47,5 +47,7 @@ test('F1.4/F1.5: solo se toma un dato puntual del mensaje (tope, cobro, mes) con
     await assert.rejects(request('/sales/1/cancel', { method: 'POST', body: {} }), (error: unknown) => error instanceof ApiError && error.detail === undefined && !errorMessage(error).includes('script') && /^Un cobro de esta venta/.test(errorMessage(error)));
     reply('CONSUMER_PAYMENT_NEEDS_CANCEL', 'internal details 123');
     await assert.rejects(request('/payments/1/reverse', { method: 'POST', body: {} }), (error: unknown) => error instanceof ApiError && error.detail === undefined && /consumidor final o de un cliente sin cuenta corriente: anulá la venta/.test(errorMessage(error)));
+    reply('PAYMENT_METHOD_DISCOUNT_NEEDS_CANCEL', 'internal details 456');
+    await assert.rejects(request('/payments/1/reverse', { method: 'POST', body: {} }), (error: unknown) => error instanceof ApiError && error.detail === undefined && /descuento por medio de pago: anulá la venta/.test(errorMessage(error)));
   } finally { globalThis.fetch = original; }
 });

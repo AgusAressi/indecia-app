@@ -63,4 +63,4 @@ Anotadas en `docs/changes/2026-11-tp2-fase-0/dudas.md`.
 
 **Verificación de P-1:** `npm run typecheck`; `npm test` (API 121 pasan y 2 omitidos, web 40); `verify-cash-commerce`, `verify-shared-shift` (revierte el cobro de un cliente con cuenta corriente) y `verify-abm` contra `indecia-test-db`.
 
-**Revisión del ajuste P-1 (`revisor`):** aprobado, sin bloqueantes. Queda una pregunta baja para Agus: la verificación usa el `creditEnabled` **actual** del cliente, no el que tenía al vender. Si se le desactiva la cuenta, sus cobros se corrigen anulando la venta; si se le habilita después de una venta de contado, ese cobro se podría revertir aparte y la venta quedaría con saldo.
+**Revisión del ajuste P-1 (`revisor`):** aprobado, sin bloqueantes. La verificación usa el `creditEnabled` **actual** del cliente: Agus lo confirmó en D-50 (el saldo se crea al revertir). El hueco relacionado de la venta con descuento por medio de pago se cerró en D-51 (`../2026-11-reversion-descuento-medio/`).
