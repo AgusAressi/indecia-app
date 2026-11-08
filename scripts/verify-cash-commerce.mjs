@@ -183,6 +183,14 @@ try {
  assert.deepEqual(await call('POST',`/sales/${withChange.result.sale.id}/cancel`,actors.admin,cancelBody),cancelledChange,'El reintento no duplica');
  assert.equal(await db.accountMovement.count({where:{originKey:{startsWith:`payment-reverse:${withChange.result.payment.id}:`}}}),1);
  assert.equal((await db.stockMovement.aggregate({where:{saleLine:{saleId:BigInt(withChange.result.sale.id)}},_sum:{quantity:true}}))._sum.quantity.toString(),'0');
+ // P-1 (M-13): el cobro de un cliente SIN cuenta corriente tampoco se revierte solo; se anula la venta.
+ const noCreditPerson=await db.person.create({data:{name:'Flow Cash Customer'}});const noCredit=await db.customer.create({data:{personId:noCreditPerson.id,creditEnabled:false}});
+ const noCreditSale=await quoteAndSell({customerId:String(noCredit.id),...consumer([{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'5000'}])},shift);
+ const noCreditReverse=await call('POST',`/payments/${noCreditSale.result.payment.id}/reverse`,actors.admin,{reason:'Devolución ficticia sin cuenta',idempotencyKey:key()},409);
+ assert.equal(noCreditReverse.code,'CONSUMER_PAYMENT_NEEDS_CANCEL');assert.match(noCreditReverse.message,/sin cuenta corriente/);
+ assert.equal((await db.paymentReceipt.findUniqueOrThrow({where:{id:BigInt(noCreditSale.result.payment.id)}})).reversedAt,null,'El 409 no revierte nada');
+ const noCreditCancel=await call('POST',`/sales/${noCreditSale.result.sale.id}/cancel`,actors.admin,{reason:'Anulación ficticia sin cuenta',idempotencyKey:key()});
+ assert.deepEqual(noCreditCancel.reversedPayments.map(p=>p.id),[noCreditSale.result.payment.id]);
  // Efectivo + débito: compensa la caja y el pendiente de Payway en la misma operación.
  const paywayBefore=(await call('GET','/accounts',actors.admin)).accounts.find(a=>a.id===accounts.FLOW_PAYWAY.id).balance;
  const cardSale=await quoteAndSell(consumer([{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'500'},{method:'DEBIT',accountId:accounts.FLOW_PAYWAY.id,amount:'1500'}]),shift);

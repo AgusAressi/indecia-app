@@ -46,6 +46,6 @@ test('F1.4/F1.5: solo se toma un dato puntual del mensaje (tope, cobro, mes) con
     reply('PAYMENT_SHARED_WITH_OTHER_SALES', 'El cobro <script>alert(1)</script> también pagó otras ventas.');
     await assert.rejects(request('/sales/1/cancel', { method: 'POST', body: {} }), (error: unknown) => error instanceof ApiError && error.detail === undefined && !errorMessage(error).includes('script') && /^Un cobro de esta venta/.test(errorMessage(error)));
     reply('CONSUMER_PAYMENT_NEEDS_CANCEL', 'internal details 123');
-    await assert.rejects(request('/payments/1/reverse', { method: 'POST', body: {} }), (error: unknown) => error instanceof ApiError && error.detail === undefined && /consumidor final: anulá la venta/.test(errorMessage(error)));
+    await assert.rejects(request('/payments/1/reverse', { method: 'POST', body: {} }), (error: unknown) => error instanceof ApiError && error.detail === undefined && /consumidor final o de un cliente sin cuenta corriente: anulá la venta/.test(errorMessage(error)));
   } finally { globalThis.fetch = original; }
 });

@@ -119,7 +119,7 @@
   - algún cobro ya tiene acreditaciones de Payway: `PAYMENT_ALREADY_SETTLED`, como hoy.
 
 ### Revertir solo el cobro
-`POST /payments/:id/reverse` rechaza con 409 `CONSUMER_PAYMENT_NEEDS_CANCEL` cuando el cobro es de un **consumidor final**. Ese cobro se corrige anulando la venta (M-13: una venta a consumidor final no puede quedar con saldo).
+`POST /payments/:id/reverse` rechaza con 409 `CONSUMER_PAYMENT_NEEDS_CANCEL` cuando el cobro es de un **consumidor final** o, desde la respuesta de Agus a P-1 (D-47), de un **cliente sin cuenta corriente**. Ese cobro se corrige anulando la venta (M-13: una venta de contado no puede quedar con saldo).
 
 ### Implementación
 Se extrae el núcleo de `reversePayment` (`commerce/corrections.ts`) a una función que recibe la transacción. La usan `reversePayment` y `cancelSale`, así no se duplica la lógica de dinero.

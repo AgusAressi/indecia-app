@@ -120,7 +120,7 @@ export function errorMessage(error: unknown, login = false): string {
     INVALID_SALE_DATE: 'La fecha del comprobante no puede ser futura.',
     SALE_MONTH_EXPORTED: 'Las ventas de ese mes ya se pasaron al contador: elegí otra fecha.',
     PAYMENT_SHARED_WITH_OTHER_SALES: 'Un cobro de esta venta también pagó otras ventas. Revertilo desde Cobros y después anulá esta venta.',
-    CONSUMER_PAYMENT_NEEDS_CANCEL: 'Este cobro es de un consumidor final: anulá la venta, que revierte el cobro en el mismo paso.',
+    CONSUMER_PAYMENT_NEEDS_CANCEL: 'Este cobro es de un consumidor final o de un cliente sin cuenta corriente: anulá la venta, que revierte el cobro en el mismo paso.',
     SALE_PAYMENTS_CHANGED: 'Los cobros de la venta cambiaron mientras se anulaba. Revisá la venta y volvé a intentar.',
     INVALID_WEEKDAYS: 'Elegí al menos un día de la semana.',
     INVALID_PERCENT: 'Revisá el porcentaje: entre 0 y 100, con hasta seis decimales (en una regla de descuento, mayor que cero).',

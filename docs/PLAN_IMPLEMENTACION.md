@@ -10,7 +10,7 @@
 | F1.1 | Redondeo del total hacia abajo (RN-VEN-01) | Terminado (07/11/2026), con presentación a 2 decimales que suma el total |
 | F1.2 | Turno compartido de la caja menor, apertura con diferencia y estado en cierre | Terminado (07/11/2026), sin desplegar |
 | F1.3 | Vuelto con efectivo entregado | Terminado (08/11/2026), sin desplegar |
-| F1.4 | Descuento manual con tope y reglas configurables de descuento por medio | Terminado (08/11/2026), sin desplegar; falta la decisión de Agus sobre S-1 (ver `changes/2026-11-descuentos-anulacion/review.md`) |
+| F1.4 | Descuento manual con tope y reglas configurables de descuento por medio | Terminado (08/11/2026), sin desplegar; S-1 aceptado por Agus (D-46) |
 | F1.5 | Anular venta pagada en un paso (M-13) | Terminado (08/11/2026), sin desplegar |
 | F1.6 | Ticket por email a pedido o con consentimiento | Pendiente |
 | F2.1 a F2.8 | Vencimientos: tipos y umbrales, recepción TP1, stock por lote y FEFO, tareas y revisión diaria, ABM y calendario, bajas y ajustes, recorrida, promociones | Pendiente |

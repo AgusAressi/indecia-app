@@ -93,8 +93,10 @@ export async function reversePayment(db:PrismaClient,value:string,input:Correcti
  return runOperation(db,actor,'payment.reverse',input.idempotencyKey,{id:value,...input},async(tx,ctx)=>{
   const before=await tx.paymentReceipt.findUnique({where:{id:receiptId},include:{paymentComponent_receipt:true,paymentAllocation_receipt:true}});
   if(!before)throw new CommerceError(404,'PAYMENT_NOT_FOUND','Cobro no encontrado.');
-  // M-13 (D-6): una venta a consumidor final no puede quedar con saldo; su cobro se corrige anulando la venta.
-  if(before.customerId===null)fail('CONSUMER_PAYMENT_NEEDS_CANCEL','Este cobro es de un consumidor final: anulá la venta, que revierte el cobro en el mismo paso.');
+  // M-13 (D-6, P-1): solo se revierte aparte el cobro de un cliente con cuenta corriente. El de un consumidor final o de un
+  // cliente sin cuenta corriente dejaría una venta de contado con saldo: se corrige anulando la venta.
+  const credit=before.customerId===null?null:await tx.customer.findUnique({where:{id:before.customerId},select:{creditEnabled:true}});
+  if(!credit?.creditEnabled)fail('CONSUMER_PAYMENT_NEEDS_CANCEL',before.customerId===null?'Este cobro es de un consumidor final: anulá la venta, que revierte el cobro en el mismo paso.':'Este cobro es de un cliente sin cuenta corriente: anulá la venta, que revierte el cobro en el mismo paso.');
   const shift=await lockForReversal(tx,[before],input.shiftId);
   await tx.$queryRaw`SELECT id FROM PaymentReceipt WHERE id=${receiptId} FOR UPDATE`;
   const receipt=await tx.paymentReceipt.findUniqueOrThrow({where:{id:receiptId}});

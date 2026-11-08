@@ -14,7 +14,7 @@
 - **F1.5 · Anulación en un paso**
   - `POST /sales/:id/cancel` revierte los cobros vigentes de la venta y la anula en una sola transacción. El núcleo de la reversión se comparte con `POST /payments/:id/reverse`.
   - Se rechaza si un cobro también pagó otra venta (D-42) o ya tiene acreditaciones de Payway.
-  - **Revertir solo el cobro de un consumidor final:** 409 `CONSUMER_PAYMENT_NEEDS_CANCEL`.
+  - **Revertir solo el cobro de un consumidor final o de un cliente sin cuenta corriente:** 409 `CONSUMER_PAYMENT_NEEDS_CANCEL` (M-13, D-47).
 - **D-45:** `verify-shared-shift` registra el código de Prisma y el de MySQL de cada error inesperado. No se agregó reintento.
 
 ## Revisiones
@@ -25,7 +25,7 @@
     - S-4: la fecha se valida una sola vez por confirmación;
     - S-5: un parámetro corrupto da 503 `CONFIG_INVALID`;
     - S-6: `rollback.sql` corta con un error si `AccountantExport` tiene meses.
-  - **S-1, pendiente de Agus:** ver "Preguntas abiertas".
+  - **S-1:** se acepta así (D-46); ver "Respuestas de Agus".
 - **`revisor`:** aprobado con observaciones.
   - Aplicado:
     - B-1, igual que S-3;
@@ -54,11 +54,13 @@
   - anulación de esa venta: "la caja devuelve $1.900 en efectivo".
   - Sin errores en el log de la API.
 
-## Preguntas abiertas para Agus
-1. **S-1 / P-2 (dinero):** la vendedora puede cargar una venta con fecha de **ayer** (con motivo) y llevarse la regla de ayer. Por ejemplo, un jueves carga con fecha del miércoles y obtiene el 10 % en lugar del 5 %. Queda auditado. Opciones:
-   - (a) aceptarlo;
-   - (b) con fecha anterior, que se aplique la menor de las reglas entre el día del comprobante y hoy;
-   - (c) con fecha anterior, que se aplique la regla del día de carga.
-2. **P-1 (M-13):** ¿se puede revertir solo el cobro de un cliente **sin cuenta corriente**? `04` M-13 dice que no; `03` y el plan hablan solo del consumidor final. Hoy se permite.
-3. **P-3:** ¿el mes pasado al contador también bloquea **anular** una venta de ese mes?
-4. **P-4:** cuando haya más parámetros (fases 2 y 3), ¿cuáles quedan solo para superadmin?
+## Respuestas de Agus (08/11/2026)
+Anotadas en `docs/changes/2026-11-tp2-fase-0/dudas.md`.
+1. **S-1 / P-2 → D-46:** se acepta. Con fecha anterior se aplica la regla del día del comprobante (D-41): el tope manual de la vendedora (15 %) ya permite más, y aplicar otra regla generaría un faltante de caja falso. Control posterior en F3.9 (ventas con fecha anterior y descuentos manuales, por vendedora).
+2. **P-1 → D-47:** se cierra en este PR. Revertir solo el cobro de un cliente sin cuenta corriente da 409 `CONSUMER_PAYMENT_NEEDS_CANCEL`, igual que el consumidor final. Test en `verify-cash-commerce`: el 409 no revierte nada y anular la venta revierte el cobro.
+3. **P-3 → D-48:** la anulación no se bloquea por mes exportado; sus movimientos cuentan en el mes actual. Para F3.5: la exportación agrupa por la fecha de cada evento.
+4. **P-4 → D-49:** se decide con cada parámetro nuevo; si hace falta, `minRole` en `Parameter` en esa migración.
+
+**Verificación de P-1:** `npm run typecheck`; `npm test` (API 121 pasan y 2 omitidos, web 40); `verify-cash-commerce`, `verify-shared-shift` (revierte el cobro de un cliente con cuenta corriente) y `verify-abm` contra `indecia-test-db`.
+
+**Revisión del ajuste P-1 (`revisor`):** aprobado, sin bloqueantes. Queda una pregunta baja para Agus: la verificación usa el `creditEnabled` **actual** del cliente, no el que tenía al vender. Si se le desactiva la cuenta, sus cobros se corrigen anulando la venta; si se le habilita después de una venta de contado, ese cobro se podría revertir aparte y la venta quedaría con saldo.
