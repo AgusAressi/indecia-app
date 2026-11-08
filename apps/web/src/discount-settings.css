@@ -1,0 +1,21 @@
+@layer components {
+  /* F1.4 · Descuentos y parámetros (solo administración). Tokens de theme.css; solo tema claro. */
+  .discount-settings { font-family:var(--font-inter); font-size:13px; line-height:1.5; color:var(--color-gray-12); }
+  .discount-card { background:white; border:1px solid var(--color-gray-5); border-radius:var(--radius-md, 8px); padding:20px; margin-top:20px; }
+  .discount-card-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:16px; }
+  .discount-card-heading h2 { margin:0; font-size:15px; font-weight:600; }
+  .discount-card-heading p { margin:4px 0 0; color:var(--color-gray-11); max-width:72ch; }
+  .discount-grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+  .discount-grid .discount-card { display:flex; flex-direction:column; align-items:flex-start; }
+  .discount-value { display:grid; grid-template-columns:auto 1fr; gap:6px 16px; margin:0 0 16px; }
+  .discount-value dt { color:var(--color-gray-11); }
+  .discount-value dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; }
+  .discount-note { display:flex; align-items:flex-start; gap:6px; font-size:12px; color:var(--color-tag-blue); background:var(--color-tag-blue-bg); border-radius:var(--radius-sm); padding:8px 10px; margin:12px 0 0; }
+  .discount-note svg { flex-shrink:0; margin-top:2px; }
+  .discount-form>fieldset { display:flex; flex-direction:column; gap:16px; min-width:0; margin:0; padding:0; border:0; }
+  .discount-weekdays { border:0; margin:0; padding:0; min-width:0; }
+  .discount-weekdays legend { font-size:13px; font-weight:600; margin-bottom:8px; padding:0; }
+  .discount-weekdays>div { display:flex; flex-wrap:wrap; gap:8px 16px; }
+  /* En el celular, cada casilla ocupa al menos 44 px de alto para el toque. */
+  @media(max-width:700px) { .discount-grid { grid-template-columns:1fr; }.discount-card-heading { flex-direction:column; }.discount-weekdays .ui-checkbox-label { min-height:44px; } }
+}

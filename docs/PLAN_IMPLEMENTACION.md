@@ -10,8 +10,8 @@
 | F1.1 | Redondeo del total hacia abajo (RN-VEN-01) | Terminado (07/11/2026), con presentación a 2 decimales que suma el total |
 | F1.2 | Turno compartido de la caja menor, apertura con diferencia y estado en cierre | Terminado (07/11/2026), sin desplegar |
 | F1.3 | Vuelto con efectivo entregado | Terminado (08/11/2026), sin desplegar |
-| F1.4 | Descuento manual con tope y reglas configurables de descuento por medio | Pendiente |
-| F1.5 | Anular venta pagada en un paso (M-13) | Pendiente |
+| F1.4 | Descuento manual con tope y reglas configurables de descuento por medio | Terminado (08/11/2026), sin desplegar; falta la decisión de Agus sobre S-1 (ver `changes/2026-11-descuentos-anulacion/review.md`) |
+| F1.5 | Anular venta pagada en un paso (M-13) | Terminado (08/11/2026), sin desplegar |
 | F1.6 | Ticket por email a pedido o con consentimiento | Pendiente |
 | F2.1 a F2.8 | Vencimientos: tipos y umbrales, recepción TP1, stock por lote y FEFO, tareas y revisión diaria, ABM y calendario, bajas y ajustes, recorrida, promociones | Pendiente |
 | F3.1 a F3.8 | Clientes, etiquetas de preferencia, listas, producto–proveedor y etiquetas A4, exportación al contador, celular, migración, seguridad | Pendiente | Este plan reúne alcance, estado, dependencias y condiciones para empezar a trabajar en el local. Los documentos numerados conservan el detalle y la historia de cada decisión; si contienen preguntas antiguas, prevalecen las decisiones confirmadas aquí o una actualización posterior explícita.
@@ -152,7 +152,7 @@ Depende de cuentas/turnos, catálogo clasificado y criterio de inventario. Cierr
 | COB-04 | Control de aplicaciones concurrentes, saldos y sobreaplicación | P0 | Terminado; carrera concurrente y sobreaplicación verificadas |
 | COB-05 | Anticipos/sobrantes y saldos a favor | P2 | Pospuesto: primera versión sin anticipos/sobrantes; rechazar sobreaplicaciones, no descartar dinero implícitamente |
 | COB-06 | Referencias y estados de verificación de pagos externos | P0 | Parcial; referencia y pendiente Payway registrados; verificación externa/conciliación pendiente |
-| VTA-07 | Corrección mínima de errores de venta/cobro mediante operaciones auditadas | P0 | Reabierto (TP2 F1.5): anular una venta pagada en un paso (M-13) |
+| VTA-07 | Corrección mínima de errores de venta/cobro mediante operaciones auditadas | P0 | Terminado (TP2 F1.5): anular una venta pagada en un paso (M-13); el cobro de consumidor final se corrige anulando la venta |
 
 Aceptación: probar venta por unidad y granel, descuento elegible, pago mixto, deuda habilitada, cobro parcial y cancelación de varias ventas; desconectar/reintentar sin duplicados; cobrar una venta anterior sin editar su turno cerrado; tres sesiones concurrentes sin perder movimientos. Si falla una escritura, no dejar venta/cobro/stock parcialmente confirmados.
 
@@ -164,7 +164,7 @@ Depende de catálogo/clientes y motor de cálculo de venta. **Alcance solicitado
 |---|---|---|---|
 | PRE-01 | Listas con descuento/recargo, vigencia, asignación a clientes y estados activos | P1 | Pendiente; captura analizada, sin asignaciones importadas |
 | PRE-02 | Mayor descuento elegible por renglón, sin acumulación | P0 | Parcial; mayor de lista/manual/efectivo implementado por renglón; integrar promociones avanzadas |
-| PRE-03 | Descuento especial/manual por venta y permisos/límites auditados | P1 | Reabierto (TP2 F1.4): tope configurable para la vendedora y motivo obligatorio (RF-PRE-04) |
+| PRE-03 | Descuento especial/manual por venta y permisos/límites auditados | P1 | Terminado (TP2 F1.4): tope configurable para la vendedora (15 %, D-40) y motivo obligatorio (RF-PRE-04) |
 | PRE-04 | Promociones configurables por días, vigencia y productos/categorías | P1 | Pendiente; campañas se cargarán desde la app |
 | PRE-05 | Resolver superposición, empates, recargos y descuento por medio en pago mixto | P0 | Reabierto (TP2 F1.4): reglas configurables por día, % y monto mínimo para efectivo/transferencia (D-5 de la Fase 0); recargos pendientes (F3.3) |
 | PRE-06 | Vista previa del precio final y explicación del ajuste aplicado | P1 | Parcial; vista previa y origen de descuento disponibles; ampliar a promociones avanzadas |
@@ -343,6 +343,7 @@ Al terminar cada entrega agregar una fila breve con IDs cerrados, comandos/prueb
 | 02/11/2026 | ABM de cuentas/personas/productos/usuarios y correcciones auditadas | BICA conserva apertura al cambiar tipo sin operaciones; borrado lógico; reversión/anulación/ajuste compensatorios. Pruebas y límites en guía 24. |
 
 | 08/11/2026 | TP2 cambio chico: consultas de ventas acotadas para administración (D-36, índice `Sale(businessDate, id)`) y punto de venta 0002 (D-34) | `npm test`, typecheck; verificación completa en el MySQL de prueba. Migración aditiva `202611080003_sale_business_date_index`. |
+| 08/11/2026 | TP2 F1.4 + F1.5: descuentos (tope, motivo, reglas por medio por día, fecha del comprobante por rol) y anulación pagada en un paso | `npm test` (121+40), typecheck, build; los 5 `verify-*.mjs` y los 2 tests de MySQL en `indecia-test-db`; migración y rollback ida y vuelta; navegador (reglas, venta con fecha anterior y descuento del jueves, anulación pagada con vuelto). Migración aditiva `202611080004_discounts_parameters`; `changes/2026-11-descuentos-anulacion/`. |
 | 08/11/2026 | TP2 F1.3: vuelto con efectivo entregado (RF-COB-03, D-7) | `npm test`, typecheck, build; `verify-cash-commerce` (vuelto en venta, mixto y cobro, CHECK) y los demás scripts en el MySQL de prueba; navegador. Migración aditiva `202611080001_payment_tendered`; despliegue y reversión en `docs/changes/2026-11-vuelto/`. |
 | 07/11/2026 | TP2 F1.2: turno compartido de la caja menor (TUR-01) | `npm test` (101+27), typecheck, build; `verify-shared-shift.mjs` (nuevo, en CI) y los demás scripts MySQL sobre bases desechables; migración y rollback probados. Despliegue: `changes/2026-11-turno-compartido/` (precheck, rollback). |
 | 07/11/2026 | TP2 F1.1: total redondeado hacia abajo (VTA-02) | `npm test` (96+25), tests MySQL, typecheck, build y `verify-cash-commerce.mjs` contra un MySQL desechable. Presentación a 2 decimales con filas derivadas en venta, revisión, ticket, correo y detalle; redondeo positivo oculto; aserción vieja del script corregida. |

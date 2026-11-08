@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { buildApp } from '../src/app.js';
 import { registerCommerce } from '../src/commerce/routes.js';
-import { calculateQuote, CommerceError, businessDate, saleBusinessDate, registeredToday, type PricedSku } from '../src/commerce/calculation.js';
+import { calculateQuote, CommerceError, businessDate, saleBusinessDate, saleDateRule, pickPaymentRule, registeredToday, type PricedSku, type PaymentRule } from '../src/commerce/calculation.js';
 import type { AuthStore } from '../src/auth/store.js';
 import { prismaCommerceStore } from '../src/commerce/store.js';
 import { salesScope } from '../src/commerce/sales-query.js';
@@ -11,7 +11,8 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import type { CommerceStore, SaleInput } from '../src/commerce/types.js';
 
 const skus:PricedSku[]=[{id:'1',name:'Synthetic granel',unit:'KG',price:'12345',stock:'0.1001'},{id:'2',name:'Synthetic unidad',unit:'UNIT',price:'2000',stock:'3.5'}];
-const base:SaleInput={lines:[{skuId:'1',quantity:'0.125',manualDiscountPercent:'10'},{skuId:'2',quantity:'2'}],payments:[]};
+// F1.4 (RF-PRE-04): el descuento manual siempre lleva motivo.
+const base:SaleInput={lines:[{skuId:'1',quantity:'0.125',manualDiscountPercent:'10'},{skuId:'2',quantity:'2'}],payments:[],discountReason:'Motivo ficticio'};
 const throwsCode=(code:string)=>(e:unknown)=>e instanceof CommerceError&&e.code===code;
 
 test('fecha de comprobante admite pasado sin límite de antigüedad y rechaza futuro o días imposibles',()=>{
@@ -37,12 +38,13 @@ test('descuento de venta compite con lista, manual y efectivo sin acumular y que
  for(const value of ['101','-1','1.0000001'])assert.throws(()=>calculateQuote({...base,saleDiscountPercent:value},skus,'0','0'),throwsCode('INVALID_PERCENT'));
 });
 
-test('ADMIN y SELLER cotizan fechas pasadas y descuento puntual sin permiso de reglas generales',async()=>{
+// La ruta valida forma y tipos; el tope y la fecha según el rol (D-30, D-40) los controla el store y se prueban aparte.
+test('ADMIN y SELLER: la ruta de cotización acepta fecha pasada con motivo y descuento puntual, y valida tipos',async()=>{
  for(const role of ['ADMIN','SELLER'] as const){
   const auth=authFixture(role),commerce=commerceFixture();
   const app=buildApp({checkDatabase:async()=>{},auth:{store:auth.store,publicOrigin:'https://indecia.test',secureCookies:true},commerce:commerce.store});
   try{
-   const payload={...base,businessDate:'2020-01-01',saleDiscountPercent:'12'};
+   const payload={...base,businessDate:'2020-01-01',businessDateReason:'Venta ficticia olvidada',saleDiscountPercent:'12'};
    const result=await app.inject({method:'POST',url:'/sales/quote',headers:auth.headers,payload});
    assert.equal(result.statusCode,200);assert.equal(result.json().lines[0].discountPercent,'12');
    for(const fields of [{businessDate:20200101},{saleDiscountPercent:12},{businessDate:'2099-01-01'},{businessDate:'2026-02-30'},{saleDiscountPercent:'101'}]) assert.equal((await app.inject({method:'POST',url:'/sales/quote',headers:auth.headers,payload:{...payload,...fields}})).statusCode,400);
@@ -131,7 +133,7 @@ test('invalid quantities, pending units, zero prices and unrepresentable interme
  assert.throws(()=>calculateQuote({lines:[{skuId:'1',quantity:'0.0001'}],payments:[]},skus,'0','0'),throwsCode('INVALID_QUANTITY'));
  assert.throws(()=>calculateQuote(base,[{...skus[0]!,unit:'PENDING'},skus[1]!],'0','0'),throwsCode('PRODUCT_UNIT_PENDING'));
  assert.throws(()=>calculateQuote(base,[{...skus[0]!,price:'0'},skus[1]!],'0','0'),throwsCode('ZERO_PRICE'));
- assert.throws(()=>calculateQuote({lines:[{skuId:'2',quantity:'999999999999',manualDiscountPercent:'100'}],payments:[]},[{...skus[1]!,price:'999999999999'}],'0','0'),throwsCode('SALE_LINE_TOO_LARGE'));
+ assert.throws(()=>calculateQuote({lines:[{skuId:'2',quantity:'999999999999',manualDiscountPercent:'100'}],payments:[],discountReason:'Motivo ficticio'},[{...skus[1]!,price:'999999999999'}],'0','0'),throwsCode('SALE_LINE_TOO_LARGE'));
  assert.equal(businessDate(new Date('2026-11-02T01:00:00Z')),'2026-11-01');
 });
 
@@ -170,7 +172,8 @@ test('commerce routes require session, Origin and CSRF before monetary operation
   assert.equal((await app.inject({method:'POST',url:'/sales/quote',headers:{origin:auth.headers.origin},payload:base})).statusCode,401);
   assert.equal((await app.inject({method:'POST',url:'/sales/quote',headers:{...auth.headers,'x-csrf-token':'bad'},payload:base})).statusCode,403);
   const good=await app.inject({method:'POST',url:'/sales/quote',headers:auth.headers,payload:base});assert.equal(good.statusCode,200);assert.equal(commerce.calls.quote,1);
-  assert.equal((await app.inject({method:'PATCH',url:'/commerce/policy',headers:auth.headers,payload:{cashDiscountPercent:'5',reason:'synthetic'}})).statusCode,403);
+  // F1.4: el descuento fijo por efectivo se reemplazó por reglas por medio; la ruta vieja ya no existe.
+  assert.equal((await app.inject({method:'PATCH',url:'/commerce/policy',headers:auth.headers,payload:{cashDiscountPercent:'5',reason:'synthetic'}})).statusCode,404);
  }finally{await app.close();}
 });
 
@@ -192,9 +195,10 @@ test('commerce rejects numeric amounts/identities, coercible installments and un
 });
 
 
-test('policy rejects blank audit reasons before writing configuration',async()=>{
+test('discount configuration rejects blank audit reasons before writing configuration',async()=>{
  const store=prismaCommerceStore({} as PrismaClient);
- await assert.rejects(()=>store.setPolicy('5','   ',{id:1n,role:{code:'ADMIN'}}),throwsCode('REASON_REQUIRED'));
+ await assert.rejects(()=>store.createDiscountRule!({weekdays:[4],percent:'5',reason:'   ',idempotencyKey:'rule-blank-123'},{id:1n,role:{code:'ADMIN'}}),throwsCode('REASON_REQUIRED'));
+ await assert.rejects(()=>store.setParameter!('sale.manualDiscount.sellerMaxPercent',{value:'10',reason:'  ',idempotencyKey:'param-blank-123'},{id:1n,role:{code:'ADMIN'}}),throwsCode('REASON_REQUIRED'));
 });
 
 test('financial corrections require privileged session and reject untrusted fields before store calls',async()=>{
@@ -278,7 +282,7 @@ test('F1.3: advierte (sin bloquear) si el vuelto supera N veces lo aplicado; N c
  const sku=[{id:'1',name:'Producto ficticio',unit:'UNIT' as const,price:'2000',stock:'10'}];const sale=(tendered:string)=>({lines:[{skuId:'1',quantity:'1'}],payments:[{method:'CASH' as const,accountId:'1',tendered}]});
  assert.equal(calculateQuote(sale('12000'),sku,'0','0').changeWarning,false,'Vuelto 10.000 = 5 veces 2.000: no advierte');
  assert.equal(calculateQuote(sale('12000.01'),sku,'0','0').changeWarning,true,'Vuelto mayor que 5 veces: advierte');
- assert.equal(calculateQuote(sale('7000'),sku,'0','0','2').changeWarning,true,'Con umbral 2: vuelto 5.000 > 4.000');
+ assert.equal(calculateQuote(sale('7000'),sku,'0','0',{changeWarningMultiple:'2'}).changeWarning,true,'Con umbral 2: vuelto 5.000 > 4.000');
  assert.equal(calculateQuote({lines:[{skuId:'1',quantity:'1'}],payments:[{method:'CASH',accountId:'1',amount:'2000'}]},sku,'0','0').changeWarning,false,'Sin entregado no hay vuelto ni advertencia');
 });
 
@@ -300,4 +304,129 @@ test('D-38: la advertencia de vuelto se marca por medio de pago',()=>{
  const sku=[{id:'1',name:'Producto ficticio',unit:'UNIT' as const,price:'2000',stock:'10'}];
  const quote=calculateQuote({lines:[{skuId:'1',quantity:'1'}],payments:[{method:'CASH',accountId:'1',amount:'1000',tendered:'1500'},{method:'CASH',accountId:'1',tendered:'20000'}]},sku,'0','0');
  assert.deepEqual(quote.payments.map(p=>p.warning),[false,true]);assert.equal(quote.changeWarning,true);
+});
+
+// ── F1.4 · Descuentos (RF-PRE-04, RN-PRE-01/07, CA-PRE-01, D-5, D-30, D-40, D-41) ──
+// Semilla de D-5: jueves y viernes 5 % sin mínimo; miércoles 10 % si la compra SUPERA $30.000. Bits: miércoles 8, jueves 16, viernes 32.
+const seedRules:PaymentRule[]=[{id:'1',weekdayMask:48,percent:'5',minGross:'0'},{id:'2',weekdayMask:8,percent:'10',minGross:'30000'}];
+const WED='2026-11-04',THU='2026-11-05',MON='2026-11-02';
+const oneSku=(price:string):PricedSku[]=>[{id:'7',name:'Producto ficticio',unit:'UNIT',price,stock:'100'}];
+const cashSale=(date:string,price:string,extra:Partial<SaleInput>={}):[SaleInput,PricedSku[]]=>[{businessDate:date,lines:[{skuId:'7',quantity:'1'}],payments:[{method:'CASH',accountId:'1',tendered:'99999999'}],...extra},oneSku(price)];
+test('CA-PRE-01: lista 10 %, manual 15 % y por medio 5 % → se aplica el mayor (15 %), sin acumular',()=>{
+ const quote=calculateQuote({businessDate:THU,lines:[{skuId:'7',quantity:'1',manualDiscountPercent:'15'}],payments:[{method:'CASH',accountId:'1',tendered:'2000'}],discountReason:'Cliente ficticio'},oneSku('1000'),'10',seedRules);
+ assert.equal(quote.lines[0]!.discountPercent,'15');assert.equal(quote.lines[0]!.discountSource,'MANUAL');assert.equal(quote.total,'850.00');
+ assert.equal(quote.paymentMethodRule?.percent,'5');assert.equal(quote.paymentGroup,'CASH_OR_TRANSFER');
+});
+test('D-5: miércoles 10 % solo si el bruto SUPERA $30.000 (borde exacto sin descuento); jueves 5 %; lunes nada',()=>{
+ const pct=(date:string,price:string)=>calculateQuote(...cashSale(date,price),'0',seedRules).lines[0]!.discountPercent;
+ assert.equal(pct(WED,'29999'),'0');
+ assert.equal(pct(WED,'30000'),'0','$30.000 justos no superan el mínimo');
+ assert.equal(pct(WED,'30001'),'10');
+ assert.equal(pct(THU,'1000'),'5');assert.equal(pct('2026-11-06','1000'),'5');
+ assert.equal(pct(MON,'50000'),'0');
+ // El mínimo se mide antes de otros descuentos: con 15 % manual, $30.001 brutos siguen habilitando la regla del miércoles.
+ assert.equal(pickPaymentRule(seedRules,WED,new Prisma.Decimal('30000.01'))?.ruleId,'2');
+ assert.equal(pickPaymentRule(seedRules,WED,new Prisma.Decimal('30000'))?.ruleId,undefined);
+});
+test('D-41: cuenta el día de la fecha del comprobante, no el de la carga',()=>{
+ const monday=calculateQuote(...cashSale(MON,'1000',{businessDateReason:'Venta ficticia del lunes'}),'0',seedRules);
+ assert.equal(monday.paymentMethodRule,null);assert.equal(monday.total,'1000.00');
+});
+test('D-5: efectivo + transferencia califica; con débito o QR, no; lo aplicado tiene que cubrir el total',()=>{
+ const lines=[{skuId:'7',quantity:'1'}];
+ const mixed=calculateQuote({businessDate:THU,lines,payments:[{method:'CASH',accountId:'1',amount:'500'},{method:'TRANSFER',accountId:'2',amount:'450'}]},oneSku('1000'),'0',seedRules);
+ assert.equal(mixed.lines[0]!.discountSource,'CASH_POLICY');assert.equal(mixed.total,'950.00');
+ for(const method of ['DEBIT','QR'] as const){const q=calculateQuote({businessDate:THU,lines,payments:[{method:'CASH',accountId:'1',amount:'500'},{method,accountId:'3',amount:'500'}]},oneSku('1000'),'0',seedRules);assert.equal(q.cashDiscountEligible,false);assert.equal(q.paymentGroup,'OTHER');assert.equal(q.total,'1000.00');}
+ const short=calculateQuote({businessDate:THU,lines,payments:[{method:'CASH',accountId:'1',amount:'400'}],customerId:'5'},oneSku('1000'),'0',seedRules);
+ assert.equal(short.cashDiscountEligible,false,'Lo aplicado no cubre el total: no califica (F1.3)');
+});
+test('D-40: la vendedora tiene tope de 15 % (por renglón y a toda la venta); administración no; siempre con motivo',()=>{
+ const lines=(p:string)=>[{skuId:'7',quantity:'1',manualDiscountPercent:p}];
+ const why={discountReason:'Cliente ficticio frecuente'};
+ assert.throws(()=>calculateQuote({lines:lines('16'),payments:[],...why},oneSku('1000'),'0',seedRules,{manualCap:'15'}),throwsCode('MANUAL_DISCOUNT_ABOVE_LIMIT'));
+ assert.throws(()=>calculateQuote({lines:[{skuId:'7',quantity:'1'}],saleDiscountPercent:'16',payments:[],...why},oneSku('1000'),'0',seedRules,{manualCap:'15'}),throwsCode('MANUAL_DISCOUNT_ABOVE_LIMIT'));
+ assert.equal(calculateQuote({lines:lines('15'),payments:[],...why},oneSku('1000'),'0',seedRules,{manualCap:'15'}).lines[0]!.discountPercent,'15');
+ assert.equal(calculateQuote({lines:lines('40'),payments:[],...why},oneSku('1000'),'0',seedRules,{manualCap:null}).lines[0]!.discountPercent,'40');
+ for(const reason of [undefined,'','  ','ab'])assert.throws(()=>calculateQuote({lines:lines('5'),payments:[],discountReason:reason},oneSku('1000'),'0',seedRules,{manualCap:null}),throwsCode('DISCOUNT_REASON_REQUIRED'));
+ // El motivo entra en la cotización: cambiarlo cambia el quoteHash.
+ assert.notEqual(calculateQuote({lines:lines('5'),payments:[],...why},oneSku('1000'),'0',seedRules).quoteHash,calculateQuote({lines:lines('5'),payments:[],discountReason:'Otro motivo'},oneSku('1000'),'0',seedRules).quoteHash);
+});
+test('D-30: fecha del comprobante según el rol',()=>{
+ const today='2026-11-09';// lunes
+ assert.deepEqual(saleDateRule(undefined,'SELLER',undefined,today),{date:today,backdated:false});
+ assert.throws(()=>saleDateRule('2026-11-08','SELLER',undefined,today),throwsCode('SALE_DATE_REASON_REQUIRED'));
+ assert.deepEqual(saleDateRule('2026-11-08','SELLER','Venta ficticia de ayer',today),{date:'2026-11-08',backdated:true});
+ assert.throws(()=>saleDateRule('2026-11-07','SELLER','Venta ficticia',today),throwsCode('SALE_DATE_NOT_ALLOWED'));
+ assert.deepEqual(saleDateRule('2026-08-09','ADMIN','Carga ficticia tardía',today),{date:'2026-08-09',backdated:true});
+ assert.throws(()=>saleDateRule('2026-08-09','ADMIN',undefined,today),throwsCode('SALE_DATE_REASON_REQUIRED'));
+ for(const role of ['SELLER','ADMIN','SUPERADMIN'] as const)assert.throws(()=>saleDateRule('2026-11-10',role,'Futura',today),throwsCode('INVALID_SALE_DATE'));
+});
+test('caso abusivo (D-30 + D-41): un lunes, la vendedora no puede cargar una venta con fecha del jueves anterior',()=>{
+ // Lunes 09/11: el jueves anterior es el 05/11, día con 5 % por efectivo. Se rechaza aunque traiga motivo: no hay cotización ni descuento.
+ assert.throws(()=>saleDateRule(THU,'SELLER','Me olvidé de cargarla',`2026-11-09`),throwsCode('SALE_DATE_NOT_ALLOWED'));
+});
+test('cotización: el medio de pago y la regla aplicada entran en el quoteHash',()=>{
+ const input:SaleInput={businessDate:THU,lines:[{skuId:'7',quantity:'1'}],payments:[{method:'CASH',accountId:'1',amount:'950'}]};
+ const cash=calculateQuote(input,oneSku('1000'),'0',seedRules);assert.equal(cash.total,'950.00');
+ const debit=calculateQuote({...input,payments:[{method:'DEBIT',accountId:'3',amount:'1000'}]},oneSku('1000'),'0',seedRules);
+ assert.notEqual(cash.quoteHash,debit.quoteHash);assert.equal(debit.total,'1000.00');
+ // Regla desactivada entre la vista previa y la confirmación: otro descuento, otro hash (la confirmación responde QUOTE_CHANGED).
+ assert.notEqual(cash.quoteHash,calculateQuote(input,oneSku('1000'),'0',[seedRules[1]!]).quoteHash);
+ assert.notEqual(cash.quoteHash,calculateQuote(input,oneSku('1000'),'0',[{...seedRules[0]!,percent:'6'}]).quoteHash);
+ assert.equal(calculateQuote({...input,payments:[]},oneSku('1000'),'0',seedRules).paymentGroup,'NONE');
+});
+test('F1.4: el store controla fecha y tope con el rol de la base, y el mes pasado al contador',async()=>{
+ let role='SELLER',exported:any=null;const writes:string[]=[];
+ const tx:any={user:{findUnique:async()=>({id:1n,active:true,mustChangePassword:false,role:{code:role}})},accountantExport:{findUnique:async()=>exported},
+  commercePolicy:{findUnique:async()=>null},sku:{findMany:async()=>[{id:7n,unit:'UNIT',sourceStock:new Prisma.Decimal(5),tracksStock:true,product:{name:'Producto ficticio'},basePrice_sku:[{amount:new Prisma.Decimal(1000)}]}]},
+  stockMovement:{groupBy:async()=>[]},stockOpening:{findMany:async()=>[]},paymentMethodDiscountRule:{findMany:async()=>[]},parameter:{findUnique:async()=>({value:'15'})},
+  auditEvent:{create:async()=>{writes.push('audit');}}};
+ const store=prismaCommerceStore({$transaction:async(fn:any)=>fn(tx)} as unknown as PrismaClient);
+ const daysAgo=(n:number)=>new Date(Date.parse(`${businessDate()}T00:00:00Z`)-n*86400000).toISOString().slice(0,10);
+ const sale=(extra:Partial<SaleInput>):SaleInput=>({lines:[{skuId:'7',quantity:'1'}],payments:[],...extra});
+ // El rol del token dice ADMIN pero la base dice SELLER: manda la base.
+ await assert.rejects(()=>store.quote(sale({businessDate:daysAgo(3),businessDateReason:'Me olvidé'}),{id:1n,role:{code:'ADMIN'}}),throwsCode('SALE_DATE_NOT_ALLOWED'));
+ await assert.rejects(()=>store.quote(sale({lines:[{skuId:'7',quantity:'1',manualDiscountPercent:'16'}],discountReason:'Cliente ficticio'}),{id:1n,role:{code:'ADMIN'}}),throwsCode('MANUAL_DISCOUNT_ABOVE_LIMIT'));
+ assert.equal((await store.quote(sale({businessDate:daysAgo(1),businessDateReason:'Venta ficticia de ayer'}),{id:1n,role:{code:'SELLER'}})).total,'1000.00');
+ role='ADMIN';
+ assert.equal((await store.quote(sale({lines:[{skuId:'7',quantity:'1',manualDiscountPercent:'40'}],discountReason:'Cliente ficticio'}),{id:1n,role:{code:'ADMIN'}})).total,'600.00');
+ exported={month:daysAgo(40).slice(0,7)};
+ await assert.rejects(()=>store.quote(sale({businessDate:daysAgo(40),businessDateReason:'Carga ficticia tardía'}),{id:1n,role:{code:'ADMIN'}}),throwsCode('SALE_MONTH_EXPORTED'));
+ assert.equal(writes.length,0);
+});
+test('F1.4: reglas y parámetros solo para administración, con validación y auditoría del antes y el después',async()=>{
+ for(const role of ['ADMIN','SELLER'] as const){
+  const auth=authFixture(role),commerce=commerceFixture();
+  commerce.store.discountRules=async()=>({rules:[]});commerce.store.parameters=async()=>({parameters:[]});
+  commerce.store.createDiscountRule=async()=>({rule:{id:'3'}});commerce.store.updateDiscountRule=async()=>({rule:{id:'1'}});commerce.store.setParameter=async()=>({parameter:{}});
+  const app=buildApp({checkDatabase:async()=>{},auth:{store:auth.store,publicOrigin:'https://indecia.test',secureCookies:true},commerce:commerce.store});
+  try{
+   const expected=role==='SELLER'?403:200;
+   assert.equal((await app.inject({method:'GET',url:'/commerce/discount-rules',headers:auth.headers})).statusCode,expected);
+   assert.equal((await app.inject({method:'GET',url:'/admin/parameters',headers:auth.headers})).statusCode,expected);
+   assert.equal((await app.inject({method:'POST',url:'/commerce/discount-rules',headers:auth.headers,payload:{weekdays:[4],percent:'5',minGross:'0',reason:'Regla ficticia',idempotencyKey:'rule-create-123'}})).statusCode,expected);
+   assert.equal((await app.inject({method:'PATCH',url:'/commerce/discount-rules/1',headers:auth.headers,payload:{active:false,reason:'Baja ficticia',idempotencyKey:'rule-update-123'}})).statusCode,expected);
+   assert.equal((await app.inject({method:'PATCH',url:'/admin/parameters/sale.manualDiscount.sellerMaxPercent',headers:auth.headers,payload:{value:'10',reason:'Tope ficticio',idempotencyKey:'param-update-123'}})).statusCode,expected);
+   if(role==='ADMIN')for(const payload of [{weekdays:[7],percent:'5',reason:'Regla ficticia',idempotencyKey:'rule-bad-1234'},{weekdays:[4],percent:5,reason:'Regla ficticia',idempotencyKey:'rule-bad-1234'},{weekdays:[4],percent:'5',reason:'Regla ficticia',idempotencyKey:'rule-bad-1234',id:'9'}])assert.equal((await app.inject({method:'POST',url:'/commerce/discount-rules',headers:auth.headers,payload})).statusCode,400);
+  }finally{await app.close();}
+ }
+ // Store real con doble de persistencia: valida, audita de/hacia y nunca borra (desactivar).
+ const audits:any[]=[];let rule:any={id:1n,weekdayMask:48,percent:new Prisma.Decimal(5),minGross:new Prisma.Decimal(0),active:true,updatedAt:new Date()};let param:any={key:'sale.manualDiscount.sellerMaxPercent',value:'15',updatedAt:new Date()};let op:any;
+ const tx:any={$queryRaw:async(strings:TemplateStringsArray)=>strings.join('').includes('Parameter')?[{value:param.value}]:[],$executeRaw:async()=>1,
+  user:{findUnique:async()=>({id:1n,active:true,mustChangePassword:false,role:{code:'ADMIN'}})},
+  operationRequest:{findUniqueOrThrow:async()=>op??={id:1n,requestHash:null,result:null},update:async()=>{}},
+  paymentMethodDiscountRule:{findUnique:async()=>rule,update:async({data}:any)=>rule={...rule,...data}},
+  parameter:{update:async({data}:any)=>param={...param,...data}},auditEvent:{create:async({data}:any)=>{audits.push(data);}}};
+ const store=prismaCommerceStore({$transaction:async(fn:any)=>fn(tx)} as unknown as PrismaClient);
+ const admin={id:1n,role:{code:'ADMIN' as const}};
+ for(const bad of [{weekdays:[]},{weekdays:[1,1]},{weekdays:[9]},{percent:'0'},{minGross:'-1'},{}])await assert.rejects(()=>store.updateDiscountRule!('1',{...bad,reason:'Cambio ficticio',idempotencyKey:'rule-x-12345'} as any,admin),(e:any)=>e instanceof CommerceError&&e.statusCode===400);
+ const { requestDigest } = await import('../src/treasury/operation.js');
+ const upd={active:false,reason:'Baja ficticia',idempotencyKey:'rule-off-12345'};op={id:1n,requestHash:requestDigest({id:'1',...upd}),result:null};
+ assert.equal(((await store.updateDiscountRule!('1',upd,admin)) as any).rule.active,false);
+ assert.equal(audits[0].action,'discount_rule.deactivated');assert.deepEqual(audits[0].changes.from.active,true);assert.deepEqual(audits[0].changes.to.active,false);assert.deepEqual(audits[0].changes.to.weekdays,[4,5]);
+ const set={value:'10',reason:'Tope ficticio',idempotencyKey:'param-set-12345'};op={id:2n,requestHash:requestDigest({key:'sale.manualDiscount.sellerMaxPercent',...set}),result:null};
+ await store.setParameter!('sale.manualDiscount.sellerMaxPercent',set,admin);
+ assert.deepEqual(audits[1].changes,{from:'15',to:'10'});assert.equal(audits[1].reason,'Tope ficticio');
+ await assert.rejects(()=>store.setParameter!('otro.parametro',set,admin),throwsCode('PARAMETER_NOT_FOUND'));
+ await assert.rejects(()=>store.setParameter!('sale.manualDiscount.sellerMaxPercent',{...set,value:'101'},admin),throwsCode('INVALID_PERCENT'));
 });

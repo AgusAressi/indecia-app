@@ -78,6 +78,10 @@ model User {
   transfer_author Transfer[] @relation("Transfer_author")
   cashAdjustment_author CashAdjustment[] @relation("CashAdjustment_author")
   auditEvent_actor AuditEvent[] @relation("AuditEvent_actor")
+  parameter_updatedBy Parameter[] @relation("Parameter_updatedBy")
+  paymentMethodDiscountRule_createdBy PaymentMethodDiscountRule[] @relation("PaymentMethodDiscountRule_createdBy")
+  paymentMethodDiscountRule_updatedBy PaymentMethodDiscountRule[] @relation("PaymentMethodDiscountRule_updatedBy")
+  accountantExport_exportedBy AccountantExport[] @relation("AccountantExport_exportedBy")
 }
 
 model Person {
@@ -857,6 +861,7 @@ model OperationRequest {
 }
 model CommercePolicy {
   id String @id @db.VarChar(40)
+  /// F1.4: ya no se usa (lo reemplaza PaymentMethodDiscountRule). Queda para no borrar datos.
   cashDiscountPercent Decimal @default(0) @db.Decimal(9,6)
   /// Ajuste F1.3: la revisión advierte si el vuelto supera estas veces lo aplicado (CHECK > 0 en la migración).
   changeWarningMultiple Decimal @default(5) @db.Decimal(9,2)
@@ -970,4 +975,48 @@ model PayableAllocation {
   payable Payable @relation(fields:[payableId],references:[id],onDelete:Restrict,onUpdate:Restrict)
   @@unique([paymentId,payableId])
   @@index([payableId])
+}
+
+enum ParameterKind {
+  PERCENT
+  DECIMAL
+}
+
+/// F1.4 (`05` PARAMETRO): parámetros del negocio que cambia administración, con motivo y auditoría.
+model Parameter {
+  key String @id @db.VarChar(100)
+  value String @db.VarChar(100)
+  kind ParameterKind
+  updatedAt DateTime @default(now()) @db.DateTime(6)
+  updatedById BigInt? @db.UnsignedBigInt
+  updatedBy User? @relation("Parameter_updatedBy", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([updatedById])
+}
+
+/// F1.4 (D-5, D-41): descuento por medio (efectivo o transferencia) según el día de la fecha del comprobante.
+/// weekdayMask: bit d encendido = día d (0 domingo … 6 sábado). Se aplica si el bruto SUPERA minGross.
+model PaymentMethodDiscountRule {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  weekdayMask Int @db.UnsignedTinyInt
+  percent Decimal @db.Decimal(9,6)
+  minGross Decimal @default(0) @db.Decimal(18,2)
+  active Boolean @default(true)
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  updatedAt DateTime @default(now()) @db.DateTime(6)
+  createdById BigInt? @db.UnsignedBigInt
+  createdBy User? @relation("PaymentMethodDiscountRule_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedById BigInt? @db.UnsignedBigInt
+  updatedBy User? @relation("PaymentMethodDiscountRule_updatedBy", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([createdById])
+  @@index([updatedById])
+}
+
+/// D-30: meses ya pasados al contador. Lo completa la exportación de F3 (RF-VEN-10); una venta no puede caer en esos meses.
+model AccountantExport {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  month String @unique @db.Char(7)
+  exportedAt DateTime @default(now()) @db.DateTime(6)
+  exportedById BigInt @db.UnsignedBigInt
+  exportedBy User @relation("AccountantExport_exportedBy", fields: [exportedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([exportedById])
 }

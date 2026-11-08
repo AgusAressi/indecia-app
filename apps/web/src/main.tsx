@@ -9,7 +9,8 @@ import { Accounts, Cash } from './Treasury';
 import { Collections } from './Commerce';
 import { Sales } from './Sales';
 import { Procurement } from './Procurement';
-import { ChartColumn, HandCoins, House, Landmark, LogOut, Package, Receipt, Settings, ShieldCheck, ShoppingCart, Truck, Users, Wallet, LockKeyhole, type LucideIcon } from 'lucide-react';
+import { DiscountSettings } from './DiscountSettings';
+import { BadgePercent, ChartColumn, HandCoins, House, Landmark, LogOut, Package, Receipt, Settings, ShieldCheck, ShoppingCart, Truck, Users, Wallet, LockKeyhole, type LucideIcon } from 'lucide-react';
 import { Sidebar, type SidebarItem, type SidebarSection } from './ui';
 import './app-nav.css';
 import './modules.css';
@@ -17,7 +18,7 @@ import './login.css';
 import { Brand } from './Brand';
 
 const roleNames: Record<Role, string> = { SUPERADMIN: 'Superadministrador', ADMIN: 'Administrador', SELLER: 'Vendedor' };
-type Section = 'home' | 'users' | 'people' | 'products' | 'accounts' | 'cash' | 'sales' | 'collections' | 'purchases' | 'expenses';
+type Section = 'home' | 'users' | 'people' | 'products' | 'accounts' | 'cash' | 'sales' | 'collections' | 'purchases' | 'expenses' | 'discounts';
 
 function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -84,7 +85,8 @@ function App() {
     { id: 'operations', title: 'Operación', items: [...navItem('sales', 'Ventas', ShoppingCart, 'sales.write'), ...navItem('collections', 'Cobros', HandCoins, 'payments.write'), ...navItem('cash', 'Caja y turnos', Wallet, 'shifts.read.own')] },
     { id: 'procurement', title: 'Compras y gastos', items: [...navItem('purchases', 'Compras y proveedores', Truck, 'procurement.manage'), ...navItem('expenses', 'Gastos y pagos', Receipt, 'procurement.manage')] },
     { id: 'data', title: 'Datos', items: [...navItem('people', 'Personas', Users, 'customers.write'), ...navItem('products', 'Productos y stock', Package, 'inventory.read'), ...navItem('accounts', 'Cuentas', Landmark, 'finance.read')] },
-    { id: 'admin', title: 'Administración', items: navItem('users', 'Usuarios y accesos', ShieldCheck, 'users.manage') },
+    // F1.4 (D-43): solo administración y superadmin tienen `commerce.manage`; el servidor vuelve a controlarlo en cada endpoint.
+    { id: 'admin', title: 'Administración', items: [...navItem('discounts', 'Descuentos y parámetros', BadgePercent, 'commerce.manage'), ...navItem('users', 'Usuarios y accesos', ShieldCheck, 'users.manage')] },
     { id: 'soon', title: 'Próximamente', collapsible: true, items: [
       ...(session.permissions.includes('finance.read') ? [{ id: 'reports', label: 'Reportes', icon: ChartColumn, hint: 'En preparación', disabled: true }] : []),
       ...(session.permissions.includes('config.manage') ? [{ id: 'settings', label: 'Configuración', icon: Settings, hint: 'En preparación', disabled: true }] : []),
@@ -93,7 +95,7 @@ function App() {
   function selectSection(id: string) {
     const item = navigation.flatMap(group => group.items).find(candidate => candidate.id === id);
     if (financialPending || !item || item.disabled) return;
-    if (id === 'home' || id === 'users' || id === 'people' || id === 'products' || id === 'accounts' || id === 'cash' || id === 'sales' || id === 'collections' || id === 'purchases' || id === 'expenses') setSection(id);
+    if (id === 'home' || id === 'users' || id === 'people' || id === 'products' || id === 'accounts' || id === 'cash' || id === 'sales' || id === 'collections' || id === 'purchases' || id === 'expenses' || id === 'discounts') setSection(id);
   }
   return <div className="app-shell ui-app-shell">
     <a className="skip-link" href="#main">Ir al contenido</a>
@@ -101,7 +103,7 @@ function App() {
       user={{ name: session.user.login, caption: roleNames[session.user.role], initials: session.user.login.slice(0, 2).toLocaleUpperCase('es-AR') }}
       userActions={[{ id: 'password', label: 'Cambiar contraseña', icon: LockKeyhole, disabled: financialPending, onSelect: () => { if (!financialPending) setPasswordOpen(true); } }, { id: 'logout', label: logoutBusy ? 'Cerrando…' : 'Salir', icon: LogOut, disabled: logoutBusy || financialPending, onSelect: () => { if (!logoutBusy && !financialPending) void logout(); } }]} />
     <div className="workspace ui-workspace"><main id="main" className="ui-main" tabIndex={-1}>{notice && <p className="message" role="status">{notice}</p>}
-        {session.user.mustChangePassword || passwordOpen ? <PasswordForm session={session} required={session.user.mustChangePassword} onSuccess={authenticated} onExpired={expired} onCancel={() => setPasswordOpen(false)} /> : section === 'users' && session.permissions.includes('users.manage') ? <UserManagement session={session} onExpired={expired} onRefresh={async () => { try { setSession(await request<Session>('/auth/me')); } catch (error) { expired(error); throw error; } }} /> : section === 'people' && session.permissions.includes('customers.write') ? <People session={session} onExpired={expired} /> : section === 'products' && session.permissions.includes('inventory.read') ? <Products session={session} onExpired={expired} /> : section === 'accounts' && session.permissions.includes('finance.read') ? <Accounts session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'cash' && session.permissions.includes('shifts.read.own') ? <Cash session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'sales' && session.permissions.includes('sales.write') ? <Sales session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'purchases' && session.permissions.includes('procurement.manage') ? <Procurement key="purchases" mode="purchases" session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'expenses' && session.permissions.includes('procurement.manage') ? <Procurement key="expenses" mode="expenses" session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'collections' && session.permissions.includes('payments.write') ? <Collections session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : <>
+        {session.user.mustChangePassword || passwordOpen ? <PasswordForm session={session} required={session.user.mustChangePassword} onSuccess={authenticated} onExpired={expired} onCancel={() => setPasswordOpen(false)} /> : section === 'users' && session.permissions.includes('users.manage') ? <UserManagement session={session} onExpired={expired} onRefresh={async () => { try { setSession(await request<Session>('/auth/me')); } catch (error) { expired(error); throw error; } }} /> : section === 'people' && session.permissions.includes('customers.write') ? <People session={session} onExpired={expired} /> : section === 'products' && session.permissions.includes('inventory.read') ? <Products session={session} onExpired={expired} /> : section === 'accounts' && session.permissions.includes('finance.read') ? <Accounts session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'cash' && session.permissions.includes('shifts.read.own') ? <Cash session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'sales' && session.permissions.includes('sales.write') ? <Sales session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'purchases' && session.permissions.includes('procurement.manage') ? <Procurement key="purchases" mode="purchases" session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'expenses' && session.permissions.includes('procurement.manage') ? <Procurement key="expenses" mode="expenses" session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'collections' && session.permissions.includes('payments.write') ? <Collections session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'discounts' && session.permissions.includes('commerce.manage') ? <DiscountSettings session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : <>
           <div className="page-heading"><p className="eyebrow">BIENVENIDO A INDECIA</p><h1>Tu espacio de trabajo</h1><p>Ingresaste como {roleNames[session.user.role].toLocaleLowerCase('es-AR')}.</p></div>
           <section className="welcome-panel" aria-labelledby="welcome-title"><div className="welcome-art" aria-hidden="true"><span className="leaf leaf-one" /><span className="leaf leaf-two" /><span className="leaf leaf-three" /><span className="stem" /></div><div><span className="section-tag">PRIMEROS PASOS</span><h2 id="welcome-title">Vamos construyendo Indecia App</h2><p>Tu acceso ya está preparado. Podés gestionar personas y productos, preparar cuentas, abrir tu turno registrar ventas y cobros, gestionar compras, recepciones, gastos y pagos según tu rol. Los demás módulos se irán incorporando.</p>{session.permissions.includes('users.manage') && <button className="primary-button panel-action" disabled={financialPending} onClick={() => setSection('users')}>Administrar usuarios</button>}</div></section>
         </>}

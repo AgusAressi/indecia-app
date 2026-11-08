@@ -124,7 +124,7 @@
 ### Implementación
 Se extrae el núcleo de `reversePayment` (`commerce/corrections.ts`) a una función que recibe la transacción. La usan `reversePayment` y `cancelSale`, así no se duplica la lógica de dinero.
 
-**Orden de bloqueo** (el mismo de F1.2): cuentas → turno → venta → cobrables → cobros.
+**Orden de bloqueo:** cuentas → turno → SKU → venta → cobros → cobrable. Es el de confirmar una venta y el de revertir un cobro (que bloquea el cobro antes que el cobrable), así no se cruzan. *(Ajustado al implementar: el plan decía "cobrables → cobros".)*
 
 ### Pantalla (Ventas, detalle)
 - "Anular venta" para una venta pagada, con un resumen: "Se revierten N cobros por $X; la caja devuelve $Y en efectivo".

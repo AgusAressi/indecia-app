@@ -17,6 +17,9 @@ const origin = 'http://127.0.0.1:5173';
 const password = randomBytes(24).toString('hex');
 const key = () => 'shared-' + randomBytes(16).toString('hex');
 const app = buildApp({ checkDatabase: async () => { await db.role.count(); }, auth: { store: prismaAuthStore(db), publicOrigin: origin, secureCookies: false }, treasury: prismaTreasuryStore(db), commerce: prismaCommerceStore(db), products: prismaProductsStore(db), correctionDatabase: db });
+// D-45: si algo falla, queda el código de Prisma y el de MySQL (por ejemplo 1213 deadlock o 1205 lock wait timeout).
+// Los errores de negocio (código propio, 4xx) no se registran.
+app.addHook('onError', async (request, _reply, error) => { if (error?.statusCode && error.statusCode < 500) return; console.error('ERROR ' + JSON.stringify({ url: request.url, name: error?.name, code: error?.code, meta: error?.meta, message: String(error?.message ?? '').replace(/\s+/g, ' ').slice(-400) })); });
 const actors = {}; const accounts = {};
 async function raw(method, path, actor, body) {
   return app.inject({ method, url: path, remoteAddress: '127.60.61.63', headers: { origin, ...(actor ? { cookie: actor.cookie, 'x-csrf-token': actor.csrfToken } : {}) }, ...(body === undefined ? {} : { payload: body }) });
@@ -120,6 +123,8 @@ try {
   assert.equal(debitSale.sale.pending, '0.00');
   await call('POST', '/cash/transfers', actors.admin, { fromAccountId: accounts.SH_PETTY.id, toAccountId: accounts.SH_MAIN.id, amount: '100', reason: 'Traslado ficticio en cierre', idempotencyKey: key() }, 409, 'SHIFT_CLOSING');
   await call('POST', `/payments/${ownerSale.payment.id}/reverse`, actors.admin, { reason: 'Devolución ficticia en cierre', idempotencyKey: key() }, 409, 'SHIFT_CLOSING');
+  // F1.5: anular una venta pagada en efectivo con la caja en cierre también se rechaza (devolvería efectivo).
+  await call('POST', `/sales/${concurrent[0].value.sale.id}/cancel`, actors.admin, { reason: 'Anulación ficticia en cierre', idempotencyKey: key() }, 409, 'SHIFT_CLOSING');
   assert.equal((await currentShift()).expectedCash, closingExpected);
 
   // M-14 · Cancelar o confirmar: solo quien empezó o administración.
@@ -147,8 +152,11 @@ try {
 
   // Decisión de Agus · Sin turno abierto, la administración devuelve efectivo: queda en la caja sin turno y el próximo esperado lo incluye.
   assert.equal(await currentShift(), null);
-  const reversal = await call('POST', `/payments/${ownerSale.payment.id}/reverse`, actors.admin, { reason: 'Devolución ficticia sin turno', idempotencyKey: key() });
+  const reversalInput = { reason: 'Devolución ficticia sin turno', idempotencyKey: key() };
+  const reversal = await call('POST', `/payments/${ownerSale.payment.id}/reverse`, actors.admin, reversalInput);
   assert.ok(reversal.payment.reversedAt);
+  assert.deepEqual(await call('POST', `/payments/${ownerSale.payment.id}/reverse`, actors.admin, reversalInput), reversal, 'Reintento de la reversión sin duplicar');
+  await call('POST', `/payments/${ownerSale.payment.id}/reverse`, actors.admin, { ...reversalInput, idempotencyKey: key() }, 409, 'PAYMENT_ALREADY_REVERSED');
   const reversalMovement = await db.accountMovement.findFirstOrThrow({ where: { originKey: { startsWith: `payment-reverse:${ownerSale.payment.id}:` } } });
   assert.equal(reversalMovement.shiftId, null); assert.equal(reversalMovement.authorId, actors.admin.id);
   const afterReversal = (BigInt(expected.split('.')[0]) - 2000n).toString() + '.00';

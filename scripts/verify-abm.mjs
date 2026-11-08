@@ -124,21 +124,21 @@ try {
   const sold = await call('POST', '/sales', actors.super, { ...saleInput, shiftId: shift1.id, quoteHash: quote.quoteHash, idempotencyKey: key() });
   const saleId = sold.sale.id, paymentId = sold.payment.id;
   const originalLines = await db.saleLine.findMany({ where: { saleId: BigInt(saleId) } });
-  await call('POST', `/sales/${saleId}/cancel`, actors.super, { reason, idempotencyKey: key() }, 409);
   await call('POST', `/cash/shifts/${shift1.id}/closing`, actors.super, { idempotencyKey: key() }); // F1.2: cierre en dos pasos
   await call('POST', `/cash/shifts/${shift1.id}/close`, actors.super, { countedCash: '110', retainedCash: '110', idempotencyKey: key() });
   const closedSnapshot = await db.shift.findUniqueOrThrow({ where: { id: BigInt(shift1.id) } });
   // F1.2 (decisión de Agus): sin turno abierto la administración ya puede devolver efectivo; acá se devuelve con el turno siguiente abierto.
   const shift2 = (await call('POST', '/cash/shifts', actors.super, await blindOpening(actors.super, cash.id, '110'))).shift;
+  // F1.5 (M-13, D-6): el cobro de un consumidor final no se revierte solo; se anula la venta, que lo revierte en el mismo paso.
   const reversal = { reason, idempotencyKey: key(), shiftId: shift2.id };
   await call('POST', `/payments/${paymentId}/reverse`, actors.seller, reversal, 403);
-  const reversed = await call('POST', `/payments/${paymentId}/reverse`, actors.super, reversal);
-  assert.deepEqual(await call('POST', `/payments/${paymentId}/reverse`, actors.super, reversal), reversed);
-  await call('POST', `/payments/${paymentId}/reverse`, actors.super, { ...reversal, idempotencyKey: key() }, 409);
-  assert.equal((await call('GET', `/sales/${saleId}`, actors.super)).sale.pending, '10.00');
-  const cancel = { reason, idempotencyKey: key() };
+  assert.equal((await call('POST', `/payments/${paymentId}/reverse`, actors.super, reversal, 409)).code, 'CONSUMER_PAYMENT_NEEDS_CANCEL');
+  const cancel = { reason, idempotencyKey: key(), shiftId: shift2.id };
+  await call('POST', `/sales/${saleId}/cancel`, actors.seller, cancel, 403);
   const cancelled = await call('POST', `/sales/${saleId}/cancel`, actors.super, cancel);
+  assert.deepEqual(cancelled.reversedPayments.map(p => [p.id, p.total, p.cash]), [[paymentId, '10.00', '10.00']]);
   assert.deepEqual(await call('POST', `/sales/${saleId}/cancel`, actors.super, cancel), cancelled);
+  assert((await db.paymentReceipt.findUniqueOrThrow({ where: { id: BigInt(paymentId) } })).reversedAt, 'El cobro quedó revertido en la misma operación');
   assert.equal((await call('GET', `/sales/${saleId}`, actors.super)).sale.pending, '0.00');
   const secondCancel = await call('POST', `/sales/${saleId}/cancel`, actors.super, { reason, idempotencyKey: key() }, 409);
   assert.equal(secondCancel.code, 'SALE_ALREADY_CANCELLED');
@@ -168,25 +168,26 @@ try {
   const deleteWithReceipt = await call('DELETE', `/accounts/${processor.id}`, actors.super, { reason, idempotencyKey: key() }, 409);
   assert.equal(deleteWithReceipt.code, 'ACCOUNT_HAS_LIVE_PAYMENTS');
   assert.equal((await db.account.findUniqueOrThrow({ where: { id: BigInt(processor.id) } })).deletedAt, null);
-  await call('POST', `/payments/${qr.payment.id}/reverse`, actors.super, { reason, idempotencyKey: key() });
-  assert.equal((await call('GET', `/sales/${qr.sale.id}`, actors.super)).sale.pending, '10.00');
+  // F1.5: anular la venta pagada con QR compensa el pendiente de Payway en el mismo paso.
+  await call('POST', `/sales/${qr.sale.id}/cancel`, actors.super, { reason, idempotencyKey: key() });
+  assert.equal((await call('GET', `/sales/${qr.sale.id}`, actors.super)).sale.pending, '0.00');
   assert.equal((await call('GET', '/accounts', actors.super)).accounts.find(a => a.id === processor.id).balance, '0.00');
   assert.equal((await db.paymentReceipt.findUniqueOrThrow({ where: { id: qrReceipt.id } })).total.toFixed(2), qrReceipt.total.toFixed(2));
   assert.deepEqual(await db.paymentAllocation.findMany({ where: { receiptId: qrReceipt.id } }), qrReceipt.paymentAllocation_receipt);
   assert.deepEqual(await db.processorItem.findUniqueOrThrow({ where: { id: qrItem.id } }), qrItem);
-  await call('POST', `/sales/${qr.sale.id}/cancel`, actors.super, { reason, idempotencyKey: key() });
   // A real settlement reference freezes reversal even when the ledger still has funds.
   const settled = await qrSale();
   const component = await db.paymentComponent.findFirstOrThrow({ where: { receiptId: BigInt(settled.payment.id) } });
   const item = await db.processorItem.findUniqueOrThrow({ where: { componentId: component.id } });
   const settlement = await db.settlement.create({ data: { externalKey: key(), presentedOn: new Date(), creditedOn: new Date(), gross: '10', net: '10', accountId: BigInt(bank.id), settlementAllocation_settlement: { create: { itemId: item.id, gross: '10' } } } });
   const beforeSettledLedger = await db.accountMovement.findMany({ where: { componentId: component.id } });
-  const denied = await call('POST', `/payments/${settled.payment.id}/reverse`, actors.super, { reason, idempotencyKey: key() }, 409);
+  const denied = await call('POST', `/sales/${settled.sale.id}/cancel`, actors.super, { reason, idempotencyKey: key() }, 409);
   assert.equal(denied.code, 'PAYMENT_ALREADY_SETTLED');
+  assert.equal((await db.sale.findUniqueOrThrow({ where: { id: BigInt(settled.sale.id) } })).cancelledAt, null, 'Nada a medias: la venta sigue vigente');
   assert.equal((await db.paymentReceipt.findUniqueOrThrow({ where: { id: BigInt(settled.payment.id) } })).reversedAt, null);
   assert.deepEqual(await db.accountMovement.findMany({ where: { componentId: component.id } }), beforeSettledLedger);
   assert.equal(await db.settlementAllocation.count({ where: { settlementId: settlement.id } }), 1);
-  console.log('PASS: unsettled QR reversal preserves original receipt/item/allocation, settled processor reversal is blocked atomically, repeated sale cancellation and collecting cancelled sales are rejected.');
+  console.log('PASS: F1.5 one-step cancellation of a QR sale preserves original receipt/item/allocation, settled processor reversal is blocked atomically, repeated sale cancellation and collecting cancelled sales are rejected.');
   console.log('PASS: payment reversal, sale cancellation and closed-shift correction append compensating entries, preserve originals, respect roles, and replay idempotently.');
   console.log('PASS: BICA kind correction preserves opening and ledger, idempotency, operational freeze, all four ABM lifecycles, logical deletion preserving history, permissions and revoked sessions.');
 } finally {

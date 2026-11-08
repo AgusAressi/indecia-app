@@ -13,21 +13,22 @@ test('MySQL: confirmación y ticket atómicos, correlativo, destinatario congela
   let saleId:bigint|undefined;
   try{
     await assert.rejects(db.$transaction(async tx=>{
-      const role=await tx.role.findUniqueOrThrow({where:{code:'SELLER'}});
+      // D-30: una venta con fecha de hace años la carga administración, con motivo.
+      const role=await tx.role.findUniqueOrThrow({where:{code:'ADMIN'}});
       const user=await tx.user.create({data:{login:marker,passwordHash:'not-an-authentication-credential',roleId:role.id,mustChangePassword:false}});
-      const actor={id:user.id,role:{code:'SELLER' as const}};
+      const actor={id:user.id,role:{code:'ADMIN' as const}};
       const account=await tx.account.create({data:{code:marker,name:marker,kind:'PETTY_CASH'}});
       const shift=await tx.shift.create({data:{accountId:account.id,userId:user.id,openedAt:new Date(),openingCash:'0'}});
       const customer=await tx.customer.create({data:{creditEnabled:true,person:{create:{name:marker,email:'fixture@example.com'}}}});
       const sku=await tx.sku.create({data:{code:marker,unit:'UNIT',tracksStock:false,sourceStock:'0',product:{create:{name:'Producto sintético'}},basePrice_sku:{create:{amount:'100',validFrom:new Date(Date.now()-60000)}}}});
       const scoped={$transaction:(fn:(client:typeof tx)=>unknown)=>fn(tx),saleTicket:tx.saleTicket,sale:tx.sale,ticketEmail:tx.ticketEmail} as unknown as PrismaClient;
       const store=prismaCommerceStore(scoped,false);
-      const body={customerId:String(customer.id),businessDate:'2000-01-01',saleDiscountPercent:'10',lines:[{skuId:String(sku.id),quantity:'1'}],payments:[]};
+      const body={customerId:String(customer.id),businessDate:'2000-01-01',businessDateReason:'Venta ficticia atrasada',saleDiscountPercent:'10',discountReason:'Cliente ficticio',lines:[{skuId:String(sku.id),quantity:'1'}],payments:[]};
       const quote=await store.quote(body,actor),input={...body,shiftId:String(shift.id),idempotencyKey:marker,quoteHash:quote.quoteHash};
       const first:any=await store.confirm(input,actor);saleId=BigInt(first.sale.id);
       assert.match(first.sale.number,/^0002-\d{8}$/);assert.equal(first.ticket.number,first.sale.number);assert.equal(first.ticket.customerName,marker);
       assert.equal(first.ticket.pending,'90.00');assert.equal(first.ticket.lines[0].discountPercent,'10');
-      const list=await readSales(scoped,{page:1,pageSize:25,number:first.sale.number},actor);
+      const list=await readSales(scoped,{page:1,pageSize:25,number:first.sale.number,from:'2000-01-01',to:'2000-12-31'},actor);
       assert.equal(list.total,1);assert.equal(list.sales[0].hasTicket,true);assert.equal(list.sales[0].businessDate,'2000-01-01');
       await tx.person.update({where:{id:customer.personId},data:{name:'Nombre posterior',email:'posterior@example.com'}});
       const viewed:any=await store.ticket!(first.sale.id,actor);

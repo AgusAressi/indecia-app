@@ -1,11 +1,12 @@
 import { useCallback, useState, type FormEvent } from 'react';
-import { ArrowLeft, CalendarDays, Eye, Hash, Plus, RefreshCw, Search, UserRound, XCircle } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Eye, Hash, Info, Plus, RefreshCw, Search, UserRound, XCircle } from 'lucide-react';
 import type { Session } from './api';
 import { Sales as SaleEditor } from './Commerce';
 import { Badge, Button, Modal, ModuleHeader, RecordTable, type ColumnDef } from './ui';
 import type { SaleRow, SalesFilters, SalesSource } from './features/sales/salesApi';
 import { businessToday, currentSalesWeek, initialSalesFilters, salesDate, salesMoney, displayTotals, showRounding } from './features/sales/salesPresentation';
 import { useSaleCancellation, useSales } from './features/sales/useSales';
+import { cancellationResultText, cancellationSummary } from './features/sales/saleRules';
 import './sales.css';
 import { SaleTicketScreen } from './features/sales/SaleTicket';
 
@@ -49,8 +50,10 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey, 
   }
   async function confirmCancellation(event: FormEvent) {
     event.preventDefault();
-    if (target && mayCancel && await cancellation.apply(target, reason)) {
-      setTarget(null); setReason(''); setNotice('Venta anulada con motivo y movimientos compensatorios. Se conserva el comprobante original.'); sales.reload();
+    const result = target && mayCancel ? await cancellation.apply(target, reason) : null;
+    if (result) {
+      // F1.5: lo revertido y el efectivo que devuelve la caja salen de la respuesta del servidor, no de un cálculo local.
+      setTarget(null); setReason(''); setNotice(cancellationResultText(result.reversedPayments ?? [], salesMoney)); sales.reload();
     }
   }
   const columns: ColumnDef<SaleRow>[] = [
@@ -109,7 +112,8 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey, 
       {selected && <SaleDetail sale={selected} mayCancel={mayCancel} onCancel={() => openCancellation(selected)} />}
     </Modal>
     <Modal open={target !== null} title={target ? `Anular venta ${target.number}` : 'Anular venta'} width={560} preventClose={cancellation.pending} onClose={() => { if (!cancellation.pending) { setTarget(null); cancellation.clear(); } }}>
-      <p className="form-description">Revertí primero sus cobros. La anulación conserva el comprobante y sus renglones y repone el stock mediante movimientos compensatorios.</p>
+      <p className="form-description">La anulación conserva el comprobante y sus renglones y repone el stock mediante movimientos compensatorios.</p>
+      {target && <p className="sales-cancel-summary" role="status"><Info size={16} aria-hidden="true" />{cancellationSummary(target.paid, salesMoney)}</p>}
       {cancellation.error && <p className="error-message" role="alert">{cancellation.error}</p>}
       <form onSubmit={event => void confirmCancellation(event)} aria-busy={cancellation.busy}><label htmlFor="sales-cancel-reason">Motivo de la anulación</label><input id="sales-cancel-reason" value={reason} onChange={e => setReason(e.target.value)} required minLength={3} maxLength={255} disabled={cancellation.pending} /><div className="form-actions"><Button disabled={cancellation.pending} onClick={() => { setTarget(null); cancellation.clear(); }}>Cancelar</Button><Button variant="danger" type="submit" disabled={cancellation.busy || reason.trim().length < 3}>{cancellation.busy ? 'Anulando…' : cancellation.uncertain ? 'Reintentar la misma anulación' : 'Confirmar anulación'}</Button></div></form>
     </Modal>
