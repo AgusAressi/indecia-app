@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError } from '../src/api.ts';
 import { cancelSale, listSales } from '../src/features/sales/salesApi.ts';
-import { businessToday, currentSalesWeek, exactSaleNumber, initialSalesFilters, salesDate, salesMoney, salesPeriodOptional } from '../src/features/sales/salesPresentation.ts';
+import { businessToday, currentSalesWeek, exactSaleNumber, ignoredFiltersText, initialSalesFilters, salesDate, salesMoney, salesPeriodOptional } from '../src/features/sales/salesPresentation.ts';
 
 test('Esta semana incluye lunes a domingo y respeta el día de Córdoba al cruzar mes y año', () => {
   for (const date of ['2026-11-02T12:00:00Z', '2026-11-03T12:00:00Z', '2026-11-08T23:00:00Z']) {
@@ -99,4 +99,11 @@ test('D-44: número completo sin período, igual que el servidor', async () => {
     return new Response(JSON.stringify({ sales: [], total: 0 }), { status: 200 });
   };
   try { await listSales({ ...base, number: '1234', page: 1, pageSize: 25 }); } finally { globalThis.fetch = original; }
+});
+
+test('D-52: aviso de filtros ignorados en la búsqueda exacta', () => {
+  assert.equal(ignoredFiltersText(undefined), null);
+  assert.equal(ignoredFiltersText([]), null);
+  assert.equal(ignoredFiltersText(['customer']), 'Búsqueda por número de comprobante: no se aplicó el filtro de cliente.');
+  assert.equal(ignoredFiltersText(['customer', 'seller', 'state']), 'Búsqueda por número de comprobante: no se aplicaron los filtros de cliente, vendedor y estado.');
 });

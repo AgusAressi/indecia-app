@@ -101,3 +101,18 @@ test('D-44: administración sin período busca el número exacto; lo demás sigu
   const own = salesScope({ ...query, number: '0002-00001234' }, seller, '2026-11-08');
   assert.equal(own.from, '2026-11-08'); assert.equal(own.exactNumber, undefined); assert.equal(own.number, '0002-00001234');
 });
+
+// D-52: la búsqueda exacta ignora los demás filtros, pero nunca el alcance por rol.
+test('D-52: la búsqueda exacta ignora cliente, vendedor y estado; la vendedora conserva su alcance', () => {
+  const scope = salesScope({ ...query, number: '1234', customer: 'Otro', seller: 'Otra', state: 'cancelled' }, admin, '2026-11-08');
+  assert.equal(scope.exactNumber, '0002-00001234');
+  assert.deepEqual([scope.customer, scope.seller, scope.state], [undefined, undefined, 'all']);
+  assert.deepEqual(scope.ignoredFilters, ['customer', 'seller', 'state']);
+  assert.deepEqual(salesScope({ ...query, number: '1234' }, admin).ignoredFilters, []);
+  // Con período no se ignora nada.
+  const partial = salesScope({ ...query, number: '1234', customer: 'Otro', from: '2026-11-01', to: '2026-11-30' }, admin);
+  assert.deepEqual([partial.customer, partial.ignoredFilters], ['Otro', []]);
+  // La vendedora: su día y sus ventas, con todos sus filtros, aunque escriba un número completo.
+  const own = salesScope({ ...query, number: '1234', customer: 'Otro' }, seller, '2026-11-08');
+  assert.deepEqual([own.from, own.to, own.ownSellerId, own.customer, own.exactNumber, own.ignoredFilters], ['2026-11-08', '2026-11-08', 8n, 'Otro', undefined, []]);
+});

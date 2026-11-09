@@ -26,6 +26,14 @@ export function exactSaleNumber(value: string, pointOfSale = '0002'): string | n
 export function salesPeriodOptional(filters: SalesFilters, seller: boolean): boolean {
   return !seller && filters.source === 'system' && exactSaleNumber(filters.number) !== null;
 }
+const FILTER_NAMES = { customer: 'cliente', seller: 'vendedor', state: 'estado' } as const;
+/** D-52: aviso cuando la búsqueda exacta por número ignoró filtros cargados. */
+export function ignoredFiltersText(filters: (keyof typeof FILTER_NAMES)[] | undefined): string | null {
+  const names = (filters ?? []).map(filter => FILTER_NAMES[filter]).filter(Boolean);
+  if (!names.length) return null;
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`;
+  return `Búsqueda por número de comprobante: no se ${names.length === 1 ? 'aplicó el filtro' : 'aplicaron los filtros'} de ${list}.`;
+}
 export function salesMoney(value: string): string {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
   if (!match) return 'Sin dato';

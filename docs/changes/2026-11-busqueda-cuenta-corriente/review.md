@@ -7,7 +7,8 @@
   - sin período, administración busca la coincidencia exacta del número normalizado (`normalizeSaleNumber` en la API, `exactSaleNumber` en la web, con la misma regla);
   - con período, la búsqueda parcial sigue como antes;
   - la vendedora no cambia;
-  - en la pantalla: botón "Cualquier fecha", aviso, y el resumen dice "cualquier fecha, comprobante …".
+  - en la pantalla: botón "Cualquier fecha", aviso, y el resumen dice "cualquier fecha, comprobante …";
+  - sin período, ignora los demás filtros y avisa cuáles (D-52).
 - **Botón "Dejar a cuenta corriente":**
   - el modo vale solo con un cliente con cuenta corriente y un único efectivo (`onAccountMode`);
   - con importe 0 o vacío no se manda ningún cobro, y "Entregó" se oculta y se vacía, así no se descarta plata sin aviso (obs. 1 del `revisor`);
@@ -50,4 +51,13 @@
   - obs. 4: `aria-describedby` solo con el aviso;
   - obs. 6: comentario cruzado entre las dos normalizaciones.
 - **Sin cambios:** obs. 5. Con un solo extremo del período, el servidor responde `SALES_PERIOD_REQUIRED` con un mensaje que lo explica.
-- **Pregunta para Agus (obs. 7):** sin período, la búsqueda exacta respeta los filtros de cliente y vendedor que hayan quedado cargados. ¿Se ignoran en ese caso?
+- **Obs. 7 → D-52 (Agus, 08/11):** la búsqueda exacta sin período ignora los filtros de cliente, vendedor y estado. La respuesta trae `ignoredFilters` y la pantalla avisa cuáles se ignoraron. El alcance por rol no cambia.
+  - **Tests:** `sales-query.test.ts` y `ticket-db.test.ts` (MySQL). Con filtros que no coinciden, administración igual encuentra el número. La vendedora encuentra la venta que registró hoy, y deja de verla si la venta es de otro día.
+
+## Agregado D-52 (revisión y verificación)
+- **`revisor`:** aprobado, sin bloqueantes.
+  - Confirmó que la vendedora no puede salir de su alcance: ni con `source`, ni con período parcial, ni con un rol leído del cliente.
+  - Aplicadas: la obs. 6 (el aviso se calcula una vez) y la obs. 7 (`ignoredFilters` tipado igual en la API y la web).
+  - **Pregunta para Agus (obs. 8):** cuando se ignoran filtros, los campos siguen cargados y solo aparece el aviso. ¿Se muestran además como desactivados?
+- **Verificación:** typecheck; `npm test` (API 124, web 47); build; los 5 `verify-*.mjs` y los 2 tests de MySQL.
+- **Navegador:** "1" con cliente y vendedor que no coinciden encuentra 0002-00000001, con el aviso "no se aplicaron los filtros de cliente y vendedor".

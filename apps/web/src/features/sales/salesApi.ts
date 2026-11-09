@@ -12,6 +12,8 @@ export type SaleRow = {
 };
 export type SalesResult = {
   sales: SaleRow[]; total: number; page: number; pageSize: number; source: SalesSource;
+  /** D-52: filtros que el servidor ignoró en la búsqueda exacta por número sin período. */
+  ignoredFilters?: ('customer' | 'seller' | 'state')[];
   summary: { activeCount: number; cancelledCount: number; activeTotal: string; cancelledTotal: string; pendingTotal: string };
 };
 

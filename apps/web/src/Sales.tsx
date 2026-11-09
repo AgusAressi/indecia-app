@@ -4,7 +4,7 @@ import type { Session } from './api';
 import { Sales as SaleEditor } from './Commerce';
 import { Badge, Button, Modal, ModuleHeader, RecordTable, type ColumnDef } from './ui';
 import type { SaleRow, SalesFilters, SalesSource } from './features/sales/salesApi';
-import { businessToday, currentSalesWeek, exactSaleNumber, initialSalesFilters, salesDate, salesPeriodOptional, salesMoney, displayTotals, showRounding } from './features/sales/salesPresentation';
+import { businessToday, currentSalesWeek, exactSaleNumber, ignoredFiltersText, initialSalesFilters, salesDate, salesPeriodOptional, salesMoney, displayTotals, showRounding } from './features/sales/salesPresentation';
 import { useSaleCancellation, useSales } from './features/sales/useSales';
 import { cancellationResultText, cancellationSummary } from './features/sales/saleRules';
 import './sales.css';
@@ -35,6 +35,7 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey, 
   const mayCancel = session.permissions.includes('sales.correct');
   const pages = sales.data ? Math.max(1, Math.ceil(sales.data.total / 25)) : null;
   const periodOptional = salesPeriodOptional(draft, seller);
+  const ignoredNotice = ignoredFiltersText(sales.data?.ignoredFilters);
 
   function search(event: FormEvent) { event.preventDefault(); if (cancellation.pending) return; setFilters({ ...draft }); setPage(1); setSelected(null); setNotice(''); }
   function changeSource(source: SalesSource) {
@@ -100,6 +101,7 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey, 
       <p className="sales-summary-help">Totales de todos los resultados filtrados, no solo de esta página. Las anuladas se muestran por separado.</p>
     </div>
     <div className="sales-applied"><p>{filters.source === 'archive' ? 'Histórico Loguisoft' : 'Ventas del sistema'} <span>· {filters.from || filters.to ? `${salesDate(filters.from)} al ${salesDate(filters.to)}` : `cualquier fecha, comprobante ${exactSaleNumber(filters.number) ?? filters.number}`}</span></p>{seller && <span>Solo tus ventas de hoy</span>}</div>
+    {ignoredNotice && <p className="sales-hint" role="status">{ignoredNotice}</p>}
     {filters.source === 'archive' && <p className="sales-archive-note">Archivo de consulta importado de Loguisoft. No incluye productos vendidos ni genera movimientos de stock, caja o cuenta corriente. Los pendientes son informativos.</p>}
     {sales.error && <p className="error-message" role="alert">{sales.error}</p>}{notice && <p className="message" role="status">{notice}</p>}
     <RecordTable columns={columns} rows={sales.data?.sales ?? []} getRowId={row => `${row.source}-${row.id}`} onRowClick={row => { if (!cancellation.pending) setSelected(row); }} loading={sales.loading} caption="Ventas del período consultado" emptyMessage={sales.error ? 'No se pudo consultar el listado. Volvé a intentar.' : 'No hay ventas que coincidan con estos filtros.'} rowActions={row => [
