@@ -67,6 +67,7 @@
 | D-49 | F1.4 (P-4): ¿qué parámetros quedan solo para superadmin? | **Se decide con cada parámetro nuevo (Agus, 08/11).** Cuando haga falta, se agrega `minRole` a `Parameter` en la migración de ese parámetro. Hoy los dos parámetros los cambia administración |
 | D-50 | Al revertir solo un cobro (D-47), ¿se mira la cuenta corriente del cliente de hoy o la que tenía al vender? | **La de hoy (Agus, 08/11):** el saldo se crea al revertir, y en ese momento el cliente tiene que tener crédito habilitado |
 | D-51 | Revertir solo el cobro de una venta con descuento por medio de pago (D-5) la deja a cuenta corriente con el precio de efectivo | **Se rechaza (Agus, 08/11):** 409 `PAYMENT_METHOD_DISCOUNT_NEEDS_CANCEL` si alguna venta pagada por el cobro tiene un ajuste por medio de pago (`CASH_POLICY`, también el descuento fijo del prototipo). Se corrige anulando la venta. El control corre antes de bloquear nada, como el de P-1 |
+| D-52 | D-44 (obs. 7 del `revisor`): sin período, ¿la búsqueda exacta por número respeta los filtros de cliente, vendedor o estado que hayan quedado cargados? | **No, los ignora (Agus, 08/11)**, y la pantalla avisa cuáles ignoró y los muestra desactivados mientras el número esté completo, sin borrar lo cargado (09/11). Vale también para el histórico, cuyo único punto de venta es 0001 (confirmado por Agus). El alcance por rol del servidor se mantiene siempre: la vendedora sigue viendo solo lo suyo de hoy, con sus filtros |
 
 ## Pendiente de llevar al diseño (`docs/tp1/`)
 Lo decide y edita Agus. Queda anotado para no perderlo:
@@ -84,6 +85,7 @@ Lo decide y edita Agus. Queda anotado para no perderlo:
 - **`03` RF-COB-03 y `04` flujo de venta (D-37, D-38, D-39):** con solo "Entregó", lo entregado cubre lo que falta; advertencia de vuelto mayor que N veces lo aplicado (N configurable, 5 por defecto); entregado vacío = NULL.
 - **`06` §4.4 (F1.3):** cada medio lleva `amount` (lo aplicado) y, en efectivo, `tendered` (lo entregado), en lugar de solo `entregado`; un único efectivo sin `amount` aplica lo que falta. La respuesta suma `change` por medio y total. Así funciona el pago mixto.
 - **`08` §4.2 (D-14):** filas para "cargar costo pendiente" y "corregir fecha de lote" (Administración y Superadmin).
+- **`06` §4 `GET /sales` (D-44):** sin `from`/`to`, administración busca solo un comprobante completo, con coincidencia exacta, ignorando los demás filtros y avisando cuáles (D-52); el número se normaliza (`1234`, `2-1234` y `0002-00001234` son el mismo). `03`: botón "Dejar a cuenta corriente" (lo aplicado lo indica la vendedora; con saldo no corresponde el descuento por medio de pago). Texto de D-42: "otras ventas o saldos iniciales".
 - **`04` M-13 (D-47, D-50, D-51):** revertir solo un cobro (Pagada → ConSaldo) exige que el cliente tenga cuenta corriente **al revertir** y que la venta no tenga descuento por medio de pago; si no, se anula la venta.
 - **`03` RF-CLI-02 y D-022 (D-25):** "vegano" pasa a sensible.
 - **`docs/23` y `docs/24` (prototipo):** quedan desactualizados en turno por responsable, apertura bloqueante, anulación en dos pasos y borrado de usuarios. Manda `docs/tp1/`.

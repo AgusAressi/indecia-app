@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { readSales, salesScope } from '../src/commerce/sales-query.js';
+import { normalizeSaleNumber, readSales, salesScope } from '../src/commerce/sales-query.js';
 import type { Actor, SalesQuery } from '../src/commerce/types.js';
 
 const seller: Actor = { id: 8n, role: { code: 'SELLER' } };
@@ -76,4 +76,45 @@ test('D-36: administración necesita desde y hasta, y el período es de hasta un
   assert.throws(() => salesScope({ ...query, from: '2025-11-07', to: '2026-11-08' }, admin), { code: 'SALES_PERIOD_TOO_LONG' }, 'Un año más un día (367 días con las dos puntas)');
   assert.throws(() => salesScope({ ...query, source: 'archive', from: '2020-01-01', to: '2026-11-08' }, admin), { code: 'SALES_PERIOD_TOO_LONG' });
   assert.equal(salesScope(query, seller, '2026-11-03').from, '2026-11-03');
+});
+
+// D-44: sin período, administración busca solo un comprobante completo, por coincidencia exacta.
+test('D-44: las tres formas de escribir el número dan el mismo comprobante', () => {
+  for (const typed of ['1234', '2-1234', '0002-00001234', ' 0002-00001234 ']) assert.equal(normalizeSaleNumber(typed, '0002'), '0002-00001234', typed);
+  assert.equal(normalizeSaleNumber('1-99', '0002'), '0001-00000099');
+  for (const partial of [undefined, '', '0002-', '-1234', '123456789', '00002-1', '12a4', '0002 00001234', '%', '0002-0000123_']) assert.equal(normalizeSaleNumber(partial, '0002'), null, String(partial));
+});
+test('D-44: administración sin período busca el número exacto; lo demás sigue pidiendo período', () => {
+  for (const typed of ['1234', '2-1234', '0002-00001234']) {
+    const scope = salesScope({ ...query, number: typed }, admin, '2026-11-08');
+    assert.equal(scope.exactNumber, '0002-00001234'); assert.equal(scope.number, undefined); assert.equal(scope.from, undefined); assert.equal(scope.to, undefined);
+  }
+  for (const number of [undefined, '0002-', 'abc']) assert.throws(() => salesScope({ ...query, number }, admin), { code: 'SALES_PERIOD_REQUIRED' }, String(number));
+  // Con un solo extremo del período no hay búsqueda exacta: falta el período.
+  assert.throws(() => salesScope({ ...query, number: '1234', from: '2026-11-01' }, admin), { code: 'SALES_PERIOD_REQUIRED' });
+  // Con período, la búsqueda parcial sigue como antes.
+  const partial = salesScope({ ...query, number: '1234', from: '2026-11-01', to: '2026-11-30' }, admin);
+  assert.equal(partial.exactNumber, undefined); assert.equal(partial.number, '1234');
+  // Histórico (punto de venta único 0001, confirmado por Agus): número exacto sin período; la vendedora nunca.
+  for (const typed of ['1234', '1-1234', '0001-00001234']) { const archive = salesScope({ ...query, source: 'archive', number: typed }, admin); assert.deepEqual([archive.source, archive.exactNumber], ['archive', '0001-00001234'], typed); }
+  assert.throws(() => salesScope({ ...query, source: 'archive', number: 'abc' }, admin), { code: 'SALES_PERIOD_REQUIRED' });
+  assert.throws(() => salesScope({ ...query, source: 'archive', number: '1234' }, seller), { statusCode: 403 });
+  // La vendedora no cambia: su día, aunque escriba un número completo.
+  const own = salesScope({ ...query, number: '0002-00001234' }, seller, '2026-11-08');
+  assert.equal(own.from, '2026-11-08'); assert.equal(own.exactNumber, undefined); assert.equal(own.number, '0002-00001234');
+});
+
+// D-52: la búsqueda exacta ignora los demás filtros, pero nunca el alcance por rol.
+test('D-52: la búsqueda exacta ignora cliente, vendedor y estado; la vendedora conserva su alcance', () => {
+  const scope = salesScope({ ...query, number: '1234', customer: 'Otro', seller: 'Otra', state: 'cancelled' }, admin, '2026-11-08');
+  assert.equal(scope.exactNumber, '0002-00001234');
+  assert.deepEqual([scope.customer, scope.seller, scope.state], [undefined, undefined, 'all']);
+  assert.deepEqual(scope.ignoredFilters, ['customer', 'seller', 'state']);
+  assert.deepEqual(salesScope({ ...query, number: '1234' }, admin).ignoredFilters, []);
+  // Con período no se ignora nada.
+  const partial = salesScope({ ...query, number: '1234', customer: 'Otro', from: '2026-11-01', to: '2026-11-30' }, admin);
+  assert.deepEqual([partial.customer, partial.ignoredFilters], ['Otro', []]);
+  // La vendedora: su día y sus ventas, con todos sus filtros, aunque escriba un número completo.
+  const own = salesScope({ ...query, number: '1234', customer: 'Otro' }, seller, '2026-11-08');
+  assert.deepEqual([own.from, own.to, own.ownSellerId, own.customer, own.exactNumber, own.ignoredFilters], ['2026-11-08', '2026-11-08', 8n, 'Otro', undefined, []]);
 });

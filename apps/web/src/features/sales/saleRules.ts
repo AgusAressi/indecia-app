@@ -73,7 +73,9 @@ const NOT_QUALIFYING: Record<Quote['paymentGroup'], string> = {
  * Texto del descuento por medio de pago a partir de lo que cotizó el servidor (D-5, D-41).
  * `live`: vista previa del carrito, donde todavía puede no haber medios elegidos.
  */
-export function paymentRuleText(quote: Pick<Quote, 'paymentGroup' | 'paymentMethodRule' | 'cashDiscountEligible' | 'lines'>, options: { live?: boolean; today?: boolean } = {}): string {
+export function paymentRuleText(quote: Pick<Quote, 'paymentGroup' | 'paymentMethodRule' | 'cashDiscountEligible' | 'lines'>, options: { live?: boolean; today?: boolean; onAccount?: boolean } = {}): string {
+  // D-44: al dejar saldo a cuenta corriente lo cobrado no cubre el total, y el descuento por medio de pago (D-5) no corresponde.
+  if (options.onAccount && quote.paymentMethodRule && !quote.cashDiscountEligible) return `Al dejar saldo a cuenta corriente se pierde el descuento por medio de pago (${paymentRuleLabel(quote.paymentMethodRule)}). Para conservarlo, cobrá todo.`;
   if (options.live && quote.paymentGroup === 'NONE') return 'Sin descuento por medio de pago todavía.';
   const rule = quote.paymentMethodRule;
   if (!rule) return 'Sin descuento por medio de pago para esta fecha.';
@@ -102,7 +104,7 @@ const positivePesos = (value: string | undefined) => !!value && /^\d+(?:\.\d+)?$
 /** F1.5 (M-13, D-6): resumen previo a anular. Con cobros, se revierten en la misma operación. */
 export function cancellationSummary(paid: string | undefined, money: (value: string) => string): string {
   return positivePesos(paid)
-    ? `Se revierten los cobros por ${money(paid!)} en la misma operación, con movimientos compensatorios. Si un cobro también pagó otras ventas, el sistema te avisa cuál revertir antes desde Cobros.`
+    ? `Se revierten los cobros por ${money(paid!)} en la misma operación, con movimientos compensatorios. Si un cobro también pagó otras ventas o saldos iniciales, el sistema te avisa cuál revertir antes desde Cobros.`
     : 'La venta no tiene cobros vigentes.';
 }
 /** Resultado de la anulación con lo que informó el servidor (cuánto se revirtió y cuánto efectivo devuelve la caja). */

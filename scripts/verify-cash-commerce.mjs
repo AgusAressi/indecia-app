@@ -218,6 +218,38 @@ try {
  assert.equal((await call('POST',`/payments/${thuCredit.result.payment.id}/reverse`,actors.admin,reverseBody(),409)).code,'PAYMENT_ALREADY_REVERSED');
  // Lo que sigue vende con la fecha de hoy e importes fijos: sin reglas activas, vale cualquier día de la semana.
  await call('PATCH',`/commerce/discount-rules/${seeded[0].id}`,actors.admin,{active:false,reason:'Fin de las reglas ficticias de D-51',idempotencyKey:key()});
+ // ── D-44 · Dejar a cuenta corriente: si queda saldo, no corresponde el descuento por medio (D-5) ──
+ await call('PATCH',`/commerce/discount-rules/${seeded[0].id}`,actors.admin,{active:true,reason:'Regla del jueves para D-44',idempotencyKey:key()});
+ const thuOnAccount=(payments)=>({customerId:String(credit.id),...dated(THU,'1',{payments})});
+ const leaves=await quoteAndSell(thuOnAccount([{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'1000',tendered:'1000'}]),shift,actors.admin);
+ assert.deepEqual([leaves.q.total,leaves.q.cashDiscountEligible,leaves.q.pending],['2000.00',false,'1000.00'],'Deja saldo: sin 5 %');
+ assert.equal(await db.priceAdjustment.count({where:{line:{saleId:BigInt(leaves.result.sale.id)}}}),0);
+ const paysAll=await call('POST','/sales/quote',actors.admin,thuOnAccount([{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'5000'}]));
+ assert.deepEqual([paysAll.total,paysAll.cashDiscountEligible,paysAll.pending],['1900.00',true,'0.00'],'Cobra todo: con 5 %');
+ // Importe aplicado 0: la pantalla no manda ningún cobro y la venta va entera a cuenta corriente.
+ const allOnAccount=await quoteAndSell(thuOnAccount([]),shift,actors.admin);
+ assert.deepEqual([allOnAccount.q.total,allOnAccount.q.cashDiscountEligible,allOnAccount.q.pending],['2000.00',false,'2000.00']);
+ assert.equal(await db.paymentAllocation.count({where:{collectible:{saleId:BigInt(allOnAccount.result.sale.id)}}}),0,'Sin cobro');
+ await call('PATCH',`/commerce/discount-rules/${seeded[0].id}`,actors.admin,{active:false,reason:'Fin de la regla del jueves de D-44',idempotencyKey:key()});
+ // D-44: la defensa está en la API, no solo en que el botón no aparezca. Sin cobro, a un cliente sin cuenta corriente
+ // o a consumidor final, la venta se rechaza y no registra nada.
+ const counts=async()=>[await db.sale.count(),await db.stockMovement.count(),await db.paymentReceipt.count(),await db.accountMovement.count(),await db.auditEvent.count(),await db.operationRequest.count()];
+ for(const [who,body,code] of [['sin cuenta corriente',{customerId:String(noCredit.id),...consumer([])},'CREDIT_NOT_ENABLED'],['consumidor final',consumer([]),'CUSTOMER_REQUIRED']]){
+  const q=await call('POST','/sales/quote',actors.seller,body);assert.equal(q.pending,q.total,who);
+  const before=await counts();
+  for(const actor of [actors.seller,actors.admin])assert.equal((await call('POST','/sales',actor,{...body,shiftId:shift.id,idempotencyKey:key(),quoteHash:q.quoteHash},400)).code,code,who);
+  assert.deepEqual(await counts(),before,`Nada registrado (${who})`);
+ }
+ // D-42: el cobro que también pagó un saldo inicial tampoco se revierte desde la anulación, y el mensaje lo dice.
+ const opening=await db.customerOpening.create({data:{customerId:credit.id,amount:'500',cutoff:new Date(),sourceKey:'flow-d42-opening'}});const openingDebt=await db.collectible.create({data:{customerId:credit.id,amount:'500',openingId:opening.id}});
+ const onCredit=await quoteAndSell({customerId:String(credit.id),...consumer([])},shift,actors.admin);
+ const creditDebt=(await call('GET','/collections?customerId='+credit.id,actors.seller)).collectibles.find(x=>x.number===onCredit.result.sale.number);
+ const withOpening=await call('POST','/payments',actors.seller,{customerId:String(credit.id),shiftId:shift.id,idempotencyKey:key(),components:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:String(Number(creditDebt.pending)+500)}],allocations:[{collectibleId:creditDebt.id,amount:creditDebt.pending},{collectibleId:String(openingDebt.id),amount:'500'}]});
+ const openingShared=await call('POST',`/sales/${onCredit.result.sale.id}/cancel`,actors.admin,{reason:'Anulación ficticia con saldo inicial',idempotencyKey:key()},409);
+ assert.equal(openingShared.code,'PAYMENT_SHARED_WITH_OTHER_SALES');
+ assert.equal(openingShared.message,`El cobro ${withOpening.payment.id} también pagó otras ventas o saldos iniciales. Revertilo desde Cobros y después anulá esta venta.`);
+ assert.equal((await db.paymentReceipt.findUniqueOrThrow({where:{id:BigInt(withOpening.payment.id)}})).reversedAt,null);
+ assert.equal((await db.sale.findUniqueOrThrow({where:{id:BigInt(onCredit.result.sale.id)}})).cancelledAt,null);
  // Efectivo + débito: compensa la caja y el pendiente de Payway en la misma operación.
  const paywayBefore=(await call('GET','/accounts',actors.admin)).accounts.find(a=>a.id===accounts.FLOW_PAYWAY.id).balance;
  const cardSale=await quoteAndSell(consumer([{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'500'},{method:'DEBIT',accountId:accounts.FLOW_PAYWAY.id,amount:'1500'}]),shift);
@@ -227,7 +259,7 @@ try {
  const sharedA=await quoteAndSell({customerId:String(customer.id),lines:[{skuId:String(unit.id),quantity:'1'}],payments:[]},shift);const sharedB=await quoteAndSell({customerId:String(customer.id),lines:[{skuId:String(unit.id),quantity:'1'}],payments:[]},shift);
  const open=(await call('GET','/collections?customerId='+customer.id,actors.seller)).collectibles;const ca=open.find(x=>x.number===sharedA.result.sale.number),cb=open.find(x=>x.number===sharedB.result.sale.number);
  const sharedPayment=await call('POST','/payments',actors.seller,{customerId:String(customer.id),shiftId:shift.id,idempotencyKey:key(),components:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:String(Number(ca.pending)+Number(cb.pending))}],allocations:[{collectibleId:ca.id,amount:ca.pending},{collectibleId:cb.id,amount:cb.pending}]});
- assert.equal((await call('POST',`/sales/${sharedA.result.sale.id}/cancel`,actors.admin,{reason:'Anulación ficticia compartida',idempotencyKey:key()},409)).code,'PAYMENT_SHARED_WITH_OTHER_SALES');
+ const sharedCancel=await call('POST',`/sales/${sharedA.result.sale.id}/cancel`,actors.admin,{reason:'Anulación ficticia compartida',idempotencyKey:key()},409);assert.equal(sharedCancel.code,'PAYMENT_SHARED_WITH_OTHER_SALES');assert.match(sharedCancel.message,/^El cobro \d+ también pagó otras ventas o saldos iniciales\./);
  assert.equal((await db.sale.findUniqueOrThrow({where:{id:BigInt(sharedA.result.sale.id)}})).cancelledAt,null);assert.equal((await db.paymentReceipt.findUniqueOrThrow({where:{id:BigInt(sharedPayment.payment.id)}})).reversedAt,null);
  // Falla a mitad de camino (después de revertir el cobro, al compensar el stock): no queda nada aplicado.
  const midway=await quoteAndSell(consumer([{method:'CASH',accountId:accounts.FLOW_PETTY.id,amount:'2000'}]),shift);

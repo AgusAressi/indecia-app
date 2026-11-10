@@ -17,6 +17,39 @@ export function initialSalesFilters(seller: boolean, now = new Date()): SalesFil
   const lastDay = new Date(Date.UTC(year!, month!, 0)).toISOString().slice(0, 10);
   return { source: 'system', from: seller ? today : `${today.slice(0, 7)}-01`, to: seller ? today : lastDay, state: 'all', customer: '', seller: '', number: '' };
 }
+/** D-44: igual que `normalizeSaleNumber` de apps/api/src/commerce/sales-query.ts (si cambia una, cambiar la otra). "1234", "2-1234" y "0002-00001234" son el mismo comprobante; null si es solo parte de un número. */
+export function exactSaleNumber(value: string, pointOfSale = '0002'): string | null {
+  const match = /^(?:(\d{1,4})-)?(\d{1,8})$/.exec(value.trim());
+  return match ? `${(match[1] ?? pointOfSale).padStart(4, '0')}-${match[2]!.padStart(8, '0')}` : null;
+}
+/** Punto de venta que se completa si no se escribe: 0002 en el sistema (D-34) y 0001 en el histórico de Loguisoft. Igual que `SYSTEM_POINT_OF_SALE` y `ARCHIVE_POINT_OF_SALE` de apps/api/src/commerce/sales-query.ts. */
+export function salesPointOfSale(source: SalesFilters['source']): string { return source === 'archive' ? '0001' : '0002'; }
+/** D-44: administración puede dejar el período vacío solo para buscar un comprobante completo (sistema o histórico). */
+export function salesPeriodOptional(filters: SalesFilters, seller: boolean): boolean {
+  return !seller && exactSaleNumber(filters.number, salesPointOfSale(filters.source)) !== null;
+}
+/**
+ * D-52: con un número completo y sin Desde ni Hasta, la búsqueda es exacta y el servidor ignora cliente, vendedor y estado.
+ * La pantalla los muestra desactivados (sin borrar lo cargado) y los reactiva al volver a una búsqueda parcial.
+ */
+export function exactSalesSearch(filters: SalesFilters, seller: boolean): boolean {
+  return salesPeriodOptional(filters, seller) && !filters.from && !filters.to;
+}
+/**
+ * Pregunta del `revisor` (Agus, 09/11): con un número completo, las fechas son opcionales, pero de a dos. Si se cargó una
+ * sola, la pantalla pide la otra en lugar de mandar un pedido que el servidor rechaza con SALES_PERIOD_REQUIRED.
+ */
+export function salesDateRequired(filters: SalesFilters, seller: boolean, field: 'from' | 'to'): boolean {
+  return !salesPeriodOptional(filters, seller) || !!filters[field === 'from' ? 'to' : 'from'];
+}
+const FILTER_NAMES = { customer: 'cliente', seller: 'vendedor', state: 'estado' } as const;
+/** D-52: aviso cuando la búsqueda exacta por número ignoró filtros cargados. */
+export function ignoredFiltersText(filters: (keyof typeof FILTER_NAMES)[] | undefined): string | null {
+  const names = (filters ?? []).map(filter => FILTER_NAMES[filter]).filter(Boolean);
+  if (!names.length) return null;
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`;
+  return `Búsqueda por número de comprobante: no se ${names.length === 1 ? 'aplicó el filtro' : 'aplicaron los filtros'} de ${list}.`;
+}
 export function salesMoney(value: string): string {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
   if (!match) return 'Sin dato';

@@ -6,6 +6,7 @@
   .sales-filters label { margin:0 0 6px; }
   .sales-filter-customer,.sales-filter-seller { grid-column:span 2; }
   .sales-filter-actions { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-top:12px; }
+  .sales-hint { font-size:11px; line-height:1.6; color:var(--color-gray-11); margin:10px 0 0; }
   .sales-presets { display:flex; gap:8px; flex-wrap:wrap; }
   .sales-applied { display:flex; justify-content:space-between; align-items:center; gap:12px; font-size:12px; color:var(--color-gray-11); margin-bottom:12px; }
   .sales-applied p { margin:0; font-weight:500; }.sales-applied p span { font-weight:400; }

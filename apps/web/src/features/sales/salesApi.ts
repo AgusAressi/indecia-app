@@ -12,11 +12,16 @@ export type SaleRow = {
 };
 export type SalesResult = {
   sales: SaleRow[]; total: number; page: number; pageSize: number; source: SalesSource;
+  /** D-52: filtros que el servidor ignoró en la búsqueda exacta por número sin período. */
+  ignoredFilters?: ('customer' | 'seller' | 'state')[];
   summary: { activeCount: number; cancelledCount: number; activeTotal: string; cancelledTotal: string; pendingTotal: string };
 };
 
 export function listSales(query: SalesQuery, signal?: AbortSignal): Promise<SalesResult> {
-  const params = new URLSearchParams({ source: query.source, from: query.from, to: query.to, state: query.state, page: String(query.page), pageSize: String(query.pageSize) });
+  const params = new URLSearchParams({ source: query.source, state: query.state, page: String(query.page), pageSize: String(query.pageSize) });
+  // D-44: sin período (solo con un número completo) no se mandan las fechas vacías.
+  if (query.from) params.set('from', query.from);
+  if (query.to) params.set('to', query.to);
   for (const key of ['customer', 'seller', 'number'] as const) if (query[key].trim()) params.set(key, query[key].trim());
   return request<SalesResult>(`/sales?${params}`, { signal });
 }

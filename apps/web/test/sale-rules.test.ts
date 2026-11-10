@@ -80,3 +80,16 @@ test('F1.5: suma exacta de lo revertido y textos de la anulación (antes y despu
   assert.match(cancellationResultText([{ total: '4500.00', cash: '0.00' }], salesMoney), /Se revirtió 1 cobro por \$ 4\.500,00; no hay efectivo para devolver\.$/);
   assert.equal(cancellationResultText([], salesMoney), 'Venta anulada con motivo y movimientos compensatorios. Se conserva el comprobante original.');
 });
+
+// D-44: al dejar saldo a cuenta corriente la pantalla avisa que se pierde el descuento por medio (D-5).
+test('D-44: el texto de la regla avisa que dejar saldo pierde el descuento por medio', () => {
+  const partial: RuleQuote = { paymentGroup: 'CASH_OR_TRANSFER', paymentMethodRule: thursday, cashDiscountEligible: false, lines: [line('NONE')] };
+  const lost = 'Al dejar saldo a cuenta corriente se pierde el descuento por medio de pago (jueves 5 %). Para conservarlo, cobrá todo.';
+  assert.equal(paymentRuleText(partial, { live: true, onAccount: true }), lost);
+  // Todo a cuenta corriente (sin cobro): el mismo aviso, no "todavía".
+  assert.equal(paymentRuleText({ ...partial, paymentGroup: 'NONE' }, { live: true, onAccount: true }), lost);
+  // Cobra todo en ese modo: conserva el descuento.
+  assert.equal(paymentRuleText({ ...partial, cashDiscountEligible: true, lines: [line('CASH_POLICY')] }, { live: true, onAccount: true }), 'Descuento por medio de pago: jueves 5 %.');
+  // Sin regla ese día, nada que perder.
+  assert.equal(paymentRuleText({ ...partial, paymentMethodRule: null }, { live: true, onAccount: true }), 'Sin descuento por medio de pago para esta fecha.');
+});

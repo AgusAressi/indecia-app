@@ -61,9 +61,9 @@ export async function cancelSale(db:PrismaClient,value:string,input:CorrectionIn
   if(!before)throw new CommerceError(404,'SALE_NOT_FOUND','Venta no encontrada.');
   const receiptIds=[...new Set((before.collectible_sale?.paymentAllocation_collectible??[]).map(a=>a.receiptId))].sort(byId);
   const receipts=receiptIds.length?await tx.paymentReceipt.findMany({where:{id:{in:receiptIds}},include:{paymentComponent_receipt:true,paymentAllocation_receipt:true},orderBy:{id:'asc'}}):[];
-  // D-42: un cobro que también pagó otras ventas no se revierte desde acá.
+  // D-42: un cobro que también pagó otras deudas (otras ventas o saldos iniciales) no se revierte desde acá.
   const shared=receipts.find(r=>r.paymentAllocation_receipt.some(a=>a.collectibleId!==before.collectible_sale!.id));
-  if(shared)fail('PAYMENT_SHARED_WITH_OTHER_SALES',`El cobro ${shared.id} también pagó otras ventas. Revertilo desde Cobros y después anulá esta venta.`);
+  if(shared)fail('PAYMENT_SHARED_WITH_OTHER_SALES',`El cobro ${shared.id} también pagó otras ventas o saldos iniciales. Revertilo desde Cobros y después anulá esta venta.`);
   const shift=await lockForReversal(tx,receipts,input.shiftId);
   const skuIds=[...new Set(before.saleLine_sale.map(l=>l.skuId))].sort(byId);
   if(skuIds.length)await tx.$queryRaw`SELECT id FROM Sku WHERE id IN (${Prisma.join(skuIds)}) ORDER BY id FOR UPDATE`;
