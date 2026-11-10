@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { PrismaClient } from '@prisma/client';
 import { calculateQuote } from '../src/commerce/calculation.js';
-import { ticketNumber, validTicketEmail, makeTicket, ticketEmailContent, ticketDisplayTotals, type Ticket } from '../src/commerce/ticket.js';
+import { ticketNumber, validTicketEmail, makeTicket, ticketEmailContent, ticketDisplayTotals, ticketEmailStatus, maskEmail, type Ticket } from '../src/commerce/ticket.js';
 import { createTicketMailer, mailFailure, ticketEmailWorker } from '../src/commerce/ticket-mail.js';
 
 function fixture(): Ticket {
@@ -102,4 +102,34 @@ test('RF-COB-03: ticket y correo muestran entregó y vuelto en efectivo', () => 
   const exact = makeTicket({ id: 2n, number: '0001-00000002', businessDate: new Date('2026-11-08T00:00:00Z'), createdAt: new Date('2026-11-08T12:00:00Z') }, 'Consumidor final', calculateQuote(exactInput, skus, '0', '0'), exactInput);
   assert.deepEqual(exact.payments, [{ method: 'CASH', amount: '12345.00' }]);
   assert.doesNotMatch(ticketEmailContent(exact).text, /vuelto/);
+});
+
+// F1.6 (RF-CLI-10): el ticket se encola solo a pedido; el consentimiento llega en F3.1.
+test('F1.6: el ticket por email se encola solo si se pidió y hay un correo válido', () => {
+  assert.equal(ticketEmailStatus(true, true), 'PENDING');
+  assert.equal(ticketEmailStatus(true, false), 'NOT_REQUESTED');
+  assert.equal(ticketEmailStatus(false, true), 'NO_RECIPIENT');
+  assert.equal(ticketEmailStatus(false, false), 'NO_RECIPIENT');
+});
+test('F1.6 (D-022): el correo se muestra enmascarado para confirmarlo sin revelarlo', () => {
+  assert.equal(maskEmail('ana.perez@gmail.com'), 'a•••@gmail.com');
+  assert.equal(maskEmail('Ana@Hotmail.com.ar'), 'A•••@hotmail.com.ar');
+  // Un dominio propio o de trabajo identifica a la persona: se enmascara dejando su primera letra y el sufijo.
+  assert.equal(maskEmail('ana@estudio-garcia.com.ar'), 'a•••@e•••.com.ar');
+  assert.equal(maskEmail('juan@juanperez.com'), 'j•••@j•••.com');
+  assert.equal(maskEmail('ana@mail.empresa.com'), 'a•••@m•••.com');
+  assert.equal(maskEmail(' x@example.com '), '•••@e•••.com', 'Un usuario de una letra no se muestra');
+  for (const value of [null, undefined, '', 'sin-arroba', 'a@b.com,c@d.com']) assert.equal(maskEmail(value), null);
+});
+
+// F1.6 (decisión de Agus): a otro correo, el ticket sale como el de un consumidor final; al del cliente, completo.
+test('F1.6: a otro correo el ticket sale sin datos del cliente; al del cliente, completo', () => {
+  const base = { version: 1, saleId: '9', number: '0002-00000009', businessDate: '2026-11-10', registeredAt: '2026-11-10T12:00:00.000Z', customerName: 'Cliente Ficticio Pérez', subtotal: '1000', discountAmount: '0', roundingAdjustment: '0', total: '1000.00', paid: '400.00', pending: '600.00', lines: [{ name: 'Budín', unit: 'UNIT', quantity: '1', unitPrice: '1000', discountPercent: '0', discountAmount: '0', netAmount: '1000' }], payments: [{ method: 'CASH', amount: '400.00' }] } as Ticket;
+  const full = ticketEmailContent(base), redacted = ticketEmailContent(base, { redacted: true });
+  for (const part of [full.text, full.html]) { assert.match(part, /Cliente Ficticio Pérez/); assert.match(part, /Saldo pendiente/); }
+  for (const part of [redacted.text, redacted.html]) {
+    assert.doesNotMatch(part, /Cliente Ficticio|Pérez/, 'Sin el nombre del cliente');
+    assert.doesNotMatch(part, /Saldo pendiente|\$ 600/, 'Sin el saldo de cuenta corriente');
+    assert.match(part, /Consumidor final/); assert.match(part, /Budín/); assert.match(part, /1\.000,00/);
+  }
 });

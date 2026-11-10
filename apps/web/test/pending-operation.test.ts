@@ -339,3 +339,12 @@ test('El resumen no confía en un cuerpo ni en un importe que no pasan la valida
   globalThis.sessionStorage.setItem('indecia.pending.sale', JSON.stringify({ operation: 'sale', method: 'POST', path: '/sales', key: KEY, userId: '5', at, replayable: false, amount: 'Juan Pérez' }));
   assert.equal(readPending('sale'), null);
 });
+
+test('F1.6: una venta con sendTicketEmail sigue siendo reintentable', () => {
+  assert.equal(bodyAllowed('sale', '/sales', { ...saleBody(), sendTicketEmail: true }), true);
+  assert.equal(bodyAllowed('sale', '/sales', { ...saleBody(), sendTicketEmail: 'true' }), false, 'solo booleano');
+  savePending({ operation: 'sale', method: 'POST', path: '/sales', body: { ...saleBody(), sendTicketEmail: true }, userId: '5' });
+  const lookup = pendingFor('sale', '5');
+  assert.equal(lookup?.kind, 'retry');
+  assert.equal(lookup?.kind === 'retry' && lookup.pending.body?.sendTicketEmail, true);
+});

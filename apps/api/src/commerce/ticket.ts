@@ -14,6 +14,32 @@ export function ticketNumber(sequence: bigint): string {
   // D-34: punto de venta 0002, para no repetir los números del histórico de Loguisoft (0001).
   return `0002-${sequence.toString().padStart(8,'0')}`;
 }
+/**
+ * F1.6 (RF-CLI-10): el ticket se encola solo si el cliente lo pide en el momento. El consentimiento para mensajes llega en
+ * F3.1. Sin un correo válido no hay a quién mandarlo.
+ */
+export function ticketEmailStatus(recipientValid: boolean, requested: boolean): 'PENDING' | 'NOT_REQUESTED' | 'NO_RECIPIENT' {
+  if (!recipientValid) return 'NO_RECIPIENT';
+  return requested ? 'PENDING' : 'NOT_REQUESTED';
+}
+/**
+ * F1.6 (D-022): el correo enmascarado para que el cliente confirme que es el suyo, sin mostrarlo entero en el mostrador.
+ * Primera letra del usuario + "•••". El dominio se muestra entero solo si es de un proveedor masivo (no identifica a
+ * nadie); un dominio propio o de trabajo identifica a la persona, así que se enmascara dejando su primera letra y el
+ * sufijo (`seguridad`, F1.6): "a•••@gmail.com", "a•••@e•••.com.ar". null si no hay un correo válido.
+ */
+const MASS_EMAIL_DOMAINS = new Set(['gmail.com', 'hotmail.com', 'hotmail.com.ar', 'outlook.com', 'outlook.com.ar', 'live.com', 'live.com.ar', 'yahoo.com', 'yahoo.com.ar', 'icloud.com']);
+export function maskEmail(value: string | null | undefined): string | null {
+  const email = value?.trim();
+  if (!validTicketEmail(email)) return null;
+  const at = email.lastIndexOf('@');
+  const local = email.slice(0, at), domain = email.slice(at + 1).toLowerCase();
+  const user = `${local.length > 1 ? local[0] : ''}•••`;
+  if (MASS_EMAIL_DOMAINS.has(domain)) return `${user}@${domain}`;
+  const labels = domain.split('.');
+  const keep = labels.length >= 3 && /^(?:com|org|net|gob|gov|edu|int)$/.test(labels[labels.length - 2]!) ? 2 : 1;
+  return `${user}@${domain[0]}•••.${labels.slice(-keep).join('.')}`;
+}
 export function validTicketEmail(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 254 && /^[^\s@<>,;:"\\]+@[^\s@<>,;:"\\]+\.[^\s@<>,;:"\\]+$/.test(value);
 }
@@ -45,12 +71,18 @@ export function ticketDisplayTotals(ticket: Pick<Ticket,'lines'|'total'>) {
 }
 const methods: Record<string,string> = {CASH:'Efectivo',TRANSFER:'Transferencia',DEBIT:'Débito',CREDIT:'Crédito',QR:'QR'};
 /** HTML autocontenido, sin imágenes remotas ni recursos privados. */
-export function ticketEmailContent(ticket: Ticket): { subject:string; text:string; html:string } {
+/**
+ * F1.6 (decisión de Agus): a un correo que no es el del cliente, el ticket sale como el de un consumidor final, sin
+ * datos del cliente: ni el nombre ni el saldo pendiente (cuenta corriente). Al correo del cliente sale completo.
+ */
+export function ticketEmailContent(ticket: Ticket, options: { redacted?: boolean } = {}): { subject:string; text:string; html:string } {
+  const redacted = options.redacted === true;
+  const customerName = redacted ? 'Consumidor final' : ticket.customerName;
   const subject = `Tu compra en Indecia · ${ticket.number}`;
   const shown = ticketDisplayTotals(ticket), discounted = shown.discounts!=='0.00', rounded = shown.rounding.startsWith('-') && shown.rounding!=='-0.00'; // un redondeo positivo no se muestra (decisión de Agus)
   const rows = ticket.lines.map((line,index)=>`<tr><td style="padding:12px 0;border-bottom:1px solid #eee">${escape(line.name)}<br><small>${escape(line.quantity)} ${line.unit==='KG'?'kg':'un.'} × ${money(line.unitPrice)}${line.discountPercent!=='0'?` · ${escape(line.discountPercent)}% de descuento`:''}</small></td><td style="text-align:right;white-space:nowrap">${money(shown.lines[index]!)}</td></tr>`).join('');
   const paymentText = ticket.payments.map(payment=>`${methods[payment.method]??payment.method}: ${money(payment.amount)}${payment.installments?` (${payment.installments} cuotas)`:''}${payment.tendered&&payment.change?` · entregó ${money(payment.tendered)} · vuelto ${money(payment.change)}`:''}`).join(' · ') || 'Sin cobro en esta venta';
-  const text = ['INDECIA · Tienda de Hábitos',`Compra ${ticket.number}`,`Fecha: ${ticket.businessDate}`,ticket.customerName,...ticket.lines.map((line,index)=>`${line.name} · ${line.quantity} ${line.unit==='KG'?'kg':'un.'} × ${money(line.unitPrice)} · ${line.discountPercent}% desc. · ${money(shown.lines[index]!)}`),...(discounted?[`Total sin descuentos: ${money(shown.gross)}`]:[]),`Descuentos: ${money(shown.discounts)}`,`Subtotal: ${money(shown.subtotal)}`,...(rounded?[`Redondeo: ${money(shown.rounding)}`]:[]),`TOTAL: ${money(ticket.total)}`,paymentText,`Saldo pendiente: ${money(ticket.pending)}`,'Gracias por elegir Indecia.','Resumen de compra · No válido como factura.'].join('\n');
-  const html = `<div style="background:#f5f5f5;padding:28px 12px;font-family:Arial,sans-serif;color:#263a2e"><div style="max-width:600px;margin:auto;background:white;padding:32px;border-top:5px solid #31533b"><h1 style="margin:0;color:#31533b">Indecia</h1><p>Tienda de Hábitos</p><h2>¡Gracias por tu compra!</h2><p>Ticket ${escape(ticket.number)} · ${escape(ticket.businessDate)}</p><p>${escape(ticket.customerName)}</p><table style="width:100%;border-collapse:collapse">${rows}</table><p>${discounted?`Total sin descuentos: ${money(shown.gross)}<br>`:''}Descuentos aplicados: ${money(shown.discounts)}<br>Subtotal: ${money(shown.subtotal)}${rounded?`<br>Ajuste de redondeo: ${money(shown.rounding)}`:''}</p><p style="font-size:28px;color:#31533b"><strong>Total ${money(ticket.total)}</strong></p><p>${escape(paymentText)}</p><p>Saldo pendiente: ${money(ticket.pending)}</p><p>Gracias por elegir hábitos que te hacen bien.</p><small>Resumen de compra · No válido como factura.</small></div></div>`;
+  const text = ['INDECIA · Tienda de Hábitos',`Compra ${ticket.number}`,`Fecha: ${ticket.businessDate}`,customerName,...ticket.lines.map((line,index)=>`${line.name} · ${line.quantity} ${line.unit==='KG'?'kg':'un.'} × ${money(line.unitPrice)} · ${line.discountPercent}% desc. · ${money(shown.lines[index]!)}`),...(discounted?[`Total sin descuentos: ${money(shown.gross)}`]:[]),`Descuentos: ${money(shown.discounts)}`,`Subtotal: ${money(shown.subtotal)}`,...(rounded?[`Redondeo: ${money(shown.rounding)}`]:[]),`TOTAL: ${money(ticket.total)}`,paymentText,...(redacted?[]:[`Saldo pendiente: ${money(ticket.pending)}`]),'Gracias por elegir Indecia.','Resumen de compra · No válido como factura.'].join('\n');
+  const html = `<div style="background:#f5f5f5;padding:28px 12px;font-family:Arial,sans-serif;color:#263a2e"><div style="max-width:600px;margin:auto;background:white;padding:32px;border-top:5px solid #31533b"><h1 style="margin:0;color:#31533b">Indecia</h1><p>Tienda de Hábitos</p><h2>¡Gracias por tu compra!</h2><p>Ticket ${escape(ticket.number)} · ${escape(ticket.businessDate)}</p><p>${escape(customerName)}</p><table style="width:100%;border-collapse:collapse">${rows}</table><p>${discounted?`Total sin descuentos: ${money(shown.gross)}<br>`:''}Descuentos aplicados: ${money(shown.discounts)}<br>Subtotal: ${money(shown.subtotal)}${rounded?`<br>Ajuste de redondeo: ${money(shown.rounding)}`:''}</p><p style="font-size:28px;color:#31533b"><strong>Total ${money(ticket.total)}</strong></p><p>${escape(paymentText)}</p>${redacted?'':`<p>Saldo pendiente: ${money(ticket.pending)}</p>`}<p>Gracias por elegir hábitos que te hacen bien.</p><small>Resumen de compra · No válido como factura.</small></div></div>`;
   return { subject, text, html };
 }

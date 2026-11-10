@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readSales } from './sales-query.js';
-import { ticketNumber, makeTicket, validTicketEmail } from './ticket.js';
+import { ticketNumber, makeTicket, validTicketEmail, maskEmail, ticketEmailStatus } from './ticket.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { cancelSale, reversePayment } from './corrections.js';
 import { runOperation, lockAccounts, assertInitializedAccount } from '../treasury/operation.js';
@@ -91,6 +91,7 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
  // La vista previa valida con el rol de la base (tope y fecha), igual que la confirmación.
  quote:(input,actor)=>db.$transaction(async tx=>{const user=await tx.user.findUnique({where:{id:actor.id},include:{role:true}});if(!user?.active||user.mustChangePassword||!isRole(user.role.code))fail(403,'ACCOUNT_NOT_ALLOWED','La cuenta no puede realizar esta operación.');return quoteData(tx,input,user!.role.code as RoleCode);}),
  async confirm(input,actor){return runOperation(db,actor,'sale.confirm',input.idempotencyKey,input,async(tx,ctx)=>{
+  if(input.sendTicketEmail===true&&!ticketMailConfigured)fail(409,'TICKET_EMAIL_DISABLED','El envío por email todavía no está activo.');
   const shiftRead=await tx.shift.findUnique({where:{id:id(input.shiftId)}});if(!shiftRead)fail(409,'OPEN_SHIFT_REQUIRED','No hay un turno abierto en la caja. Abrilo en Caja y turnos.');await lockAccounts(tx,[shiftRead!.accountId,...input.payments.map(p=>id(p.accountId))]);const shift=await lockShift(tx,input.shiftId,ctx.actor);
   // Receipt writers lock dual customer/supplier people before their SKUs.
   if(input.customerId)await lockCustomerPerson(tx,input.customerId);
@@ -109,11 +110,11 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
   for(let position=0;position<quote.lines.length;position++){const l=quote.lines[position]!;const line=await tx.saleLine.create({data:{saleId:sale.id,position,skuId:id(l.skuId),nameSnapshot:l.name,unitSnapshot:l.unit,quantity:new Prisma.Decimal(l.quantity),unitPrice:new Prisma.Decimal(l.unitPrice),netAmount:new Prisma.Decimal(l.netAmount)}});if(new Prisma.Decimal(l.discountPercent).gt(0))await tx.priceAdjustment.create({data:{lineId:line.id,authorId:ctx.actor.id,kind:'DISCOUNT',percent:new Prisma.Decimal(l.discountPercent),baseAmount:exactProduct(l.quantity,l.unitPrice),amount:new Prisma.Decimal(l.discountAmount),ruleSnapshot:{source:l.discountSource,percent:l.discountPercent,...(l.discountSource==='CASH_POLICY'&&quote.paymentMethodRule?{ruleId:quote.paymentMethodRule.ruleId}:{})},reason:adjustmentReason(l.discountSource,input)}});const sku=await tx.sku.findUniqueOrThrow({where:{id:id(l.skuId)},select:{tracksStock:true}});if(sku.tracksStock)await tx.stockMovement.create({data:{skuId:id(l.skuId),warehouseId:warehouse.id,quantity:new Prisma.Decimal(l.quantity).negated(),postedAt:new Date(),originKey:`sale:${sale.id}:line:${line.id}`,saleLineId:line.id}});}
   const collectible=await tx.collectible.create({data:{saleId:sale.id,customerId:input.customerId?id(input.customerId):null,amount:new Prisma.Decimal(quote.total),currency:'ARS'}});
   const payment=input.payments.length?await postPayment(tx,{customerId:input.customerId,shiftId:input.shiftId,components:payments,allocations:[{collectibleId:String(collectible.id),amount:quote.paid}]},ctx.actor,`${ctx.operationKey}:payment`):null;
-  await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'sale.confirmed',entity:'Sale',entityId:String(sale.id),changes:{businessDate:sale.businessDate.toISOString().slice(0,10),registeredAt:sale.createdAt.toISOString(),saleDiscountPercent:input.saleDiscountPercent??'0',total:quote.total,negativeStock:quote.lines.some(l=>l.negativeStock),...(dateRule.backdated?{businessDateReason:input.businessDateReason!.trim()}:{}),...(input.discountReason!==undefined&&(Number(input.saleDiscountPercent??'0')>0||input.lines.some(l=>Number(l.manualDiscountPercent??'0')>0))?{discountReason:input.discountReason.trim(),manualDiscountRequested:{sale:input.saleDiscountPercent??'0',lines:input.lines.map(l=>l.manualDiscountPercent??'0')}}:{}),...(quote.paymentMethodRule&&quote.cashDiscountEligible?{paymentMethodRule:{id:quote.paymentMethodRule.ruleId,percent:quote.paymentMethodRule.percent}}:{})}}});
+  await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'sale.confirmed',entity:'Sale',entityId:String(sale.id),changes:{businessDate:sale.businessDate.toISOString().slice(0,10),registeredAt:sale.createdAt.toISOString(),saleDiscountPercent:input.saleDiscountPercent??'0',total:quote.total,negativeStock:quote.lines.some(l=>l.negativeStock),...(input.sendTicketEmail===true?{ticketEmailRequested:true}:{}),...(dateRule.backdated?{businessDateReason:input.businessDateReason!.trim()}:{}),...(input.discountReason!==undefined&&(Number(input.saleDiscountPercent??'0')>0||input.lines.some(l=>Number(l.manualDiscountPercent??'0')>0))?{discountReason:input.discountReason.trim(),manualDiscountRequested:{sale:input.saleDiscountPercent??'0',lines:input.lines.map(l=>l.manualDiscountPercent??'0')}}:{}),...(quote.paymentMethodRule&&quote.cashDiscountEligible?{paymentMethodRule:{id:quote.paymentMethodRule.ruleId,percent:quote.paymentMethodRule.percent}}:{})}}});
   const contact=input.customerId?await tx.customer.findUnique({where:{id:id(input.customerId)},include:{person:true}}):null;
   const ticket=makeTicket(sale,contact?.person.name??'Consumidor final',quote,input);
   const recipient=contact?.person.email?.trim();
-  await tx.saleTicket.create({data:{saleId:sale.id,payload:ticket as unknown as Prisma.InputJsonValue,email:{create:{recipient:validTicketEmail(recipient)?recipient:null,status:validTicketEmail(recipient)?'PENDING':'NO_RECIPIENT'}}}});
+  await tx.saleTicket.create({data:{saleId:sale.id,payload:ticket as unknown as Prisma.InputJsonValue,email:{create:{recipient:validTicketEmail(recipient)?recipient:null,status:ticketEmailStatus(validTicketEmail(recipient),input.sendTicketEmail===true)}}}});
   return{ticket,sale:saleDto(await tx.sale.findUniqueOrThrow({where:{id:sale.id},include:saleInclude})),payment,stockWarnings:quote.lines.filter(l=>l.negativeStock).map(l=>({skuId:l.skuId,stockAfter:l.stockAfter}))};
  },'sales.write');},
  async collect(input,actor){return runOperation(db,actor,'payment.create',input.idempotencyKey,input,async(tx,ctx)=>{const shift=await tx.shift.findUnique({where:{id:id(input.shiftId)}});if(!shift)fail(409,'OPEN_SHIFT_REQUIRED','No hay un turno abierto en la caja. Abrilo en Caja y turnos.');await lockAccounts(tx,[shift!.accountId,...input.components.map(c=>id(c.accountId))]);await lockShift(tx,input.shiftId,ctx.actor);return{payment:await postPayment(tx,input,ctx.actor,ctx.operationKey)};},'payments.write');},
@@ -122,7 +123,7 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
  async ticket(value,actor){
   const saleId=id(value);const row=await db.saleTicket.findUnique({where:{saleId},include:{sale:true,email:true}});
   if(!row||(actor.role.code==='SELLER'&&(row.sale.sellerId!==actor.id||!registeredToday(row.sale.createdAt))))fail(404,'TICKET_NOT_FOUND','Ticket no disponible.');
-  return{ticket:row.payload,cancelledAt:row.sale.cancelledAt?.toISOString()??null,email:{recipient:row.email?.recipient??null,status:row.email?.status??'NO_RECIPIENT',sentAt:row.email?.sentAt?.toISOString()??null,configured:ticketMailConfigured}};
+  return{ticket:row.payload,cancelledAt:row.sale.cancelledAt?.toISOString()??null,email:{recipient:maskEmail(row.email?.recipient),status:row.email?.status??'NO_RECIPIENT',sentAt:row.email?.sentAt?.toISOString()??null,configured:ticketMailConfigured}};
  },
  async requestTicketEmail(value,input,actor){
   const saleId=id(value);
@@ -134,11 +135,19 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
    const row=await tx.ticketEmail.findUnique({where:{saleId},include:{ticket:{include:{sale:true}}}});
    if(!row||row.ticket.sale.cancelledAt||(user.role.code==='SELLER'&&(row.ticket.sale.sellerId!==actor.id||!registeredToday(row.ticket.sale.createdAt))))fail(404,'TICKET_NOT_FOUND','Ticket no disponible.');
    if(['SENT','PENDING','SENDING'].includes(row.status))return{status:row.status};
+   // Decisión de Agus: con el envío apagado (D-29) no se acepta el pedido; quedaría pendiente hasta que se encienda.
+   if(!ticketMailConfigured)fail(409,'TICKET_EMAIL_DISABLED','El envío por email todavía no está activo.');
    if(row.status==='UNKNOWN'&&!input.retry)fail(409,'EMAIL_UNCERTAIN','Revisá el correo antes de reintentar un envío incierto.');
    const recipient=input.recipient?.trim()??row.recipient;
    if(!validTicketEmail(recipient))bad('EMAIL_RECIPIENT_REQUIRED','Ingresá un correo válido para enviar el ticket.');
-   await tx.ticketEmail.update({where:{saleId},data:{recipient,status:'PENDING',errorCode:null,nextAttemptAt:new Date(),attemptToken:null,leaseUntil:null}});
-   await tx.auditEvent.create({data:{actorId:actor.id,action:'sale.ticket.email.queued',entity:'Sale',entityId:String(saleId),changes:{previousStatus:row.status,recipientChanged:recipient!==row.recipient}}});
+   // Decisión de Agus: a un correo que no es el del cliente, el ticket sale sin datos del cliente. Es del cliente el de su
+   // ficha ahora o el que se guardó al vender (si no venía de un pedido a otro correo). Sin correo nuevo, se mantiene la marca.
+   const customer=row.ticket.sale.customerId?await tx.customer.findUnique({where:{id:row.ticket.sale.customerId},include:{person:true}}):null;
+   const own=[customer?.person.email?.trim().toLowerCase(),row.redacted?undefined:row.recipient?.trim().toLowerCase()].filter((value):value is string=>!!value);
+   const redacted=!!customer&&(input.recipient===undefined?row.redacted:!own.includes(recipient.toLowerCase()));
+   await tx.ticketEmail.update({where:{saleId},data:{recipient,redacted,status:'PENDING',errorCode:null,nextAttemptAt:new Date(),attemptToken:null,leaseUntil:null}});
+   // Auditoría: quién y cuándo (el evento) y el destino enmascarado, nunca el correo completo (D-022).
+   await tx.auditEvent.create({data:{actorId:actor.id,action:'sale.ticket.email.queued',entity:'Sale',entityId:String(saleId),changes:{previousStatus:row.status,recipientChanged:recipient!==row.recipient,recipientHint:maskEmail(recipient),redacted}}});
    return{status:'PENDING'};
   });
  },
@@ -158,8 +167,8 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
   },{isolationLevel:'RepeatableRead'});
  },
  async payments(query,actor){let where:Prisma.PaymentReceiptWhereInput={};if(actor.role.code==='SELLER'){const date=businessDate();const start=new Date(date+'T03:00:00.000Z'),end=new Date(start.getTime()+86400000);where={authorId:actor.id,receivedAt:{gte:start,lt:end}};}const[rows,total]=await db.$transaction([db.paymentReceipt.findMany({where,orderBy:{id:'desc'},skip:(query.page-1)*query.pageSize,take:query.pageSize,include:{paymentComponent_receipt:true,paymentAllocation_receipt:{include:{collectible:{include:{sale:true}}}}}}),db.paymentReceipt.count({where})]);return{payments:rows.map(r=>({id:String(r.id),total:cents(r.total),reversedAt:r.reversedAt?.toISOString()??null,receivedAt:r.receivedAt.toISOString(),customerId:r.customerId?String(r.customerId):null,components:r.paymentComponent_receipt.map(c=>({method:c.method,amount:cents(c.amount)})),allocations:r.paymentAllocation_receipt.map(a=>({collectibleId:String(a.collectibleId),number:a.collectible.sale?.number??'Saldo inicial',amount:cents(a.amount)}))})),total,...query};},
- async customers(q){const rows=await db.customer.findMany({where:{person:{active:true,...(q?{name:{contains:q}}:{})}},include:{person:true,priceList:true},orderBy:{person:{name:'asc'}},take:50});return{customers:rows.map(c=>({id:String(c.id),personId:String(c.personId),name:c.person.name,creditEnabled:c.creditEnabled,discountPercent:c.priceList?.active?c.priceList.discountPercent.toString():'0'}))};},
- async options(){const rows=await db.account.findMany({where:{active:true,currency:'ARS',kind:{in:['PETTY_CASH','BANK','PROCESSOR_PENDING']}},include:{accountOpening_account:{select:{id:true},take:1}},orderBy:{name:'asc'}});return{accounts:rows.filter(a=>a.accountOpening_account.length>0).map(a=>({id:String(a.id),code:a.code,name:a.name,kind:a.kind,methods:a.kind==='PETTY_CASH'?['CASH']:a.kind==='BANK'?['TRANSFER']:['DEBIT','CREDIT','QR']}))};},
+ async customers(q){const rows=await db.customer.findMany({where:{person:{active:true,...(q?{name:{contains:q}}:{})}},include:{person:true,priceList:true},orderBy:{person:{name:'asc'}},take:50});return{customers:rows.map(c=>({id:String(c.id),personId:String(c.personId),name:c.person.name,creditEnabled:c.creditEnabled,discountPercent:c.priceList?.active?c.priceList.discountPercent.toString():'0',emailHint:maskEmail(c.person.email)}))};},
+ async options(){const rows=await db.account.findMany({where:{active:true,currency:'ARS',kind:{in:['PETTY_CASH','BANK','PROCESSOR_PENDING']}},include:{accountOpening_account:{select:{id:true},take:1}},orderBy:{name:'asc'}});return{accounts:rows.filter(a=>a.accountOpening_account.length>0).map(a=>({id:String(a.id),code:a.code,name:a.name,kind:a.kind,methods:a.kind==='PETTY_CASH'?['CASH']:a.kind==='BANK'?['TRANSFER']:['DEBIT','CREDIT','QR']})),ticketEmailEnabled:ticketMailConfigured};},
  async policy(){const p=await db.commercePolicy.findUnique({where:{id:'MAIN'}});return{changeWarningMultiple:p?.changeWarningMultiple.toString()??'5'};},
  ...discountConfig(db),
  // Ajuste F1.3: umbral de la advertencia de vuelto (veces lo aplicado). Solo administración, con motivo y auditoría.

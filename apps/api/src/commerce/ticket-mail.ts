@@ -3,14 +3,14 @@ import type { PrismaClient } from '@prisma/client';
 import nodemailer from 'nodemailer';
 import { ticketEmailContent, validTicketEmail, type Ticket } from './ticket.js';
 
-export interface TicketMailer { send(ticket: Ticket, recipient: string, messageId: string): Promise<void> }
+export interface TicketMailer { send(ticket: Ticket, recipient: string, messageId: string, options?: { redacted?: boolean }): Promise<void> }
 export function createTicketMailer(env: NodeJS.ProcessEnv = process.env): TicketMailer | null {
   if (env.TICKET_EMAIL_ENABLED !== 'true' || !validTicketEmail(env.TICKET_FROM_EMAIL) || !env.TICKET_SMTP_USER || !env.TICKET_SMTP_PASSWORD) return null;
   const port = Number(env.TICKET_SMTP_PORT ?? '465');
   if (port !== 465 && port !== 587) throw new Error('TICKET_SMTP_PORT debe ser 465 o 587');
   const transport = nodemailer.createTransport({ host:env.TICKET_SMTP_HOST??'smtp.gmail.com', port, secure:port===465, requireTLS:true, auth:{user:env.TICKET_SMTP_USER,pass:env.TICKET_SMTP_PASSWORD}, connectionTimeout:10000, greetingTimeout:10000, socketTimeout:20000, logger:false, debug:false, disableFileAccess:true, disableUrlAccess:true });
-  return { async send(ticket,recipient,messageId) {
-    const content = ticketEmailContent(ticket);
+  return { async send(ticket,recipient,messageId,options={}) {
+    const content = ticketEmailContent(ticket,options);
     const result = await transport.sendMail({from:{name:'Indecia · Tienda de Hábitos',address:env.TICKET_FROM_EMAIL!},to:recipient,messageId,...content});
     if (!result.accepted.length) throw Object.assign(new Error('Recipient rejected'),{responseCode:550});
   } };
@@ -41,7 +41,7 @@ export function ticketEmailWorker(db: PrismaClient, mailer: TicketMailer | null,
       const ticket = row.ticket.payload as unknown as Ticket;
       const fingerprint = createHash('sha256').update(`${ticket.saleId}:${ticket.registeredAt}`).digest('hex').slice(0,32);
       try {
-        await mailer.send(ticket,row.recipient,`<indecia-ticket-${fingerprint}@indecia.local>`);
+        await mailer.send(ticket,row.recipient,`<indecia-ticket-${fingerprint}@indecia.local>`,{redacted:row.redacted});
       } catch (error) {
         const result = mailFailure(error,row.attempts+1);
         await db.ticketEmail.updateMany({where:{saleId:row.saleId,status:'SENDING',attemptToken:token},data:{...result,attemptToken:null,leaseUntil:null,nextAttemptAt:new Date(Date.now()+Math.min(3600000,60000*2**row.attempts))}});
