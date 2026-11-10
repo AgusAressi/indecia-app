@@ -74,7 +74,8 @@ Además registra cuántos reintentos hubo.
   - Mientras tanto, 5 transacciones retienen su conexión esperando bloqueos (`User` y cuentas) y el resto espera conexión. Con 10 s de espera máxima, las últimas se caen.
   - Se confirma la hipótesis de Agus.
   - El bloqueo de `User` pesa (24 %): cada persona serializa sus propias ventas detrás de la caja.
-- **Opciones, a decidir por Agus:**
+- **Decisión de Agus (10/11/2026), D-53:** no se cambia `database.ts`. Subir el pool no acelera, porque la caja serializa. Subir la espera cambia un 503 que se puede reintentar por una pantalla trabada. Con 2 personas, la espera es de alrededor de 1 s. El bloqueo de `User` queda como opción futura.
+- **Opciones que se evaluaron:**
   - **(a) Subir `connectionLimit` (por ejemplo a 10):** pasa la espera del pool a espera de bloqueo en MySQL (`innodb_lock_wait_timeout`, 50 s por defecto). No acelera la ronda, que sigue serializada por la caja.
   - **(b) Subir el tiempo de espera de conexión del adapter (`acquireTimeout`) a 15 o 20 s:** se alinea con el `maxWait: 15000` de la transacción, y con esta carga ya no hay 503. Alguien igual podría esperar 12 s.
   - **(c) No cambiar nada:** en el local hay 2 personas, así que como mucho 2 o 3 confirmaciones simultáneas, con unos 1,2 s de espera. El caso raro ya lo cubre el reintento con la misma clave (pasos 2 a 4).
@@ -103,8 +104,26 @@ Además registra cuántos reintentos hubo.
   - las corridas 1 a 16 pasaron, con 0 reintentos por 503;
   - el único error 503 registrado en cada una es el del pool ocupado a propósito;
   - las corridas 17 a 20 fallaron porque se cayó Docker Desktop ("Docker Desktop is unable to start"; el socket a `127.0.0.1:3317` no abría), no por el código;
-  - **falta repetirlas** cuando Docker vuelva.
+  - **repetidas el 10/11, con Docker reiniciado:** 20 de 20 pasaron, con 0 reintentos. El único 503 de cada corrida es el del pool ocupado a propósito.
 - **Navegador** (datos ficticios, `indecia_flow_ui_dev`): venta sin respuesta con la API detenida → 401 (sesión revocada) → login.
   - **Mismo usuario:** el reintento sigue ahí, también después de recargar. Se registró una sola vez (una venta y una operación para esa clave).
   - **Otro usuario:** se queda en el listado con el aviso, sin reintento, y el registro se borra.
   - **En `sessionStorage`:** solo ids, importes, la clave y `quoteHash`.
+
+## Decisiones de Agus sobre el PR (10/11/2026) y su revisión
+- **Pool (D-53):** no se cambia `database.ts`.
+- **S-06:** antes de "Reintentar", el aviso muestra qué se reintenta, tomado del mismo cuerpo que se reenvía (`pendingSummary`): operación, total o importe, productos o comprobantes, y la hora. Por ejemplo: "Cobro · importe $ 1.500,00 · 2 comprobantes · 10/11 11:07".
+  - **`seguridad`:** aprobado; S-06 queda razonablemente mitigado.
+  - **Informativo:** la hora sale de `at`, que se puede escribir aparte, así que no es una garantía.
+  - **Informativo:** una venta con efectivo sin importe muestra "total a calcular por el sistema". Si hiciera falta identificarla mejor, se podrían agregar los medios de pago.
+- **Aviso del cobro:** un cobro registrado se ve en Cobros ("Correcciones auditadas de cobros", que lista `GET /payments`), así que el aviso manda a Cobros. El de caja sigue mandando a "Caja y turnos".
+- **`ui/Alert`:** componente nuevo según DESIGN.md (fila "Aviso"), en el Playground y en `ui/README.md`. Los avisos de pendiente lo usan.
+  - **`revisor`:** aprobado. Se aplicó la obs. 5 (el resumen muestra 2 decimales).
+  - **Pendientes, sin cambios en este PR:**
+    - DESIGN.md marca `--radius-lg` como token nuevo de 14 px, y hoy el que existe vale 0,5 rem (7,5 px en pantalla). Conviene agregar los tokens nuevos juntos en un cambio propio.
+    - El aviso pasa a celular desde 640 px, y el resto de la biblioteca desde 767 px.
+    - Hay cuatro funciones `money` locales en la web.
+  - **Preguntas para Agus:**
+    - el resumen de una venta dice "total", pero es la suma de los pagos cargados, no el total del servidor: ¿se cambia a "pagos cargados"?
+    - el aviso de revisar sin cuerpo no muestra el resumen: ¿alcanza con mostrar la operación y la hora?
+- **Navegador:** con un cobro pendiente ficticio en `sessionStorage`, Cobros muestra el `Alert` con el resumen antes del botón, y al descartar avisa "Revisá en Cobros…".

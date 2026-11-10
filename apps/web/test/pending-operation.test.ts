@@ -1,7 +1,7 @@
 import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError } from '../src/api.ts';
-import { bodyAllowed, classifyPending, clearAllPending, clearPending, pendingFor, readPending, replayPending, resumesOnMount, retryKeyAfter, routeAllowed, savePending, sendTracked } from '../src/pendingOperation.ts';
+import { bodyAllowed, classifyPending, clearAllPending, clearPending, pendingFor, pendingSummary, readPending, replayPending, resumesOnMount, retryKeyAfter, routeAllowed, savePending, sendTracked } from '../src/pendingOperation.ts';
 
 /** sessionStorage falso en memoria (node no lo trae). */
 class FakeStorage {
@@ -277,4 +277,24 @@ test('Ventas abre la nueva venta solo con un pendiente propio; con uno de otro u
   assert.equal(resumesOnMount(classifyPending(readPending('sale'), '5')), true, 'check también abre');
   clearPending('sale');
   assert.equal(resumesOnMount(classifyPending(readPending('sale'), '5')), false);
+});
+
+test('S-06: el resumen de lo que se reintenta sale del cuerpo guardado, con hora de Córdoba', () => {
+  const at = '2026-11-09T13:05:00.000Z'; // 10:05 en Córdoba
+  assert.equal(pendingSummary({ operation: 'sale', path: '/sales', at, body: { ...saleBody(), payments: [{ method: 'CASH', accountId: '3', amount: '500', tendered: '1000.00' }, { method: 'CREDIT', accountId: '7', amount: '1200.50', installments: 3 }] } }), 'Venta · total $ 1.700,50 · 2 productos · 09/11 10:05');
+  assert.equal(pendingSummary({ operation: 'sale', path: '/sales', at, body: saleBody() }), 'Venta · total a calcular por el sistema · 2 productos · 09/11 10:05', 'efectivo sin importe: lo calcula el sistema');
+  assert.equal(pendingSummary({ operation: 'sale', path: '/sales', at, body: { ...saleBody(), lines: [{ skuId: '1', quantity: '1' }], payments: [] } }), 'Venta · total a calcular por el sistema · 1 producto · 09/11 10:05');
+  assert.equal(pendingSummary({ operation: 'payment', path: '/payments', at, body: { shiftId: '41', idempotencyKey: KEY, components: [{ method: 'CASH', accountId: '3', tendered: '1000' }], allocations: [{ collectibleId: '9', amount: '100.10' }, { collectibleId: '10', amount: '1234.9' }] } }), 'Cobro · importe $ 1.335,00 · 2 comprobantes · 09/11 10:05');
+  assert.equal(pendingSummary({ operation: 'cash', path: '/cash/shifts/opening-count', at, body: { accountId: '3', openingCash: '15000.00', idempotencyKey: KEY } }), 'Conteo de apertura · contado $ 15.000,00 · 09/11 10:05');
+  assert.equal(pendingSummary({ operation: 'cash', path: '/cash/shifts', at, body: { accountId: '3', openingCash: '15000.00', expectedOpeningCash: '15000.00', idempotencyKey: KEY } }), 'Apertura de turno · contado $ 15.000,00 · 09/11 10:05');
+  assert.equal(pendingSummary({ operation: 'cash', path: '/cash/shifts/41/closing', at, body: { idempotencyKey: KEY } }), 'Empezar cierre · 09/11 10:05');
+  assert.equal(pendingSummary({ operation: 'cash', path: '/cash/shifts/41/closing/cancel', at, body: { idempotencyKey: KEY } }), 'Cancelar cierre · 09/11 10:05');
+  assert.equal(pendingSummary({ operation: 'cash', path: '/cash/shifts/41/close', at, body: { countedCash: '82000.5', retainedCash: '20000.00', idempotencyKey: KEY } }), 'Confirmar cierre · contado $ 82.000,50 · 09/11 10:05');
+  assert.equal(pendingSummary({ operation: 'cash', path: '/cash/shifts/41/close', at, body: { countedCash: '82000.50', retainedCash: '20000.00', transferToAccountId: '4', idempotencyKey: KEY } }), 'Confirmar cierre · contado $ 82.000,50 · con retiro a otra cuenta · 09/11 10:05');
+  // Sin cuerpo: solo la operación y la hora.
+  assert.equal(pendingSummary({ operation: 'sale', path: '/sales', at }), 'Venta · 09/11 10:05');
+  assert.equal(pendingSummary({ operation: 'payment', path: '/payments', at }), 'Cobro · 09/11 10:05');
+  assert.equal(pendingSummary({ operation: 'cancel', path: '/sales/77/cancel', at }), 'Anulación de venta · 09/11 10:05');
+  assert.equal(pendingSummary({ operation: 'cash', path: '/cash/transfers', at }), 'Transferencia entre cuentas · 09/11 10:05');
+  assert.equal(pendingSummary({ operation: 'cash', path: '/cash/shifts/41/close', at: '2026-11-10T02:59:00.000Z' }), 'Confirmar cierre · 09/11 23:59', 'cruce de día en UTC');
 });

@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { Info, RotateCcw, TriangleAlert } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { errorMessage, type Session } from '../../api';
-import { Button } from '../../ui';
-import { classifyPending, clearPending, readPending, replayPending, retryKeyAfter, type PendingKind, type PendingLookup, type PendingOperation } from '../../pendingOperation';
-import './pending.css';
+import { Alert, Button } from '../../ui';
+import { classifyPending, clearPending, pendingSummary, readPending, replayPending, retryKeyAfter, type PendingKind, type PendingLookup, type PendingOperation } from '../../pendingOperation';
 
-/** Dónde revisar si la confirmación se registró. */
-const CHECK_PLACE: Record<PendingKind, string> = { sale: 'Ventas', payment: 'Ventas', cancel: 'Ventas', cash: 'Caja y turnos' };
+/** Dónde se ve si la confirmación se registró: el cobro se lista en Cobros; la venta y la anulación, en Ventas. */
+const CHECK_PLACE: Record<PendingKind, string> = { sale: 'Ventas', payment: 'Cobros', cancel: 'Ventas', cash: 'Caja y turnos' };
+const CHECK_TEXT: Record<PendingKind, string> = {
+  sale: 'Revisá en Ventas si se registró antes de cargarla de nuevo.',
+  payment: 'Revisá en Cobros si se registró antes de cargarlo de nuevo.',
+  cancel: 'Revisá en Ventas si se registró antes de cargarla de nuevo.',
+  cash: 'Revisá en Caja y turnos si se registró antes de cargarla de nuevo.',
+};
 
 type Notice = { tone: 'warning' | 'error'; text: string } | null;
 
@@ -20,7 +25,6 @@ export function usePendingRecovery<T>(operation: PendingKind, session: Session, 
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState<Notice>(null);
   const done = useRef(onDone); done.current = onDone;
   useEffect(() => { if (lookup?.kind === 'otherUser') clearPending(operation); }, [lookup, operation]);
-  const place = CHECK_PLACE[operation];
   async function retry() {
     if (busy || lookup?.kind !== 'retry') return;
     setBusy(true); setNotice(null);
@@ -36,46 +40,35 @@ export function usePendingRecovery<T>(operation: PendingKind, session: Session, 
   function discard() {
     if (busy) return;
     clearPending(operation); setLookup(null);
-    setNotice({ tone: 'warning', text: `Descartaste la confirmación sin respuesta. Revisá en ${place} si se registró antes de cargarla de nuevo.` });
+    setNotice({ tone: 'warning', text: `Descartaste la confirmación sin respuesta. ${CHECK_TEXT[operation]}` });
   }
   function acknowledge() { if (busy) return; clearPending(operation); setLookup(null); setNotice(null); }
-  return { lookup, busy, notice, place, blocking: lookup?.kind === 'retry' || lookup?.kind === 'check', retry, discard, acknowledge, dismissNotice: () => setNotice(null) };
+  return { operation, lookup, busy, notice, place: CHECK_PLACE[operation], blocking: lookup?.kind === 'retry' || lookup?.kind === 'check', retry, discard, acknowledge, dismissNotice: () => setNotice(null) };
 }
 
 /** Advertencia que no bloquea: el pendiente era de otro usuario y ya se borró (no se puede reintentar). */
 export function OtherUserPendingNotice({ place, onClose }: { place: string; onClose: () => void }) {
-  return <div className="pending-notice pending-notice-warning" role="status">
-    <Info size={18} aria-hidden="true" />
-    <div><strong>Confirmación de otro usuario</strong>
-      <p>Quedó una confirmación de otro usuario sin respuesta. Revisá en {place} si se registró antes de cargarla de nuevo.</p>
-      <div className="pending-notice-actions"><Button onClick={onClose}>Entendido</Button></div>
-    </div>
-  </div>;
+  return <Alert tone="warning" blocking={false} title="Confirmación de otro usuario" actions={<Button onClick={onClose}>Entendido</Button>}>
+    <p>Quedó una confirmación de otro usuario sin respuesta. Revisá en {place} si se registró antes de cargarla de nuevo.</p>
+  </Alert>;
 }
 
 /** Aviso con ícono y texto (nunca solo color). Bloquea (`role="alert"`) mientras haya algo para reintentar o revisar. */
 export type PendingRecovery = ReturnType<typeof usePendingRecovery<unknown>>;
 export function PendingRecoveryNotice({ recovery }: { recovery: PendingRecovery }) {
-  const { lookup, busy, notice, place } = recovery;
+  const { lookup, busy, notice, place, operation } = recovery;
   return <>
-    {lookup?.kind === 'retry' && <div className="pending-notice pending-notice-blocking" role="alert" aria-busy={busy}>
-      <TriangleAlert size={18} aria-hidden="true" />
-      <div><strong>Quedó una confirmación sin respuesta</strong>
-        <p>No sabemos si se registró. Reintentá la misma confirmación: si ya estaba registrada, recuperás su resultado sin duplicarla.</p>
-        <div className="pending-notice-actions"><Button variant="primary" disabled={busy} onClick={() => void recovery.retry()}><RotateCcw size={16} aria-hidden="true" />{busy ? 'Reintentando…' : 'Reintentar la misma confirmación'}</Button><Button disabled={busy} onClick={recovery.discard}>Descartar</Button></div>
-      </div>
-    </div>}
-    {lookup?.kind === 'check' && <div className="pending-notice pending-notice-blocking" role="alert">
-      <TriangleAlert size={18} aria-hidden="true" />
-      <div><strong>Confirmación sin respuesta</strong>
-        <p>Quedó una confirmación sin respuesta. Revisá en {place} si se registró antes de cargarla de nuevo.</p>
-        <div className="pending-notice-actions"><Button variant="primary" onClick={recovery.acknowledge}>Entendido</Button></div>
-      </div>
-    </div>}
+    {lookup?.kind === 'retry' && <Alert tone="danger" blocking aria-busy={busy} title="Quedó una confirmación sin respuesta" actions={<><Button variant="primary" disabled={busy} onClick={() => void recovery.retry()}><RotateCcw size={16} aria-hidden="true" />{busy ? 'Reintentando…' : 'Reintentar la misma confirmación'}</Button><Button disabled={busy} onClick={recovery.discard}>Descartar</Button></>}>
+      {/* S-06: qué se va a reintentar, tomado de lo guardado en esta pestaña. */}
+      <p><strong>{pendingSummary(lookup.pending)}</strong></p>
+      <p>No sabemos si se registró. Reintentá la misma confirmación: si ya estaba registrada, recuperás su resultado sin duplicarla.</p>
+    </Alert>}
+    {lookup?.kind === 'check' && <Alert tone="danger" blocking title="Confirmación sin respuesta" actions={<Button variant="primary" onClick={recovery.acknowledge}>Entendido</Button>}>
+      <p>Quedó una confirmación sin respuesta. {CHECK_TEXT[operation]}</p>
+    </Alert>}
     {lookup?.kind === 'otherUser' && <OtherUserPendingNotice place={place} onClose={recovery.acknowledge} />}
-    {notice && <div className={notice.tone === 'error' ? 'pending-notice pending-notice-blocking' : 'pending-notice pending-notice-warning'} role={notice.tone === 'error' ? 'alert' : 'status'}>
-      {notice.tone === 'error' ? <TriangleAlert size={18} aria-hidden="true" /> : <Info size={18} aria-hidden="true" />}
-      <div><p>{notice.text}</p>{lookup === null && <div className="pending-notice-actions"><Button onClick={recovery.dismissNotice}>Cerrar aviso</Button></div>}</div>
-    </div>}
+    {notice && <Alert tone={notice.tone === 'error' ? 'danger' : 'warning'} blocking={notice.tone === 'error'} actions={lookup === null ? <Button onClick={recovery.dismissNotice}>Cerrar aviso</Button> : undefined}>
+      <p>{notice.text}</p>
+    </Alert>}
   </>;
 }

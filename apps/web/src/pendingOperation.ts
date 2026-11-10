@@ -83,6 +83,76 @@ export function bodyAllowed(operation: PendingKind, path: string, body: unknown)
   return !!rule && rule(body);
 }
 
+// ---- S-06: resumen de lo que se va a reintentar (sale del cuerpo guardado, no del servidor) ----
+const CASH_LABELS: [RegExp, string][] = [
+  [/^\/cash\/shifts\/opening-count$/, 'Conteo de apertura'],
+  [/^\/cash\/shifts$/, 'Apertura de turno'],
+  [/^\/cash\/shifts\/[1-9][0-9]{0,19}\/closing$/, 'Empezar cierre'],
+  [/^\/cash\/shifts\/[1-9][0-9]{0,19}\/closing\/cancel$/, 'Cancelar cierre'],
+  [/^\/cash\/shifts\/[1-9][0-9]{0,19}\/close$/, 'Confirmar cierre'],
+  [/^\/cash\/transfers$/, 'Transferencia entre cuentas'],
+];
+function operationLabel(pending: Pick<PendingOperation, 'operation' | 'path'>): string {
+  if (pending.operation === 'sale') return 'Venta';
+  if (pending.operation === 'payment') return 'Cobro';
+  if (pending.operation === 'cancel') return 'Anulación de venta';
+  return CASH_LABELS.find(([pattern]) => pattern.test(pending.path))?.[1] ?? 'Operación de caja';
+}
+/** Suma exacta de importes decimales (sin float). null si alguno no es un importe válido. */
+function sumAmounts(values: unknown[]): string | null {
+  let total = 0n;
+  for (const value of values) {
+    const match = typeof value === 'string' ? /^(-?)([0-9]{1,15})(?:\.([0-9]{1,6}))?$/.exec(value) : null;
+    if (!match) return null;
+    const units = BigInt(match[2]!) * 1_000_000n + BigInt((match[3] ?? '').padEnd(6, '0'));
+    total += match[1] ? -units : units;
+  }
+  const negative = total < 0n, abs = negative ? -total : total;
+  const fraction = String(abs % 1_000_000n).padStart(6, '0').replace(/0{1,4}$/, '');
+  // Para mostrar: 2 decimales, como los importes de la API (si viniera alguno con más, no se muestran centésimos de más).
+  return `${negative ? '-' : ''}${abs / 1_000_000n}.${fraction.padEnd(2, '0').slice(0, 2)}`;
+}
+/** Mismo formato de dinero que el resto de la app ($ 1.234,56). */
+function money(value: string): string {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
+  return match ? `$ ${match[1]}${match[2]!.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${(match[3] ?? '').padEnd(2, '0')}` : 'Sin dato';
+}
+/** dd/mm hh:mm en la hora del local (Córdoba). */
+function localTime(at: string): string | null {
+  const date = new Date(at); if (Number.isNaN(date.getTime())) return null;
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Cordoba', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date).map(part => [part.type, part.value]));
+  const pad = (value: string | undefined) => (value ?? '').padStart(2, '0');
+  return `${pad(parts.day)}/${pad(parts.month)} ${pad(parts.hour)}:${pad(parts.minute)}`;
+}
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const items = (value: unknown): Record<string, unknown>[] => Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null) : [];
+
+/**
+ * Qué se va a reintentar: operación, importe cargado, cantidad de productos o comprobantes y hora. Es solo para que la
+ * persona reconozca la operación; el total real lo calcula y lo devuelve el servidor.
+ */
+export function pendingSummary(pending: Pick<PendingOperation, 'operation' | 'path' | 'body' | 'at'>): string {
+  const parts = [operationLabel(pending)];
+  const body = pending.body;
+  if (body && pending.operation === 'sale') {
+    const payments = items(body.payments), lines = items(body.lines);
+    const total = payments.length && payments.every(payment => payment.amount !== undefined) ? sumAmounts(payments.map(payment => payment.amount)) : null;
+    parts.push(total ? `total ${money(total)}` : 'total a calcular por el sistema', count(lines.length, 'producto', 'productos'));
+  } else if (body && pending.operation === 'payment') {
+    const allocations = items(body.allocations);
+    const total = sumAmounts(allocations.map(allocation => allocation.amount));
+    if (total) parts.push(`importe ${money(total)}`);
+    parts.push(count(allocations.length, 'comprobante', 'comprobantes'));
+  } else if (body && pending.operation === 'cash') {
+    const counted = typeof body.countedCash === 'string' ? body.countedCash : typeof body.openingCash === 'string' ? body.openingCash : null;
+    const amount = counted ? sumAmounts([counted]) : null;
+    if (amount) parts.push(`contado ${money(amount)}`);
+    if (body.transferToAccountId !== undefined) parts.push('con retiro a otra cuenta');
+  }
+  const time = localTime(pending.at); if (time) parts.push(time);
+  return parts.join(' · ');
+}
+
 /** true = conservar el reintento (no se sabe si llegó); false = la respuesta fue definitiva. */
 export function retryKeyAfter(failure: unknown): boolean {
   if (!(failure instanceof ApiError)) return true;
