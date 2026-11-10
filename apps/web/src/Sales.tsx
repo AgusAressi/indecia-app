@@ -4,7 +4,7 @@ import type { Session } from './api';
 import { Sales as SaleEditor } from './Commerce';
 import { Badge, Button, Modal, ModuleHeader, RecordTable, type ColumnDef } from './ui';
 import type { SaleRow, SalesFilters, SalesSource } from './features/sales/salesApi';
-import { businessToday, currentSalesWeek, exactSaleNumber, exactSalesSearch, ignoredFiltersText, initialSalesFilters, salesPointOfSale, salesDate, salesPeriodOptional, salesMoney, displayTotals, showRounding } from './features/sales/salesPresentation';
+import { businessToday, currentSalesWeek, exactSaleNumber, exactSalesSearch, ignoredFiltersText, initialSalesFilters, salesDateRequired, salesPointOfSale, salesDate, salesPeriodOptional, salesMoney, displayTotals, showRounding } from './features/sales/salesPresentation';
 import { useSaleCancellation, useSales } from './features/sales/useSales';
 import { cancellationResultText, cancellationSummary } from './features/sales/saleRules';
 import './sales.css';
@@ -83,13 +83,14 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey, 
     <form className="sales-filters" onSubmit={search} aria-label="Filtros de ventas">
       <fieldset disabled={cancellation.pending}>
         <div className="sales-filter-grid">
-          <div><label htmlFor="sales-from">Desde</label><input id="sales-from" type="date" required={!periodOptional} min="1000-01-01" max={draft.to || undefined} value={draft.from} disabled={seller} onChange={e => setDraft({ ...draft, from: e.target.value })} /></div>
-          <div><label htmlFor="sales-to">Hasta</label><input id="sales-to" type="date" required={!periodOptional} min={draft.from || '1000-01-01'} value={draft.to} disabled={seller} onChange={e => setDraft({ ...draft, to: e.target.value })} /></div>
+          <div><label htmlFor="sales-from">Desde</label><input id="sales-from" type="date" required={salesDateRequired(draft, seller, 'from')} min="1000-01-01" max={draft.to || undefined} value={draft.from} disabled={seller} onChange={e => setDraft({ ...draft, from: e.target.value })} /></div>
+          <div><label htmlFor="sales-to">Hasta</label><input id="sales-to" type="date" required={salesDateRequired(draft, seller, 'to')} min={draft.from || '1000-01-01'} value={draft.to} disabled={seller} onChange={e => setDraft({ ...draft, to: e.target.value })} /></div>
           <div><label htmlFor="sales-state">Estado</label><select id="sales-state" value={draft.state} disabled={exactSearch} title={exactSearch ? 'No se aplica en la búsqueda por número completo' : undefined} aria-describedby={exactSearch ? 'sales-number-hint' : undefined} onChange={e => setDraft({ ...draft, state: e.target.value as SalesFilters['state'] })}><option value="all">Todos</option><option value="active">Finalizadas</option><option value="cancelled">Anuladas</option></select></div>
           <div><label htmlFor="sales-number">Comprobante</label><input id="sales-number" placeholder="Número o parte del número" aria-describedby={!seller ? 'sales-number-hint' : undefined} maxLength={60} value={draft.number} onChange={e => setDraft({ ...draft, number: e.target.value })} /></div>
           <div className="sales-filter-customer"><label htmlFor="sales-customer">Cliente</label><input id="sales-customer" placeholder="Nombre del cliente" maxLength={191} value={draft.customer} disabled={exactSearch} title={exactSearch ? 'No se aplica en la búsqueda por número completo' : undefined} aria-describedby={exactSearch ? 'sales-number-hint' : undefined} onChange={e => setDraft({ ...draft, customer: e.target.value })} /></div>
           {!seller && <div className="sales-filter-seller"><label htmlFor="sales-seller">Vendedor</label><input id="sales-seller" placeholder="Nombre del vendedor" maxLength={191} value={draft.seller} disabled={exactSearch} title={exactSearch ? 'No se aplica en la búsqueda por número completo' : undefined} aria-describedby={exactSearch ? 'sales-number-hint' : undefined} onChange={e => setDraft({ ...draft, seller: e.target.value })} /></div>}
         </div>
+        {periodOptional && !draft.from !== !draft.to && <p className="sales-hint" role="status">Completá {draft.from ? 'Hasta' : 'Desde'}, o dejá las dos fechas vacías para buscar el comprobante en cualquier fecha.</p>}
         {!seller && <p id="sales-number-hint" className="sales-hint">Para buscar un comprobante de cualquier fecha, escribí el número completo (por ejemplo 1234 o {salesPointOfSale(draft.source)}-00001234) y dejá vacíos Desde y Hasta. Parte de un número se busca dentro del período.</p>}
         <div className="sales-filter-actions"><div className="sales-presets">
           {periodOptional && <Button size="sm" variant="tertiary" onClick={() => setDraft({ ...draft, from: '', to: '' })}>Cualquier fecha</Button>}

@@ -35,6 +35,13 @@ export function salesPeriodOptional(filters: SalesFilters, seller: boolean): boo
 export function exactSalesSearch(filters: SalesFilters, seller: boolean): boolean {
   return salesPeriodOptional(filters, seller) && !filters.from && !filters.to;
 }
+/**
+ * Pregunta del `revisor` (Agus, 09/11): con un número completo, las fechas son opcionales, pero de a dos. Si se cargó una
+ * sola, la pantalla pide la otra en lugar de mandar un pedido que el servidor rechaza con SALES_PERIOD_REQUIRED.
+ */
+export function salesDateRequired(filters: SalesFilters, seller: boolean, field: 'from' | 'to'): boolean {
+  return !salesPeriodOptional(filters, seller) || !!filters[field === 'from' ? 'to' : 'from'];
+}
 const FILTER_NAMES = { customer: 'cliente', seller: 'vendedor', state: 'estado' } as const;
 /** D-52: aviso cuando la búsqueda exacta por número ignoró filtros cargados. */
 export function ignoredFiltersText(filters: (keyof typeof FILTER_NAMES)[] | undefined): string | null {

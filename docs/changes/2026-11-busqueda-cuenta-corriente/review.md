@@ -73,7 +73,9 @@
 ## Agregado del histórico y filtros desactivados (09/11/2026)
 - **`revisor`:** aprobado, sin bloqueantes.
   - Aplicadas las mejoras 1 (comentario cruzado de los puntos de venta) y 2 (`aria-describedby` en los filtros desactivados).
-  - **Pregunta para Agus (mejora 3):** con un número completo y una sola fecha, el servidor responde `SALES_PERIOD_REQUIRED`. ¿La pantalla debería exigir la otra fecha apenas se carga una?
+  - **Mejora 3, decisión de Agus (09/11):** con un número completo y una sola fecha cargada, la pantalla pide la otra en lugar de mandar el pedido. Muestra el aviso "Completá Hasta (o Desde), o dejá las dos fechas vacías…" (`salesDateRequired`, solo en la web).
+    - **Test:** `sales-api.test.ts`.
+    - **Navegador:** con "1" y solo Desde, el formulario no es válido y no sale ningún pedido; con las dos fechas, sí.
 - **Verificación:**
   - typecheck; `npm test` (API 124 y 3 omitidos, web 47); build;
   - 3 tests de MySQL, `verify-cash-commerce`, `verify-abm`, `verify-procurement` y `verify-auth`;
@@ -83,4 +85,4 @@
   - No es un deadlock (1213) ni una espera de bloqueo (1205).
   - Falló 3 de 6 veces en esta rama y 1 de 3 en `main` (57f5efb), sin este cambio. El 08/11 había pasado 80 de 80.
   - En el CI de GitHub pasa.
-  - Queda para la decisión de Agus antes del merge.
+  - **Decisión de Agus (09/11):** se mergea este PR, porque la falla también está en `main`. El pool se analiza en un PR aparte.

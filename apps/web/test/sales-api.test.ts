@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError } from '../src/api.ts';
 import { cancelSale, listSales } from '../src/features/sales/salesApi.ts';
-import { businessToday, currentSalesWeek, exactSaleNumber, exactSalesSearch, ignoredFiltersText, initialSalesFilters, salesPointOfSale, salesDate, salesMoney, salesPeriodOptional } from '../src/features/sales/salesPresentation.ts';
+import { businessToday, currentSalesWeek, exactSaleNumber, exactSalesSearch, ignoredFiltersText, initialSalesFilters, salesDateRequired, salesPointOfSale, salesDate, salesMoney, salesPeriodOptional } from '../src/features/sales/salesPresentation.ts';
 
 test('Esta semana incluye lunes a domingo y respeta el día de Córdoba al cruzar mes y año', () => {
   for (const date of ['2026-11-02T12:00:00Z', '2026-11-03T12:00:00Z', '2026-11-08T23:00:00Z']) {
@@ -113,4 +113,16 @@ test('D-52: aviso de filtros ignorados en la búsqueda exacta', () => {
   assert.equal(ignoredFiltersText([]), null);
   assert.equal(ignoredFiltersText(['customer']), 'Búsqueda por número de comprobante: no se aplicó el filtro de cliente.');
   assert.equal(ignoredFiltersText(['customer', 'seller', 'state']), 'Búsqueda por número de comprobante: no se aplicaron los filtros de cliente, vendedor y estado.');
+});
+
+test('Con número completo y una sola fecha, la pantalla pide la otra', () => {
+  const base = { ...initialSalesFilters(false), from: '', to: '', number: '1234' };
+  // Sin fechas: las dos opcionales (búsqueda exacta).
+  assert.deepEqual([salesDateRequired(base, false, 'from'), salesDateRequired(base, false, 'to')], [false, false]);
+  // Una sola fecha: se exige la otra.
+  assert.equal(salesDateRequired({ ...base, from: '2026-11-01' }, false, 'to'), true);
+  assert.equal(salesDateRequired({ ...base, from: '2026-11-01' }, false, 'from'), false);
+  assert.equal(salesDateRequired({ ...base, to: '2026-11-30' }, false, 'from'), true);
+  // Sin número completo, las dos siguen siendo obligatorias, como antes.
+  for (const field of ['from', 'to'] as const) assert.equal(salesDateRequired({ ...base, number: '12a' }, false, field), true);
 });
