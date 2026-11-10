@@ -231,6 +231,20 @@ try {
  assert.deepEqual([allOnAccount.q.total,allOnAccount.q.cashDiscountEligible,allOnAccount.q.pending],['2000.00',false,'2000.00']);
  assert.equal(await db.paymentAllocation.count({where:{collectible:{saleId:BigInt(allOnAccount.result.sale.id)}}}),0,'Sin cobro');
  await call('PATCH',`/commerce/discount-rules/${seeded[0].id}`,actors.admin,{active:false,reason:'Fin de la regla del jueves de D-44',idempotencyKey:key()});
+ // Pool (paso 2): la respuesta guardada sale ANTES de validar la cotización y la fecha. thuSale se confirmó con la regla
+ // del jueves (5 %), que ahora está apagada: un reintento tardío con la misma clave devuelve la venta original, no 409.
+ const salesBeforeReplay=await db.sale.count();
+ assert.deepEqual(await call('POST','/sales',actors.admin,thuSale.input),thuSale.result,'Reintento tardío: la venta original, no QUOTE_CHANGED');
+ assert.equal((await call('POST','/sales',actors.admin,{...thuSale.input,idempotencyKey:key()},409)).code,'QUOTE_CHANGED','Con otra clave, la cotización ya no coincide');
+ // Fecha (D-30): si ese mismo usuario ya no pudiera cargar el jueves pasado (pasa a vendedora), el reintento igual devuelve lo
+ // guardado; una venta nueva con esa fecha, no.
+ const adminUser=await db.user.findUniqueOrThrow({where:{login:'flow_admin'}});const sellerRole=await db.role.findUniqueOrThrow({where:{code:'SELLER'}});
+ await db.user.update({where:{id:adminUser.id},data:{roleId:sellerRole.id}});
+ try{
+  assert.deepEqual(await call('POST','/sales',actors.admin,thuSale.input),thuSale.result,'Reintento tardío fuera de la fecha permitida: la venta original');
+  assert.equal((await call('POST','/sales',actors.admin,{...thuSale.input,idempotencyKey:key()},403)).code,'SALE_DATE_NOT_ALLOWED');
+ }finally{await db.user.update({where:{id:adminUser.id},data:{roleId:adminUser.roleId}});}
+ assert.equal(await db.sale.count(),salesBeforeReplay,'Los reintentos no registran ventas nuevas');
  // D-44: la defensa está en la API, no solo en que el botón no aparezca. Sin cobro, a un cliente sin cuenta corriente
  // o a consumidor final, la venta se rechaza y no registra nada.
  const counts=async()=>[await db.sale.count(),await db.stockMovement.count(),await db.paymentReceipt.count(),await db.accountMovement.count(),await db.auditEvent.count(),await db.operationRequest.count()];

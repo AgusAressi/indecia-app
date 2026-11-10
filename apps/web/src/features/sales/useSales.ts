@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, errorMessage } from '../../api';
+import { clearPending, retryKeyAfter, savePending } from '../../pendingOperation';
 import { cancelSale, listSales, type CancelSaleResult, type SaleRow, type SalesQuery, type SalesResult } from './salesApi';
 
 export function useSales(query: SalesQuery, onExpired: (error: unknown) => void, refreshKey = 0) {
@@ -20,7 +21,8 @@ export function useSales(query: SalesQuery, onExpired: (error: unknown) => void,
   return { data, loading, error, reload: useCallback(() => setRefresh(value => value + 1), []) };
 }
 
-export function useSaleCancellation(csrfToken: string, onExpired: (error: unknown) => void, onPendingChange?: (pending: boolean) => void) {
+/** `userId`: dueño del pendiente que se guarda si la anulación queda sin respuesta (lleva motivo: se guarda sin cuerpo). */
+export function useSaleCancellation(csrfToken: string, onExpired: (error: unknown) => void, onPendingChange?: (pending: boolean) => void, userId?: string) {
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [error, setError] = useState('');
   const retry = useRef<{ id: string; body: { reason: string; idempotencyKey: string } } | null>(null);
   const pending = busy || uncertain;
@@ -31,8 +33,11 @@ export function useSaleCancellation(csrfToken: string, onExpired: (error: unknow
     try {
       if (!retry.current) retry.current = { id: row.id, body: { reason: reason.trim(), idempotencyKey: crypto.randomUUID() } };
       const result = await cancelSale(retry.current.id, retry.current.body, csrfToken);
-      retry.current = null; setUncertain(false); return result;
+      clearPending('cancel'); retry.current = null; setUncertain(false); return result;
     } catch (failure) {
+      const attempt = retry.current;
+      if (attempt && userId && retryKeyAfter(failure)) savePending({ operation: 'cancel', method: 'POST', path: `/sales/${encodeURIComponent(attempt.id)}/cancel`, body: attempt.body, userId });
+      else if (!retryKeyAfter(failure)) clearPending('cancel');
       onExpired(failure);
       if (failure instanceof ApiError && (failure.status === 0 || failure.status >= 500)) {
         setUncertain(true); setError('No recibimos la confirmación. Reintentá la misma anulación para recuperar su resultado sin duplicarla.');

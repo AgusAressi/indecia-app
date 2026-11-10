@@ -11,6 +11,8 @@ import { businessToday, displayCents, displayTotals, salesDate, showRounding } f
 import { manualDiscountUsed, paymentRuleText, saleDateAllowed, saleDateRange, saleDateReasonRequired, validReason } from './features/sales/saleRules';
 import './sale-editor.css';
 import { SaleTicketScreen, type Ticket } from './features/sales/SaleTicket';
+import { sendTracked } from './pendingOperation';
+import { PendingRecoveryNotice, usePendingRecovery } from './features/pending/PendingRecovery';
 
 type Props = { session: Session; onExpired: (error: unknown) => void; onPendingChange?: (pending: boolean) => void };
 function usePendingOperation(pending: boolean, notify?: (pending: boolean) => void) {
@@ -21,6 +23,8 @@ type Customer = { id: string; personId: string; name: string; creditEnabled: boo
 type Account = { id: string; name: string; code: string; kind: string; methods: Method[] };
 // F1.2: turno de la caja (compartido). En cierre no se acepta efectivo (RT-29).
 type Shift = { id: string; accountId: string; accountName?: string; status: string; openedBy?: { name: string }; closingStartedBy?: { name: string } | null };
+type SaleResponse = { sale: { id: string; number: string }; ticket?: Ticket | null; payment?: { change?: string } | null };
+type PaymentResponse = { payment?: { change?: string } };
 type QuotedPayment = { amount: string; tendered: string | null; change: string | null };
 type Collectible = { id: string; number: string; customerId: string | null; name: string | null; amount: string; pending: string };
 type CollectiblesPage = { collectibles: Collectible[]; hasMore?: boolean; nextCursor?: string | null };
@@ -177,8 +181,9 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
     if (!review || !context.shift) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const response = await request<{ sale: { id:string;number:string }; ticket:Ticket; payment?: { change?: string } | null }>('/sales', { method: 'POST', csrfToken: session.csrfToken, body: { ...review.input, quoteHash: review.quote.quoteHash, shiftId: context.shift.id, idempotencyKey: operationKey.current } });
-      setPaymentOpen(false); setLastTicket(response.ticket); setCalculatedTotal(null); setLines([]); setPayments([]); setReview(null); setCustomer(null); setProductSearch(''); setSaleDate(businessToday()); setSaleDiscount('0'); setDiscountOpen(false); setDiscountReason(''); setDateReason(''); operationKey.current = ''; setUncertain(false); setNotice(`Venta ${response.sale.number} confirmada.${response.payment?.change && response.payment.change !== '0.00' ? ` Vuelto: ${money(response.payment.change)}.` : ''}`);
+      // Ante 0/5xx/401 la confirmación queda guardada (sin texto libre) para reintentarla aunque se desmonte la pantalla.
+      const response = await sendTracked<SaleResponse>('sale', { method: 'POST', path: '/sales', csrfToken: session.csrfToken, userId: session.user.id, body: { ...review.input, quoteHash: review.quote.quoteHash, shiftId: context.shift.id, idempotencyKey: operationKey.current } });
+      setPaymentOpen(false); setLastTicket(response.ticket ?? null); setCalculatedTotal(null); setLines([]); setPayments([]); setReview(null); setCustomer(null); setProductSearch(''); setSaleDate(businessToday()); setSaleDiscount('0'); setDiscountOpen(false); setDiscountReason(''); setDateReason(''); operationKey.current = ''; setUncertain(false); setNotice(`Venta ${response.sale.number} confirmada.${response.payment?.change && response.payment.change !== '0.00' ? ` Vuelto: ${money(response.payment.change)}.` : ''}`);
     } catch (failure) {
       if (failure instanceof ApiError && (failure.status === 0 || failure.status >= 500)) { setUncertain(true); setError('No recibimos la confirmación. No armes otra venta ni recargues la página: reintentá la misma confirmación para recuperar su resultado sin duplicarla.'); }
       else { setUncertain(false); fail(failure); if (!(failure instanceof ApiError && failure.status === 401)) { setReview(null); operationKey.current = ''; } }
@@ -197,14 +202,22 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
     ...(manualDiscount && !validReason(discountReason) ? ['Escribí el motivo del descuento para calcular el total.'] : []),
   ];
   const preview = useSalePreview(previewInput, locked || review !== null, session.csrfToken, onExpired);
+  // Confirmación que quedó sin respuesta en un montaje anterior (por ejemplo, antes de volver a ingresar).
+  const recovery = usePendingRecovery<SaleResponse>('sale', session, onExpired, response => {
+    const change = response.payment?.change && response.payment.change !== '0.00' ? ` Vuelto: ${money(response.payment.change)}.` : '';
+    if (response.ticket) setLastTicket(response.ticket);
+    setNotice(`La venta pendiente quedó registrada con el número ${response.sale.number}.${change}`);
+  });
   const displayedQuote = review?.quote ?? preview.data;
   const discountSummary = saleDiscountSummary(displayedQuote);
   // F1.1: importes a 2 decimales que cierran (renglones mostrados + redondeo = total); lo guardado no cambia.
   const liveTotals = displayedQuote ? displayTotals(displayedQuote.lines, displayedQuote.total) : null;
   const reviewTotals = review ? displayTotals(review.quote.lines, review.quote.total) : null;
+  if (recovery.blocking) return <div className="sale-editor"><ModuleHeader title="Nueva venta" description="Antes de cargar otra venta, resolvé la confirmación que quedó sin respuesta." /><PendingRecoveryNotice recovery={recovery} /></div>;
   if (lastTicket) return <SaleTicketScreen saleId={lastTicket.saleId} initialTicket={lastTicket} csrfToken={session.csrfToken} onExpired={onExpired} onNewSale={() => { setLastTicket(null); setNotice(''); }} />;
   return <div className="sale-editor">
     <ModuleHeader title="Nueva venta" description="Elegí el cliente, cargá los productos y revisá el comprobante antes de confirmar." />
+    <PendingRecoveryNotice recovery={recovery} />
     {error && <p className="error-message" role="alert">{error}</p>}{notice && <p className="message" role="status">{notice}</p>}
 
     <div className="sale-editor-grid">
@@ -316,16 +329,21 @@ export function Collections({ session, onExpired, onPendingChange }: Props) {
     if (!review || !context.shift) return;
     setBusy(true); setError('');
     try {
-      const done = await request<{ payment?: { change?: string } }>('/payments', { method: 'POST', csrfToken: session.csrfToken, body: { ...(review.customerId ? { customerId: review.customerId } : {}), shiftId: context.shift.id, idempotencyKey: operationKey.current, components: review.components, allocations: review.allocations } });
+      const done = await sendTracked<PaymentResponse>('payment', { method: 'POST', path: '/payments', csrfToken: session.csrfToken, userId: session.user.id, body: { ...(review.customerId ? { customerId: review.customerId } : {}), shiftId: context.shift.id, idempotencyKey: operationKey.current, components: review.components, allocations: review.allocations } });
       setNotice(`Cobro de ${money(review.total)} registrado y aplicado.${done.payment?.change && done.payment.change !== '0.00' ? ` Vuelto: ${money(done.payment.change)}.` : ''}`); setReview(null); setComponents([]); setCollectibles([]); setAmounts({}); setSearched(false); setNextCursor(null); setUncertain(false); operationKey.current = '';
     } catch (failure) {
       if (failure instanceof ApiError && (failure.status === 0 || failure.status >= 500)) { setUncertain(true); setError('No recibimos la confirmación. No vuelvas a cargar el cobro ni recargues la página: reintentá esta misma confirmación para recuperar el resultado sin duplicarlo.'); }
       else { setUncertain(false); fail(failure); setReview(null); operationKey.current = ''; }
     } finally { setBusy(false); }
   }
+  const recovery = usePendingRecovery<PaymentResponse>('payment', session, onExpired, done => {
+    setNotice(`El cobro pendiente quedó registrado y aplicado.${done.payment?.change && done.payment.change !== '0.00' ? ` Vuelto: ${money(done.payment.change)}.` : ''}`);
+  });
   const selectedTotal = collectibles.reduce((sum, item) => sum + (cents(amounts[item.id] ?? '') ?? 0n), 0n);
+  const heading = <div className="page-heading"><p className="eyebrow">CUENTAS CORRIENTES</p><h1>Nuevo cobro</h1><p>Aplicá un cobro a una o varias ventas del mismo cliente, sin duplicar ingresos.</p></div>;
+  if (recovery.blocking) return <>{heading}<PendingRecoveryNotice recovery={recovery} /></>;
   return <>
-    <div className="page-heading"><p className="eyebrow">CUENTAS CORRIENTES</p><h1>Nuevo cobro</h1><p>Aplicá un cobro a una o varias ventas del mismo cliente, sin duplicar ingresos.</p></div><ContextStatus context={context} disabled={locked} />{error && <p className="error-message" role="alert">{error}</p>}{notice && <p className="message" role="status">{notice}</p>}
+    {heading}<PendingRecoveryNotice recovery={recovery} /><ContextStatus context={context} disabled={locked} />{error && <p className="error-message" role="alert">{error}</p>}{notice && <p className="message" role="status">{notice}</p>}
     <FinancialCorrections session={session} onExpired={onExpired} onPendingChange={setCorrectionPending} kind="payment" disabled={busy||uncertain} />
     <CustomerPicker selected={customer} onChange={chooseCustomer} disabled={locked || loading || moreLoading} onError={fail} allowAnonymous={false} />
     <section className="form-panel"><h2>Buscar comprobantes pendientes</h2><form className="commerce-search" onSubmit={event => void find(event)}>{customer ? <p>Consultar pendientes de <strong>{customer.name}</strong>.</p> : <div><label htmlFor="collection-number">Número exacto de comprobante</label><input id="collection-number" required maxLength={60} value={number} onChange={event => { change(); setNumber(event.target.value); setCollectibles([]); setAmounts({}); setComponents([]); setSearched(false); setNextCursor(null); }} disabled={locked || loading || moreLoading} /></div>}<button className="primary-button" disabled={locked || loading || moreLoading || (!customer && !number.trim())}>{loading ? 'Consultando…' : 'Buscar pendientes'}</button></form>{searched && !collectibles.length && <p role="status">No hay comprobantes pendientes para esa consulta.</p>}</section>

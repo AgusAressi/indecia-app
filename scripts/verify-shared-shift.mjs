@@ -16,7 +16,14 @@ const db = createDatabase();
 const origin = 'http://127.0.0.1:5173';
 const password = randomBytes(24).toString('hex');
 const key = () => 'shared-' + randomBytes(16).toString('hex');
-const app = buildApp({ checkDatabase: async () => { await db.role.count(); }, auth: { store: prismaAuthStore(db), publicOrigin: origin, secureCookies: false }, treasury: prismaTreasuryStore(db), commerce: prismaCommerceStore(db), products: prismaProductsStore(db), correctionDatabase: db });
+// Pool: se registra en qué etapa cortó cada pedido (auth = findSession del hook; operation = transacción de runOperation).
+const cuts = [];
+const poolTimeout = error => error?.code === 'P2039' || /pool timeout/i.test(String(error?.message));
+const authStore = prismaAuthStore(db); const findSession = authStore.findSession;
+authStore.findSession = async (...args) => { try { return await findSession(...args); } catch (error) { if (poolTimeout(error)) cuts.push('auth'); throw error; } };
+const commerceStore = prismaCommerceStore(db); const confirmSale = commerceStore.confirm;
+commerceStore.confirm = async (...args) => { try { return await confirmSale(...args); } catch (error) { if (poolTimeout(error)) cuts.push('operation'); throw error; } };
+const app = buildApp({ checkDatabase: async () => { await db.role.count(); }, auth: { store: authStore, publicOrigin: origin, secureCookies: false }, treasury: prismaTreasuryStore(db), commerce: commerceStore, products: prismaProductsStore(db), correctionDatabase: db });
 // D-45: si algo falla, queda el código de Prisma y el de MySQL (por ejemplo 1213 deadlock o 1205 lock wait timeout).
 // Los errores de negocio (código propio, 4xx) no se registran.
 app.addHook('onError', async (request, _reply, error) => { if (error?.statusCode && error.statusCode < 500) return; console.error('ERROR ' + JSON.stringify({ url: request.url, name: error?.name, code: error?.code, meta: error?.meta, message: String(error?.message ?? '').replace(/\s+/g, ' ').slice(-400) })); });
@@ -100,12 +107,67 @@ try {
   assert.equal((await currentShift(actors.admin)).expectedCash, '11900.00');
 
   // RNF-03 · Vendedora y dueña cobran en efectivo a la vez: nada se pierde ni se duplica.
+  // Pool (paso 4): como la pantalla, ante un 503 se reintenta con la MISMA clave y el mismo cuerpo (hasta 3 veces).
+  let retries = 0;
+  async function confirmRetrying(actor, body) {
+    for (let attempt = 0; ; attempt++) {
+      const response = await raw('POST', '/sales', actor, body);
+      if (response.statusCode === 200) return response.json();
+      if (response.statusCode !== 503 || attempt >= 3) throw new Error(`POST /sales: llegó ${response.statusCode}, código ${response.json().code ?? 'ninguno'} (intento ${attempt + 1})`);
+      retries++;
+    }
+  }
   const quotes = await Promise.all(Array.from({ length: 20 }, () => call('POST', '/sales/quote', actors.seller, cashBody())));
-  const concurrent = await Promise.allSettled(quotes.map((q, index) => call('POST', '/sales', index % 2 ? actors.admin : actors.seller, { ...cashBody(), shiftId: opened.id, idempotencyKey: key(), quoteHash: q.quoteHash })));
+  const concurrentKeys = quotes.map(() => key());
+  const salesBefore = await db.sale.count();
+  const concurrent = await Promise.allSettled(quotes.map((q, index) => confirmRetrying(index % 2 ? actors.admin : actors.seller, { ...cashBody(), shiftId: opened.id, idempotencyKey: concurrentKeys[index], quoteHash: q.quoteHash })));
   assert.equal(concurrent.filter(result => result.status === 'fulfilled').length, 20, 'Las 20 ventas concurrentes se confirman: ' + concurrent.filter(result => result.status === 'rejected').map(result => result.reason?.message).join(' | '));
+  console.log(`Ventas concurrentes: 20 confirmadas, ${retries} reintento(s) por 503 con la misma clave.`);
+  // Ninguna duplicada: 20 ventas nuevas, una operación por clave y 20 ventas distintas.
+  assert.equal(await db.sale.count() - salesBefore, 20, 'Exactamente 20 ventas nuevas');
+  assert.equal(await db.operationRequest.count({ where: { action: 'sale.confirm', requestKey: { in: concurrentKeys } } }), 20, 'Una operación por clave');
+  assert.equal(new Set(concurrent.map(result => result.value.sale.id)).size, 20, '20 ventas distintas');
   assert.equal((await currentShift()).expectedCash, '51900.00');
   assert.equal(await db.accountMovement.count({ where: { shiftId: BigInt(opened.id), authorId: actors.admin.id } }), 11);
   assert.equal(await db.accountMovement.count({ where: { shiftId: BigInt(opened.id), authorId: actors.seller.id } }), 10);
+
+  // ── Pool (pasos 1 y 2): un 503 por pool timeout no deja nada registrado, y reintentar con la misma clave no duplica ──
+  const snapshot = async () => [await db.sale.count(), await db.saleLine.count(), await db.stockMovement.count(), await db.paymentReceipt.count(), await db.accountMovement.count(), await db.auditEvent.count(), await db.operationRequest.count(), (await currentShift(actors.admin)).expectedCash];
+  const poolQuote = await call('POST', '/sales/quote', actors.admin, cashBody());
+  const httpBody = { ...cashBody(), shiftId: opened.id, idempotencyKey: key(), quoteHash: poolQuote.quoteHash };
+  const directBody = { ...cashBody(), shiftId: opened.id, idempotencyKey: key(), quoteHash: poolQuote.quoteHash };
+  const adminActor = { id: actors.admin.id, role: { code: 'ADMIN' } };
+  const beforePool = await snapshot();
+  cuts.length = 0;
+  // Las 5 conexiones del pool quedan ocupadas 12 s (más que los 10 s de espera de conexión). Base desechable.
+  // Cada transacción avisa cuando ya tiene su conexión (primera sentencia hecha); recién con las 5 se manda el pedido.
+  const ready = [];
+  const holders = Array.from({ length: 5 }, () => { let signal; ready.push(new Promise(resolve => { signal = resolve; })); return db.$transaction(async tx => { await tx.$queryRaw`SELECT 1`; signal(); await tx.$queryRaw`SELECT SLEEP(12)`; }, { maxWait: 5000, timeout: 30000 }); });
+  await Promise.all(ready);
+  const [httpCut, directCut] = await Promise.allSettled([raw('POST', '/sales', actors.admin, httpBody), commerceStore.confirm(directBody, adminActor)]);
+  await Promise.all(holders);
+  assert.equal(httpCut.value.statusCode, 503, 'Por HTTP, con el pool ocupado: 503');
+  assert.equal(directCut.status, 'rejected', 'Directo a runOperation, con el pool ocupado: falla');
+  assert.ok(cuts.includes('operation'), 'Hubo un corte al iniciar la transacción de runOperation: ' + cuts.join(','));
+  console.log(`Pool ocupado: cortes registrados en ${cuts.join(', ')} (auth = findSession del hook; operation = transacción de runOperation).`);
+  assert.deepEqual(await snapshot(), beforePool, 'El 503 por pool timeout no deja nada registrado');
+  assert.equal(await db.operationRequest.count({ where: { requestKey: { in: [httpBody.idempotencyKey, directBody.idempotencyKey] } } }), 0);
+  // Reintento con la misma clave: confirma una sola vez, y otro reintento devuelve la misma respuesta guardada.
+  const retried = await call('POST', '/sales', actors.admin, httpBody);
+  assert.deepEqual(await call('POST', '/sales', actors.admin, httpBody), retried, 'Segundo reintento: la respuesta guardada');
+  const directRetried = await call('POST', '/sales', actors.admin, directBody);
+  assert.notEqual(directRetried.sale.id, retried.sale.id);
+  for (const k of [httpBody.idempotencyKey, directBody.idempotencyKey]) assert.equal(await db.operationRequest.count({ where: { requestKey: k } }), 1, 'Una operación por clave');
+  assert.equal(await db.sale.count() - beforePool[0], 2, 'Dos ventas, no más');
+  assert.equal(await db.paymentReceipt.count() - beforePool[3], 2, 'Dos cobros, no más');
+  // La clave está atada al usuario y al contenido (seguridad): otro usuario no recibe la respuesta guardada…
+  const sellerSameKey = await call('POST', '/sales', actors.seller, httpBody);
+  assert.notEqual(sellerSameKey.sale.id, retried.sale.id, 'Otro usuario con la misma clave no recibe la venta de la dueña');
+  assert.equal(await db.operationRequest.count({ where: { requestKey: httpBody.idempotencyKey } }), 2, 'Una operación por usuario');
+  // …y la misma clave con otro cuerpo se rechaza sin registrar nada.
+  const beforeConflict = await snapshot();
+  await call('POST', '/sales', actors.admin, { ...httpBody, lines: [{ skuId: String(sku.id), quantity: '2' }], payments: [{ method: 'CASH', accountId: accounts.SH_PETTY.id, amount: '4000' }] }, 409, 'IDEMPOTENCY_CONFLICT');
+  assert.deepEqual(await snapshot(), beforeConflict, 'El conflicto no registra nada');
 
   // RT-29 · Carrera entre empezar el cierre y una venta en efectivo: la venta entra antes o se rechaza; nunca después.
   const raceQuote = await call('POST', '/sales/quote', actors.admin, cashBody());
