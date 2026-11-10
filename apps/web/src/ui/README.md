@@ -25,3 +25,24 @@ cancelar operaciones sin mezclar el estado visual con la capa de red.
 Personas usa `RecordTable` sin `onSortChange`, y `SidePanel` con `PersonForm`
 para crear o editar. Los permisos se resuelven antes de armar los menús de fila;
 la biblioteca visual no conoce los roles.
+
+## Alert
+
+`Alert` es el aviso de `DESIGN.md` (fila "Aviso"). Tiene radio `--radius-lg`, fondo y borde del estado, ícono de 18 px y
+título en semibold. El texto va en gris oscuro, para contraste AA sobre cualquier fondo.
+
+- `tone`: `info` (por defecto), `warning`, `danger` o `success`. Siempre lleva ícono: el estado nunca se comunica solo
+  con color. `icon` permite cambiarlo.
+- `blocking`: `true` usa `role="alert"` (el aviso bloquea la tarea); `false` usa `role="status"`. Por defecto, solo
+  `danger` bloquea.
+- `title`, `children` (el texto: qué pasó y qué se puede hacer) y `actions` (botones). En pantallas táctiles o
+  angostas, los botones de `actions` miden al menos 44 px.
+
+```tsx
+<Alert tone="danger" blocking title="Quedó una confirmación sin respuesta"
+  actions={<><Button variant="primary" onClick={retry}>Reintentar la misma confirmación</Button><Button onClick={discard}>Descartar</Button></>}>
+  <p>No sabemos si se registró.</p>
+</Alert>
+```
+
+Como el resto de `src/ui/`, no conoce sesiones ni reglas de negocio: la pantalla decide el texto y las acciones.

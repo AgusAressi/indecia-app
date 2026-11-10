@@ -3,6 +3,7 @@ export { Button, type ButtonProps } from './Button';
 export { TextInput, type TextInputProps } from './TextInput';
 export { Checkbox, type CheckboxProps } from './Checkbox';
 export { Badge, type BadgeProps, type TagColor } from './Badge';
+export { Alert, type AlertProps, type AlertTone } from './Alert';
 export { TextCell, type TextCellProps } from './cells/TextCell';
 export { EmailCell } from './cells/EmailCell';
 export { PhoneCell } from './cells/PhoneCell';

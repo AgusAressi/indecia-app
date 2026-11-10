@@ -72,4 +72,17 @@
   @keyframes ui-pulse{50%{opacity:.4}}
   @media(max-width:767px){.ui-sidebar{display:none}.ui-mobile-bar{display:flex}.ui-panel{width:100%}.ui-panel-body>.ui-sidebar-content{min-height:100%;padding:0}.ui-panel-body:has(>.ui-sidebar-content){background:var(--color-gray-2)}}
   @media(prefers-reduced-motion:reduce){.ui-sidebar,.ui-panel,.ui-panel-overlay,.ui-sidebar-item,.ui-menu-item,.ui-button,.ui-record-table tbody tr{transition:none}.ui-skeleton{animation:none}}
+  /* Aviso (DESIGN.md): radio lg, fondo y borde del estado, ícono 18 px + título semibold + texto. El texto va en gris
+     oscuro para contraste AA sobre todos los fondos; el estado lo dan el ícono, el borde y el fondo, nunca solo el color. */
+  .ui-alert{display:flex;align-items:flex-start;gap:10px;margin:0 0 16px;padding:12px 14px;border:1px solid;border-radius:var(--radius-lg,14px);font-family:var(--font-inter);font-size:13px;line-height:1.5;color:var(--color-gray-12);overflow-wrap:anywhere}
+  .ui-alert-icon{flex-shrink:0;margin-top:1px}
+  .ui-alert-content{min-width:0;flex:1}
+  .ui-alert-title{display:block;font-weight:600;margin-bottom:2px}
+  .ui-alert-text p{margin:0}
+  .ui-alert-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .ui-alert-info{background:var(--color-tag-blue-bg);border-color:var(--color-tag-blue)}.ui-alert-info .ui-alert-icon{color:var(--color-tag-blue)}
+  .ui-alert-warning{background:var(--color-tag-yellow-bg);border-color:var(--color-tag-yellow)}.ui-alert-warning .ui-alert-icon{color:var(--color-tag-yellow)}
+  .ui-alert-danger{background:var(--color-tag-red-bg);border-color:var(--color-tag-red)}.ui-alert-danger .ui-alert-icon{color:var(--color-tag-red)}
+  .ui-alert-success{background:var(--color-tag-green-bg);border-color:var(--color-tag-green)}.ui-alert-success .ui-alert-icon{color:var(--color-tag-green)}
+  @media(max-width:640px),(pointer:coarse){.ui-alert-actions .ui-button{min-height:44px;height:auto;padding:0 14px}}
 }

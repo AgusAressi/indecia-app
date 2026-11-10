@@ -16,6 +16,7 @@ import './app-nav.css';
 import './modules.css';
 import './login.css';
 import { Brand } from './Brand';
+import { clearAllPending } from './pendingOperation';
 
 const roleNames: Record<Role, string> = { SUPERADMIN: 'Superadministrador', ADMIN: 'Administrador', SELLER: 'Vendedor' };
 type Section = 'home' | 'users' | 'people' | 'products' | 'accounts' | 'cash' | 'sales' | 'collections' | 'purchases' | 'expenses' | 'discounts';
@@ -68,6 +69,8 @@ function App() {
     setLogoutBusy(true); setNotice('');
     try {
       await request('/auth/logout', { method: 'POST', csrfToken: session.csrfToken });
+      // S-03: al salir a propósito no queda nada para la próxima persona (en un 401 sí se conserva para reintentar).
+      clearAllPending();
       setSession(null); setSection('home'); setPasswordOpen(false); setNotice('Cerraste tu sesión.');
     } catch (error) { expired(error); setNotice(errorMessage(error)); }
     finally { setLogoutBusy(false); }

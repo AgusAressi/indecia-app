@@ -1,24 +1,31 @@
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, CalendarDays, Eye, Hash, Info, Plus, RefreshCw, Search, UserRound, XCircle } from 'lucide-react';
 import type { Session } from './api';
 import { Sales as SaleEditor } from './Commerce';
 import { Badge, Button, Modal, ModuleHeader, RecordTable, type ColumnDef } from './ui';
-import type { SaleRow, SalesFilters, SalesSource } from './features/sales/salesApi';
+import type { CancelSaleResult, SaleRow, SalesFilters, SalesSource } from './features/sales/salesApi';
 import { businessToday, currentSalesWeek, exactSaleNumber, exactSalesSearch, ignoredFiltersText, initialSalesFilters, salesDateRequired, salesPointOfSale, salesDate, salesPeriodOptional, salesMoney, displayTotals, showRounding } from './features/sales/salesPresentation';
 import { useSaleCancellation, useSales } from './features/sales/useSales';
 import { cancellationResultText, cancellationSummary } from './features/sales/saleRules';
 import './sales.css';
 import { SaleTicketScreen } from './features/sales/SaleTicket';
+import { OtherUserPendingNotice, PendingRecoveryNotice, usePendingRecovery } from './features/pending/PendingRecovery';
+import { classifyPending, clearPending, readPending, resumesOnMount } from './pendingOperation';
 
 type Props = { session: Session; onExpired: (error: unknown) => void; onPendingChange?: (pending: boolean) => void };
 
 /** Mantiene la entrada de consulta y la carga separadas sin desmontar una operación pendiente. */
 export function Sales({ session, onExpired, onPendingChange }: Props) {
-  const [creating, setCreating] = useState(false), [pending, setPending] = useState(false);
+  // Si quedó una venta sin respuesta del usuario actual (por ejemplo, antes de volver a ingresar), se abre directo la nueva
+  // venta con su aviso. Si era de otro usuario, se queda en el listado con la advertencia y el registro se borra.
+  const [initialSale] = useState(() => classifyPending(readPending('sale'), session.user.id));
+  const [creating, setCreating] = useState(() => resumesOnMount(initialSale)), [pending, setPending] = useState(false);
+  const [otherUserSale, setOtherUserSale] = useState(() => initialSale?.kind === 'otherUser');
+  useEffect(() => { if (initialSale?.kind === 'otherUser') clearPending('sale'); }, [initialSale]);
   const [ticketId, setTicketId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const reportPending = useCallback((value: boolean) => { setPending(value); onPendingChange?.(value); }, [onPendingChange]);
-  return <><div hidden={creating || ticketId !== null} inert={creating || ticketId !== null}><SalesList session={session} onExpired={onExpired} onPendingChange={reportPending} refreshKey={refreshKey} onCreate={() => { if (!pending) setCreating(true); }} onViewTicket={setTicketId} /></div>{ticketId && <SaleTicketScreen saleId={ticketId} csrfToken={session.csrfToken} onExpired={onExpired} onBack={() => setTicketId(null)} onNewSale={() => { setTicketId(null); setCreating(true); }} />}{creating && <div className="sales-workspace">
+  return <><div hidden={creating || ticketId !== null} inert={creating || ticketId !== null}>{otherUserSale && <OtherUserPendingNotice place="Ventas" onClose={() => setOtherUserSale(false)} />}<SalesList session={session} onExpired={onExpired} onPendingChange={reportPending} refreshKey={refreshKey} onCreate={() => { if (!pending) setCreating(true); }} onViewTicket={setTicketId} /></div>{ticketId && <SaleTicketScreen saleId={ticketId} csrfToken={session.csrfToken} onExpired={onExpired} onBack={() => setTicketId(null)} onNewSale={() => { setTicketId(null); setCreating(true); }} />}{creating && <div className="sales-workspace">
     <Button className="sales-back" disabled={pending} onClick={() => { if (!pending) { setCreating(false); setRefreshKey(value => value + 1); } }}><ArrowLeft size={16} aria-hidden="true" />Volver a ventas</Button>
     <SaleEditor session={session} onExpired={onExpired} onPendingChange={reportPending} />
   </div>}</>;
@@ -31,7 +38,9 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey, 
   const [selected, setSelected] = useState<SaleRow | null>(null), [target, setTarget] = useState<SaleRow | null>(null);
   const [reason, setReason] = useState(''), [notice, setNotice] = useState('');
   const sales = useSales({ ...filters, page, pageSize: 25 }, onExpired, refreshKey);
-  const cancellation = useSaleCancellation(session.csrfToken, onExpired, onPendingChange);
+  const cancellation = useSaleCancellation(session.csrfToken, onExpired, onPendingChange, session.user.id);
+  // La anulación lleva motivo: nunca se guarda su cuerpo, así que lo recuperado es un aviso para revisar (o de otro usuario).
+  const recovery = usePendingRecovery<CancelSaleResult>('cancel', session, onExpired, result => { setNotice(cancellationResultText(result.reversedPayments ?? [], salesMoney)); sales.reload(); });
   const mayCancel = session.permissions.includes('sales.correct');
   const pages = sales.data ? Math.max(1, Math.ceil(sales.data.total / 25)) : null;
   const periodOptional = salesPeriodOptional(draft, seller);
@@ -76,6 +85,7 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey, 
       <Button disabled={sales.loading || cancellation.pending} onClick={sales.reload}><RefreshCw size={16} aria-hidden="true" />Actualizar</Button>
       <Button variant="primary" disabled={cancellation.pending} onClick={onCreate}><Plus size={16} aria-hidden="true" />Nueva venta</Button>
     </>} />
+    <PendingRecoveryNotice recovery={recovery} />
     {!seller && <div className="sales-sources" role="group" aria-label="Origen de ventas">
       <Button aria-pressed={filters.source === 'system'} disabled={cancellation.pending} onClick={() => changeSource('system')}>Ventas del sistema</Button>
       <Button aria-pressed={filters.source === 'archive'} disabled={cancellation.pending} onClick={() => changeSource('archive')}>Histórico Loguisoft</Button>

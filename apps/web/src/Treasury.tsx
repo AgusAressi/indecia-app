@@ -3,6 +3,8 @@ import { ApiError, errorMessage, request, type Session } from './api';
 import './treasury.css';
 import { Plus, RefreshCw } from 'lucide-react';
 import { Button, Modal, ModuleHeader } from './ui';
+import { sendTracked } from './pendingOperation';
+import { PendingRecoveryNotice, usePendingRecovery } from './features/pending/PendingRecovery';
 
 type Props = { session: Session; onExpired: (error: unknown) => void; onPendingChange?: (pending: boolean) => void };
 function usePendingOperation(pending: boolean, notify?: (pending: boolean) => void) {
@@ -130,7 +132,7 @@ export function Cash({ session, onExpired, onPendingChange }: Props) {
     event?.preventDefault(); setBusy(true); setError(''); setUncertain(null); setNotice('');
     try {
       const body = { accountId, openingCash: decimal(openingCash) };
-      const result = await request<{ expectedOpeningCash: string; openingCash: string; difference: string }>('/cash/shifts/opening-count', { method: 'POST', csrfToken: session.csrfToken, body: { ...body, idempotencyKey: countKey.forPayload(body) } });
+      const result = await sendTracked<{ expectedOpeningCash: string; openingCash: string; difference: string }>('cash', { method: 'POST', path: '/cash/shifts/opening-count', csrfToken: session.csrfToken, userId: session.user.id, body: { ...body, idempotencyKey: countKey.forPayload(body) } });
       countKey.clear(); setOpeningReason(''); setDeclared({ accountId, ...result });
     } catch (failure) { setUncertain(failure instanceof ApiError && (failure.status === 0 || failure.status >= 500) ? 'count' : null); onExpired(failure); setError(message(failure)); } finally { setBusy(false); }
   }
@@ -140,14 +142,14 @@ export function Cash({ session, onExpired, onPendingChange }: Props) {
     try {
       const differs = cents(declared.difference) !== 0n;
       if (differs && openingReason.trim().length < 3) throw new InputError('Lo contado no coincide con el efectivo esperado: ingresá un motivo de al menos tres caracteres.');
-      const body = { accountId: declared.accountId, openingCash: declared.openingCash, expectedOpeningCash: declared.expectedOpeningCash, ...(differs ? { openingDifferenceReason: openingReason.trim() } : {}) }; await request('/cash/shifts', { method: 'POST', csrfToken: session.csrfToken, body: { ...body, idempotencyKey: openingKey.forPayload(body) } }); openingKey.clear(); setOpeningCash(''); setOpeningReason(''); setDeclared(null); setUncertain(null); setNotice('Turno abierto.'); setRefresh(value => value + 1); }
+      const body = { accountId: declared.accountId, openingCash: declared.openingCash, expectedOpeningCash: declared.expectedOpeningCash, ...(differs ? { openingDifferenceReason: openingReason.trim() } : {}) }; await sendTracked('cash', { method: 'POST', path: '/cash/shifts', csrfToken: session.csrfToken, userId: session.user.id, body: { ...body, idempotencyKey: openingKey.forPayload(body) } }); openingKey.clear(); setOpeningCash(''); setOpeningReason(''); setDeclared(null); setUncertain(null); setNotice('Turno abierto.'); setRefresh(value => value + 1); }
     catch (failure) { if (failure instanceof ApiError && (failure.code === 'OPENING_EXPECTED_CHANGED' || failure.code === 'OPENING_COUNT_NOT_DECLARED')) setDeclared(null); setUncertain(failure instanceof ApiError && (failure.status === 0 || failure.status >= 500) ? 'open' : null); onExpired(failure); setError(message(failure)); } finally { setBusy(false); }
   }
   async function closingStep(kind: 'closing' | 'cancel') {
     if (!shift) return; setBusy(true); setError(''); setUncertain(null); setNotice('');
     const key = kind === 'closing' ? closingKey : cancelKey; const path = kind === 'closing' ? 'closing' : 'closing/cancel';
     try {
-      await request(`/cash/shifts/${encodeURIComponent(shift.id)}/${path}`, { method: 'POST', csrfToken: session.csrfToken, body: { idempotencyKey: key.forPayload({ shiftId: shift.id, kind }) } });
+      await sendTracked('cash', { method: 'POST', path: `/cash/shifts/${encodeURIComponent(shift.id)}/${path}`, csrfToken: session.csrfToken, userId: session.user.id, body: { idempotencyKey: key.forPayload({ shiftId: shift.id, kind }) } });
       key.clear(); setUncertain(null); setNotice(kind === 'closing' ? 'Caja en cierre: contá el efectivo. Mientras tanto no se aceptan cobros en efectivo.' : 'Cierre cancelado: la caja vuelve a aceptar efectivo.'); setRefresh(value => value + 1);
     } catch (failure) { setUncertain(failure instanceof ApiError && (failure.status === 0 || failure.status >= 500) ? kind : null); onExpired(failure); setError(message(failure)); } finally { setBusy(false); }
   }
@@ -160,7 +162,7 @@ export function Cash({ session, onExpired, onPendingChange }: Props) {
       const withdraw = cents(retainedCash) < cents(countedCash);
       if (withdraw && (!canTransfer || !destination)) throw new InputError('Elegí la caja mayor de destino para registrar el retiro solicitado.');
       const body = { countedCash, retainedCash, ...(withdraw ? { transferToAccountId: destination } : {}), ...(reason.trim() ? { reason: reason.trim() } : {}) };
-      await request(`/cash/shifts/${encodeURIComponent(shift.id)}/close`, { method: 'POST', csrfToken: session.csrfToken, body: { ...body, idempotencyKey: closeKey.forPayload({ shiftId: shift.id, ...body }) } });
+      await sendTracked('cash', { method: 'POST', path: `/cash/shifts/${encodeURIComponent(shift.id)}/close`, csrfToken: session.csrfToken, userId: session.user.id, body: { ...body, idempotencyKey: closeKey.forPayload({ shiftId: shift.id, ...body }) } });
       closeKey.clear(); setCounted(''); setRetained(''); setDestination(''); setReason(''); setUncertain(null); setNotice('Turno confirmado. Sus movimientos ya no se pueden editar.'); setRefresh(value => value + 1);
     } catch (failure) { setUncertain(failure instanceof ApiError && (failure.status === 0 || failure.status >= 500) ? 'close' : null); onExpired(failure); setError(message(failure)); } finally { setBusy(false); }
   }
@@ -169,10 +171,19 @@ export function Cash({ session, onExpired, onPendingChange }: Props) {
     try {
       const normalized = decimal(amount); if (cents(normalized) <= 0n || from === to) throw new InputError('Elegí dos cuentas distintas y un importe mayor que cero.');
       const body = { fromAccountId: from, toAccountId: to, amount: normalized, reason: transferReason.trim(), ...(shift && (shift.accountId === from || shift.accountId === to) ? { shiftId: shift.id } : {}) };
-      await request('/cash/transfers', { method: 'POST', csrfToken: session.csrfToken, body: { ...body, idempotencyKey: transferKey.forPayload(body) } });
+      await sendTracked('cash', { method: 'POST', path: '/cash/transfers', csrfToken: session.csrfToken, userId: session.user.id, body: { ...body, idempotencyKey: transferKey.forPayload(body) } });
       transferKey.clear(); setAmount(''); setTransferReason(''); setUncertain(null); setNotice('Transferencia registrada una sola vez en ambas cuentas.'); setRefresh(value => value + 1);
     } catch (failure) { setUncertain(failure instanceof ApiError && (failure.status === 0 || failure.status >= 500) ? 'transfer' : null); onExpired(failure); setError(message(failure)); } finally { setBusy(false); }
   }
+  // Operación de caja que quedó sin respuesta en un montaje anterior (por ejemplo, antes de volver a ingresar).
+  const recovery = usePendingRecovery<{ expectedOpeningCash?: string; openingCash?: string; difference?: string }>('cash', session, onExpired, (result, pending) => {
+    const accountId = pending.body?.accountId;
+    if (pending.path === '/cash/shifts/opening-count' && typeof accountId === 'string' && result.expectedOpeningCash && result.openingCash && result.difference) {
+      setOpeningReason(''); setDeclared({ accountId, expectedOpeningCash: result.expectedOpeningCash, openingCash: result.openingCash, difference: result.difference });
+      setNotice('El conteo pendiente quedó registrado. Revisá la diferencia y abrí el turno.');
+    } else setNotice('La operación de caja pendiente quedó registrada.');
+    setRefresh(value => value + 1);
+  });
   const petty = options?.accounts.filter(account => account.kind === 'PETTY_CASH') ?? [];
   const major = options?.accounts.filter(account => account.kind === 'MAIN_CASH') ?? [];
   const transferable = options?.accounts.filter(account => account.kind !== 'PROCESSOR_PENDING') ?? [];
@@ -181,8 +192,10 @@ export function Cash({ session, onExpired, onPendingChange }: Props) {
   const openingDiffers = !!declared && cents(declared.difference) !== 0n;
   // Cancela o confirma el cierre quien lo empezó o administración (F1.2).
   const controlsClosing = !!shift && shift.status === 'CLOSING' && (shift.closingStartedBy?.id === session.user.id || canTransfer);
+  const header = <ModuleHeader title="Caja y turnos" description="Una caja física compartida: un solo turno abierto, en el que vende y cobra cualquiera." actions={<Button disabled={loading || locked || recovery.blocking} onClick={() => setRefresh(value => value + 1)}><RefreshCw size={16} strokeWidth={1.6} aria-hidden="true" />Actualizar caja</Button>} />;
+  if (recovery.blocking) return <>{header}<PendingRecoveryNotice recovery={recovery} /></>;
   return <>
-    <ModuleHeader title="Caja y turnos" description="Una caja física compartida: un solo turno abierto, en el que vende y cobra cualquiera." actions={<Button disabled={loading || locked} onClick={() => setRefresh(value => value + 1)}><RefreshCw size={16} strokeWidth={1.6} aria-hidden="true" />Actualizar caja</Button>} />
+    {header}<PendingRecoveryNotice recovery={recovery} />
     {error && <p className="error-message" role="alert">{error}</p>}{notice && <p className="message" role="status">{notice}</p>}{uncertain && <p className="message" role="status">La confirmación está pendiente. No cambies los datos ni repitas el movimiento desde otra pantalla. <button className="secondary-button" type="button" disabled={busy} onClick={() => void (uncertain === 'count' ? declareCount() : uncertain === 'open' ? open() : uncertain === 'closing' || uncertain === 'cancel' ? closingStep(uncertain) : uncertain === 'close' ? close() : transfer())}>Reintentar la misma operación</button></p>}
     {loading ? <p role="status">Consultando el turno de la caja…</p> : !options ? <p>No pudimos cargar las cuentas de caja.</p> : <>
       {!shift ? <section className="form-panel narrow-panel"><h2>Abrir turno</h2><p className="treasury-help">Contá el fondo real de la caja menor y cargalo. Después vas a ver el efectivo esperado y la diferencia; si no coinciden, podés recontar o registrar la diferencia con un motivo. Abrir el turno no crea un ingreso nuevo.</p>{petty.length === 0 ? <p>Primero el superadministrador debe configurar caja menor y su saldo inicial en Cuentas.</p> : !declared ? <form onSubmit={event => void declareCount(event)} aria-busy={busy}><fieldset disabled={locked}><label htmlFor="shift-account">Caja menor</label><select id="shift-account" value={accountId} onChange={event => setAccountId(event.target.value)} required><option value="">Elegir caja</option>{petty.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</select><AmountInput id="shift-opening" label="Efectivo inicial contado" value={openingCash} set={setOpeningCash} /><button type="submit" className="primary-button treasury-submit">{busy ? 'Consultando…' : 'Ver diferencia'}</button></fieldset></form> : <form onSubmit={event => void open(event)} aria-busy={busy}><fieldset disabled={locked}><dl className="treasury-summary"><div><dt>Contaste</dt><dd>{money(declared.openingCash)}</dd></div><div><dt>Efectivo esperado</dt><dd>{money(declared.expectedOpeningCash)}</dd></div><div><dt>Diferencia</dt><dd>{openingDiffers ? <strong>{money(declared.difference)}</strong> : 'Sin diferencia'}</dd></div></dl>{openingDiffers && <><label htmlFor="shift-opening-reason">Motivo de la diferencia</label><textarea id="shift-opening-reason" value={openingReason} onChange={event => setOpeningReason(event.target.value)} required minLength={3} maxLength={255} rows={2} /></>}<button type="submit" className="primary-button treasury-submit">{busy ? 'Abriendo…' : 'Abrir turno'}</button><button type="button" className="secondary-button" onClick={() => { setDeclared(null); setOpeningCash(''); setOpeningReason(''); setError(''); }}>Recontar</button></fieldset></form>}</section> : <>

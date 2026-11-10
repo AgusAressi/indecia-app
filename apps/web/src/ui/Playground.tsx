@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { House, Users, Package, Settings, Search, Mail, Phone, Type, Tags, Plus, RefreshCw, Pencil, Trash2, Ellipsis, LogOut, LockKeyhole } from 'lucide-react';
-import { Badge, BadgeCell, Button, Checkbox, Dropdown, EmailCell, PhoneCell, RecordTable, SelectDropdown, Sidebar, SidePanel, TextCell, TextInput, filterRows, sortRows, type ColumnDef, type DropdownItem, type SortState, type TagColor } from './index';
+import { Alert, Badge, BadgeCell, Button, Checkbox, Dropdown, EmailCell, PhoneCell, RecordTable, SelectDropdown, Sidebar, SidePanel, TextCell, TextInput, filterRows, sortRows, type ColumnDef, type DropdownItem, type SortState, type TagColor } from './index';
 import './playground.css';
 
 type Row = { id: string; name: string; email: string | null; phone: string | null; category: 'blue' | 'purple' | 'green' };
@@ -71,6 +71,12 @@ export function Playground() {
         <section className="ui-playground-section" aria-labelledby="demo-controls"><h2 id="demo-controls">Acciones y etiquetas</h2><div className="ui-playground-samples">
           <Button variant="primary" onClick={() => setNotice('Acción principal seleccionada.')}>Principal</Button><Button>Secundario</Button><Button variant="tertiary">Terciario</Button><Button variant="danger" onClick={() => setNotice('Acción de peligro de muestra.')}>Peligro</Button><Button size="sm">Pequeño</Button><Button disabled>Deshabilitado</Button><Button onClick={() => setLeftOpen(true)}>Panel desde la izquierda</Button>
         </div><div className="ui-playground-samples">{colors.map(color => <Badge key={color} color={color}>{color}</Badge>)}</div></section>
+        <section className="ui-playground-section" aria-labelledby="demo-alerts"><h2 id="demo-alerts">Avisos</h2>
+          <Alert title="Información">El sistema calcula los importes al revisar.</Alert>
+          <Alert tone="warning" title="Advertencia" actions={<Button>Entendido</Button>}>La acción sigue disponible.</Alert>
+          <Alert tone="danger" title="Error que bloquea" actions={<><Button variant="primary">Reintentar</Button><Button>Descartar</Button></>}>Resolvelo antes de continuar.</Alert>
+          <Alert tone="success" title="Confirmación">Venta 0001-00000010 confirmada.</Alert>
+        </section>
         <section className="ui-playground-section" aria-labelledby="demo-static"><h2 id="demo-static">Tabla sin ordenamiento</h2><p className="ui-playground-muted">Sin onSortChange, no se muestran controles de orden.</p><RecordTable columns={columns} rows={rows.slice(0, 2)} getRowId={row => row.id} emptyMessage="Sin registros." caption="Muestra sin ordenamiento" /></section>
       </main>
     </div>
