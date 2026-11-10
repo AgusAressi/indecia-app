@@ -1,6 +1,7 @@
 # 08 · Seguridad, riesgos y validación
 
-> Estado: **v1.4 (Días 8 y 9 completos)** · Responsable: Mati (D-011) · Versión: v1.4 (2026-11-07)
+> Estado: **v1.5 (Días 8 y 9 completos)** · Responsable: Mati (D-011) · Versión: v1.5 (2026-11-10)
+> Cambios v1.4 → v1.5 (10/11/2026, TP2, editado por la IA de Agus con el ok de Agus): matriz 4.2 con cancelar o confirmar un cierre ajeno (F1.2), fecha del comprobante por rol (D-30 (dudas)), cargar costo pendiente y corregir fecha de lote (D-14 (dudas)), tope de la vendedora y parámetros (D-40, D-43 y D-49 (dudas)); nueva 4.4, qué guarda el navegador en la PC compartida: el reintento pendiente y el importe de una transferencia sin respuesta (D-53 y D-54 (dudas)); "vegano" sensible (3, D-25 (dudas)); recibir mercadería hoy solo A S, la vendedora en F2.2 (D-12 (dudas)); sugerencia y pedidos en la tanda 2 (D-11 (dudas)); CP-SEG-09 con 400 en lugar de 422 (D-4 (dudas)). "(dudas)" = `docs/changes/2026-11-tp2-fase-0/dudas.md`, no las D-0xx del TP1.
 > Cambios v1.3 → v1.4 (07/11, errores encontrados en la Fase 0 del TP2; editado por la IA de Agus con el ok de Mati): F-03 alineado con D-024; el consentimiento de etiquetas va en `CLIENTE`, como en `05`.
 > Cambios v1.2 → v1.3 (Día 10, sesión conjunta): RT-21 cerrado en los artefactos de Mati (`05` v1.6, `06` v1.4).
 > Cambios v1.1 → v1.2 (red-team del 06/11, sesión conjunta, con Mati presente): hallazgos RT-01 a RT-30 clasificados (14); excepción del asesor IA (1.1, RT-05); permisos de migración y ajuste de stock (4.2, RT-14, RT-10); revocaciones al restaurar (7.4, RT-17); restauración trimestral (7.5, D-023, RT-23); contingencia por red local a prioridad 2 (9, D-024, RT-22); H-SEG-06 como riesgo aceptado (RT-15); riesgos R-SEG-15 y 16 y supuesto S-SEG-09 (RT-07/08, RT-27).
@@ -142,7 +143,7 @@ aún: **RF-CLI-04 infiere la etiqueta a partir de las compras**, o sea que el si
 cliente lo diga. Y el consentimiento del art. 5 **no aparece** como base en el art. 7, inc. 2.
 
 **Etiquetas afectadas** (de RF-CLI-02): sin TACC, sin lactosa, sin azúcar → salud · kosher → religión · vegano →
-convicción (discutible). **No afectadas:** orgánico, keto (preferencia de consumo), y cualquier etiqueta de
+convicción (discutible; **se trata como sensible**, decisión de Agus, D-25 (dudas)). **No afectadas:** orgánico, keto (preferencia de consumo), y cualquier etiqueta de
 producto que no apunte a una persona.
 
 **Opciones:**
@@ -191,9 +192,11 @@ etiquetas del cliente son **opcionales** y se **mantiene el cruce** entre etique
 |---|---|---|---|---|---|
 | Venta | Vender, cobrar, consultar precio | ✔ | ✔ | ✔ | RF-VEN, RF-COB |
 | Venta | Ver ventas | ◐ | ✔ | ✔ | V: las propias del día; una anterior solo para cobrarla (RF-VEN-08) |
-| Venta | Descuento manual | ◐ | ✔ | ✔ | V: hasta el % configurado; siempre con motivo (RF-PRE-04) |
+| Venta | Descuento manual | ◐ | ✔ | ✔ | V: hasta el % configurado (15 %, D-40 (dudas)), por renglón y a toda la venta; siempre con motivo (RF-PRE-04) |
+| Venta | Fecha del comprobante anterior a hoy | ◐ | ✔ | ✔ | V: solo ayer, con motivo; A S: cualquier fecha no futura, con motivo; nadie en un mes ya pasado al contador (RN-VEN-05, D-30 (dudas)) |
 | Venta | Anular o corregir una venta | — | ✔ | ✔ | Con motivo y auditoría (RNF-05) |
-| Caja | Abrir y cerrar su turno | ✔ | ✔ | ✔ | RF-CAJ |
+| Caja | Abrir y cerrar su turno | ✔ | ✔ | ✔ | RF-CAJ. Al abrir, el esperado se ve después de cargar lo contado (D-27 (dudas)) |
+| Caja | Cancelar o confirmar un cierre que empezó otra persona | — | ✔ | ✔ | V cancela o confirma solo el cierre que empezó ella (F1.2, M-14) |
 | Caja | Corregir un turno confirmado, retiro a caja mayor | — | ✔ | ✔ | RF-CAJ-02/03 |
 | Clientes | Buscar, crear ficha básica | ✔ | ✔ | ✔ | — |
 | Clientes | Ver etiquetas y habituales | ✔ | ✔ | ✔ | Sin importes (RF-CLI-07); etiquetas según H-SEG-01 |
@@ -202,11 +205,13 @@ etiquetas del cliente son **opcionales** y se **mantiene el cruce** entre etique
 | Clientes | Habilitar o suspender cuenta corriente, límite | — | ✔ | ✔ | RF-CLI-08/09/11 |
 | Clientes | **Anonimizar** (baja a pedido o de oficio) | — | ✔ | ✔ | Sección 2.2; con auditoría |
 | Clientes | Exportar datos personales | — | — | — | **Nadie** desde la aplicación. Un pedido de acceso del titular (derecho que menciona el art. 6, inc. e) se responde con una vista imprimible de su ficha (A) |
-| Stock | Ver stock, lotes y vencimientos; recibir mercadería | ✔ | ✔ | ✔ | Recepción sin costo para V (RF-COM-08) |
+| Stock | Ver stock, lotes y vencimientos; recibir mercadería | ✔ | ✔ | ✔ | Recepción sin costo para V (RF-COM-08). **Hoy recibir es solo de A S, con lote y vencimiento opcionales; la vendedora y la fecha obligatoria: F2.2 (D-12 (dudas))** |
 | Stock | Aprobar promoción por vencimiento | — | ✔ | ✔ | RN-VTO-05 |
 | Stock | Registrar baja por merma | ◐ | ✔ | ✔ | V: sin ver el costo, que calcula el servidor (S-ARQ-03, confirmado por Agus el 06/11; `03` v1.14, RF-VTO-10) |
 | Stock | Ajuste por conteo | — | ✔ | ✔ | Motivo obligatorio, auditado (RF-VTO-15, RT-10) |
-| Compras | Ver sugerencia, armar pedidos | ◐ | ✔ | ✔ | V: sin costos ni totales en pesos |
+| Stock | Cargar el costo pendiente de una recepción | — | ✔ | ✔ | D-14 (dudas); V recibe sin costo (RF-COM-08, RN-COM-04). Se implementa en la Fase 2 |
+| Stock | Corregir la fecha de un lote | — | ✔ | ✔ | Motivo obligatorio, auditado (RN-VTO-04); D-14 (dudas). Se implementa en la Fase 2 |
+| Compras | Ver sugerencia, armar pedidos | ◐ | ✔ | ✔ | V: sin costos ni totales en pesos. Tanda 2 (D-11 (dudas)) |
 | Compras | Costos, pagos a proveedores, gastos | — | ✔ | ✔ | RN-COM-04 |
 | Precios | Confirmar precios, reglas de margen, colchón | — | ✔ | ✔ | RF-PRE-05 |
 | Informes | Panel de números, informes, exportación al contador | — | ✔ | ✔ | RN-PAN-01, RF-VEN-10 |
@@ -214,7 +219,7 @@ etiquetas del cliente son **opcionales** y se **mantiene el cruce** entre etique
 | Migración | Aprobar saldos de apertura | — | ✔ | ✔ | RF-MIG-01 |
 | Migración | Ejecutar etapa de importación | — | — | ✔ | Solo con saldos aprobados; igual que `06` 4.2 (RT-14) |
 | Tareas | Ver y marcar tareas | ✔ | ✔ | ✔ | RF-TAR-01 |
-| Configuración | Parámetros (`PARAMETRO`) | — | ◐ | ✔ | A: los del negocio (colchón, márgenes, % de descuento). S: todos |
+| Configuración | Parámetros (`PARAMETRO`) | — | ◐ | ✔ | A: los del negocio (colchón, márgenes, % de descuento). S: todos. Hoy A cambia el tope de la vendedora, el umbral del vuelto y las reglas de descuento por medio, con motivo y auditoría (D-43 (dudas)); si un parámetro nuevo es solo de S, se decide al crearlo (D-49 (dudas)) |
 | Usuarios | Crear, desactivar, reiniciar contraseña | — | — | ✔ | Los usuarios se desactivan, no se borran (`05`, 6.4) |
 | Auditoría | Consultar | — | ✔ | ✔ | Nadie la edita ni la borra |
 | Mantenimiento | Respaldo manual, restaurar, actualizar | — | — | ✔ | Tanda 2 |
@@ -228,6 +233,30 @@ etiquetas del cliente son **opcionales** y se **mantiene el cruce** entre etique
 | Cierre de turno | Al confirmar el cierre de caja, la sesión se cierra | Evita vender con el usuario de otra |
 | Revocación | S puede cerrar todas las sesiones de un usuario (por ejemplo, si se va la vendedora) | Art. 10 y R-ARQ-12 |
 | Celular de la dueña | Mismas reglas, más bloqueo de pantalla del teléfono y quitar el equipo de Tailscale si se pierde | El equipo autorizado es el teléfono (`06`, 5.1) |
+
+### 4.4 Qué guarda el navegador en la PC compartida *(TP2, implementado; D-53 y D-54 (dudas))*
+Si una confirmación queda sin respuesta (sin red, error 5xx o sesión vencida, 401), la pantalla guarda el reintento
+para no duplicar la operación ni perderla (`06` 2.3). Como la PC del mostrador la usan dos personas, se acota así:
+- **Dónde:** en `sessionStorage` (se pierde al cerrar la pestaña), un lugar por tipo: venta, cobro, anulación y caja.
+- **Atado al usuario:** se guarda con el usuario que lo generó. Si vuelve el mismo usuario, la pantalla muestra **qué
+  se va a reintentar** (operación, pagos cargados o importe, cantidad de productos o comprobantes y hora) antes de
+  "Reintentar la misma confirmación" o "Descartar"; el reintento usa la sesión actual y se corta si el usuario no
+  coincide. Si entra otra persona, se borra y se le avisa que revise si se registró.
+- **Qué contiene:** solo `POST` a rutas permitidas por tipo, y del cuerpo solo claves permitidas con formato válido:
+  ids numéricos (por ejemplo `customerId`, `shiftId`, `skuId`), importes, cantidades, fecha, medio de pago de una
+  lista cerrada, `installments` (un número), `idempotencyKey` y `quoteHash`. Son ids y números, no datos personales.
+  **Nunca** motivos, referencias ni datos del cliente: si el cuerpo los trae, se guarda sin cuerpo y queda solo el
+  aviso.
+- **Lo que nunca se reenvía:** la anulación y la transferencia. De la anulación queda solo el aviso con la operación
+  y la hora, **sin importe**. Entre las operaciones sin cuerpo, solo la transferencia guarda un importe (si es un
+  decimal válido): **se acepta guardar el importe de una transferencia sin respuesta (solo administración)** hasta
+  que se abre Caja; es un solo número, sin motivo ni identidad, y ayuda a encontrarla sin hacerla dos veces (D-54
+  (dudas)).
+- **Cuándo se borra:** con una respuesta definitiva, cuando la persona **confirma o descarta el aviso** en esa
+  pantalla (abrirla no lo borra), o con el **logout** explícito. Con un 401 no se borra, para poder reintentar después
+  de volver a entrar.
+- **Riesgo residual aceptado:** alguien podría plantar a mano un pendiente con el usuario de otra persona; por eso el
+  aviso muestra qué se reintenta antes del botón. La hora del aviso no es una garantía (se puede editar).
 
 ---
 
@@ -415,7 +444,7 @@ control que prueba.
 ### 10.2 Datos personales (D-022 y anonimización)
 | ID | Dado / cuando / entonces | Cubre |
 |---|---|---|
-| CP-SEG-09 | *Dado* un cliente ficticio **sin** consentimiento para etiquetas, *cuando* un usuario intenta guardarle "sin TACC", *entonces* se rechaza (422); *y cuando* tiene ≥ 5 compras con 90 % de productos sin TACC, *entonces* **no** aparece la sugerencia | D-022 |
+| CP-SEG-09 | *Dado* un cliente ficticio **sin** consentimiento para etiquetas, *cuando* un usuario intenta guardarle "sin TACC", *entonces* se rechaza (400, regla de negocio: no se usa 422, D-4 (dudas); se implementa en F3.2); *y cuando* tiene ≥ 5 compras con 90 % de productos sin TACC, *entonces* **no** aparece la sugerencia | D-022 |
 | CP-SEG-10 | *Dado* un cliente con consentimiento y compras con 85 % de productos "orgánico" (no sensible), *entonces* aparece la sugerencia; *si* el 85 % fuera "sin TACC" (sensible), *entonces* **no** aparece | D-022, RF-CLI-04 |
 | CP-SEG-11 | *Dado* un cliente con etiquetas, *cuando* revoca el consentimiento, *entonces* sus etiquetas y sugerencias se borran y la auditoría registra "etiquetas borradas" **sin** nombrarlas | D-022, H-SEG-03 |
 | CP-SEG-12 | *Dado* un cliente que pide la baja sin saldo, *cuando* la administración lo anonimiza, *entonces* nombre, DNI, teléfono, email y etiquetas desaparecen, sus ventas siguen sumando en los informes y el pedido se resuelve dentro de 5 días hábiles | 2.2 |

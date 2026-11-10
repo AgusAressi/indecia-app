@@ -1,7 +1,7 @@
 # 04 · Lógica y circuitos de decisión
 
-> Estado: **completo** · Responsable: Agus (D-011) · Versión: **v1.3** (2026-11-07; v1.3: supuestos finales actualizados con lo resuelto en `05`, `06` y `08`; v1.2 del 2026-11-06; v1.2: correcciones del red-team RT-02, 06, 07, 12, 15, 26, 29; v1.1 del 2026-11-05, Día 4; tandas 1 a 3 escritas el 04/11, adelantadas según D-010; v1.1: M-06 bloquea la fecha de vencimiento pasada, RF-VTO-02 de `03` v1.12)
-> Fuentes: `03-requisitos.md` v1.15 (escrito sobre la v1.9); antecedente del prototipo `docs/11-circuito-venta-cierre.md` (D-003, para la tanda 3). Bitácora `2026-11-04_agus.md` (sesión 2).
+> Estado: **completo** · Responsable: Agus (D-011) · Versión: **v1.4** (2026-11-10; v1.4: 10/11/2026, TP2, editado por la IA de Agus con el ok de Agus: M-12 con "Entregó", vuelto y descuento por medio según D-5, D-37 a D-39, D-41 y D-44; M-13 con la anulación en un paso (también con saldo, como hace el código; a confirmar por Agus) y la reversión de un solo cobro según D-42, D-47, D-50 y D-51; M-14 con conteo a ciegas, cierre en dos pasos y compensación sin turno según D-27 y F1.2; fuentes con `03` v1.19; todas "(dudas)" = `docs/changes/2026-11-tp2-fase-0/dudas.md`, no las D-0xx del TP1; v1.3: supuestos finales actualizados con lo resuelto en `05`, `06` y `08`; v1.2 del 2026-11-06; v1.2: correcciones del red-team RT-02, 06, 07, 12, 15, 26, 29; v1.1 del 2026-11-05, Día 4; tandas 1 a 3 escritas el 04/11, adelantadas según D-010; v1.1: M-06 bloquea la fecha de vencimiento pasada, RF-VTO-02 de `03` v1.12)
+> Fuentes: `03-requisitos.md` v1.19 (escrito sobre la v1.9; al día con la v1.19 desde la v1.4 de este documento); antecedente del prototipo `docs/11-circuito-venta-cierre.md` (D-003, para la tanda 3). Bitácora `2026-11-04_agus.md` (sesión 2).
 > Cada modelo indica los requisitos (RF/RN) y casos de uso (CU) que cubre, para la trazabilidad que exige la auditoría (consigna 08.C). Lo que depende de `05-datos` o `06-arquitectura` se marca como **supuesto** (D-010). Los ejemplos usan datos **ficticios**.
 
 ## Qué tiene que responder (consigna)
@@ -411,7 +411,7 @@ flowchart TD
     N4 --> O
     N3 -- No --> O
     N -- No --> O{¿Paga en efectivo?}
-    O -- Sí --> O1[Registrar efectivo entregado<br/>y calcular vuelto]
+    O -- Sí --> O1[Cargar 'Entregó': tiene que cubrir<br/>lo que falta · calcular vuelto]
     O1 --> P
     O -- No --> P[Confirmar]
     P --> Q{¿Cambió algún precio<br/>desde la vista previa?}
@@ -426,10 +426,14 @@ flowchart TD
 ```
 
 **Decisiones y estados límite**
-- **Descuento por medio de pago:** entra en la comparación de descuentos **solo si toda la venta se paga con ese medio**; en un pago mixto no aplica (Agus, I-24). Así el total no cambia mientras se cobra.
+- **Descuento por medio de pago:** entra en la comparación de descuentos **solo si toda la venta se paga con ese medio**; en un pago mixto no aplica (Agus, I-24). Así el total no cambia mientras se cobra. Efectivo y transferencia son **un mismo medio** (D-5 (dudas)); la regla es la del día de la **fecha del comprobante** (D-41 (dudas)), con su % y su monto mínimo (RN-PRE-07). Si queda saldo a cuenta corriente, no se aplica (D-44 (dudas)).
 - **Precio cambiado entre la vista previa y la confirmación:** se muestra el total nuevo y se pide revisión, en vez de cobrar otro importe en silencio (prototipo, ratificado por Agus).
 - **Cuenta corriente suspendida:** el cliente puede comprar al contado y pagar lo que debe, pero no sumar deuda (RF-CLI-11). Sin suspensión, el límite **advierte sin bloquear** (RF-CLI-09).
-- **Vuelto:** se registra el efectivo entregado y se calcula el vuelto; a la caja entra solo lo que cubre la venta (RF-COB-03). Sin esto, el efectivo esperado del turno quedaría mal.
+- **Vuelto:** se registra el efectivo entregado y se calcula el vuelto; a la caja entra solo lo que cubre la venta (RF-COB-03). Sin esto, el efectivo esperado del turno quedaría mal. Implementado en F1.3:
+  - con un único efectivo, alcanza con cargar **"Entregó"**: se aplica lo que falta, y lo entregado tiene que cubrirlo. Si no alcanza, no se confirma y se muestra cuánto falta; un efectivo corto **nunca** genera deuda (D-37 (dudas));
+  - para dejar saldo a un cliente con cuenta corriente, el botón **"Dejar a cuenta corriente"** pide lo que se aplica (0 = todo a cuenta) (D-44 (dudas));
+  - si el vuelto supera N veces lo aplicado (N configurable, 5 por defecto), la revisión pregunta "Entregó $X, vuelto $Y, ¿es correcto?" sin bloquear (D-38 (dudas));
+  - si no se carga "Entregó", queda vacío (no igual al importe) y no se muestra vuelto: así se distingue "pagó justo" de "no se registró" (D-39 (dudas)).
 - **Ejemplo (ficticio, tomado del prototipo y ajustado):** subtotal neto $5.188,81 → con redondeo hacia abajo se cobran **$5.188** (el prototipo cobraba $5.189).
 
 ### M-13 · Estado de la venta
@@ -441,15 +445,21 @@ stateDiagram-v2
     [*] --> ConSaldo: al confirmar, queda saldo a cuenta corriente
     ConSaldo --> ConSaldo: cobro parcial
     ConSaldo --> Pagada: un cobro cubre el saldo
-    Pagada --> ConSaldo: se revierte un cobro (auditado)
-    ConSaldo --> Anulada: la administración la anula (sin cobros vigentes)
+    Pagada --> ConSaldo: se revierte un cobro (auditado · cliente con cuenta corriente al revertir · sin descuento por medio)
+    ConSaldo --> Anulada: la administración revierte sus cobros vigentes y anula en una sola operación (F1.5)
     Pagada --> Anulada: la administración revierte los cobros y anula en una sola operación
     Pagada --> [*]
     Anulada --> [*]
 ```
 
 **Decisiones y estados límite**
-- **Anular** exige que la venta no tenga cobros vigentes. Para una venta **pagada** (el caso común, también a consumidor final), **revertir los cobros y anular es una sola operación** (una transacción): la venta nunca queda "con saldo" en el medio, porque una venta a consumidor final no puede tener saldo (RN-CLI-03; red-team RT-12). La reversión de un cobro **sin anular** (Pagada → ConSaldo) solo existe para ventas a un cliente con cuenta corriente (prototipo VTA-07, ratificado). Anular devuelve el stock con movimientos compensatorios; las devoluciones comerciales completas siguen fuera de alcance.
+- **Anular:** la administración revierte los cobros vigentes de la venta y la anula en **una sola operación** (una transacción; F1.5). Para una venta **pagada** (el caso común, también a consumidor final), la venta nunca queda "con saldo" en el medio, porque una venta a consumidor final no puede tener saldo (RN-CLI-03; red-team RT-12). La reversión de un cobro **sin anular** (Pagada → ConSaldo) solo existe para ventas a un cliente con cuenta corriente (prototipo VTA-07, ratificado). Anular devuelve el stock con movimientos compensatorios; las devoluciones comerciales completas siguen fuera de alcance.
+- **Revertir solo un cobro** (implementado en F1.5), en este orden:
+  - el cobro tiene que ser de un cliente con cuenta corriente **habilitada al revertir**, no al vender, porque el saldo se crea en ese momento (D-50 (dudas)). Si es de un consumidor final o de un cliente sin cuenta corriente, se rechaza y se corrige **anulando la venta** (D-47 (dudas));
+  - si el cobro pagó alguna venta con **descuento por medio de pago**, también se rechaza: la venta quedaría a cuenta corriente con el precio de efectivo. Se corrige anulando la venta (D-51 (dudas)).
+- **Anular una venta pagada** (un paso, F1.5): si alguno de sus cobros **también pagó otras ventas o saldos iniciales**, no se anula desde la venta. Se avisa, se revierte ese cobro desde Cobros y después se anula la venta (D-42 (dudas)). Tampoco se revierte un cobro que ya tiene acreditaciones de Payway.
+- **Para que confirme Agus:** lo implementado en F1.5 (`cancelSale`) también anula en un paso una venta **con saldo y cobro parcial**: revierte sus cobros vigentes y la anula. El diseño anterior decía "sin cobros vigentes" para ese caso; queda descrito lo que hace el código, sin decisión nueva.
+- La anulación no se bloquea por un mes ya pasado al contador: sus movimientos van con la fecha de hoy y cuentan en el mes actual (D-48 (dudas)).
 - Un cobro se puede aplicar a varias ventas del mismo cliente y no puede superar el saldo (RF-COB-02; COB-03 del prototipo). Sin anticipos ni saldos a favor en la primera versión.
 
 ### M-14 · Turno de caja
@@ -457,9 +467,9 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Abierto: quien abre cuenta el fondo (esperado = fondo que dejó el turno anterior)
-    Abierto --> EnCierre: el responsable cuenta solo el efectivo
-    EnCierre --> Abierto: cancela el cierre
+    [*] --> Abierto: quien abre cuenta el fondo a ciegas (esperado = fondo que dejó el turno anterior)
+    Abierto --> EnCierre: el responsable empieza el cierre y cuenta solo el efectivo
+    EnCierre --> Abierto: cancela el cierre (quien lo empezó o la administración)
     EnCierre --> Confirmado: diferencia con motivo · fondo que queda · traslado a caja mayor (solo administración)
     Confirmado --> [*]
     note right of Abierto
@@ -472,7 +482,8 @@ stateDiagram-v2
     note right of Confirmado
         La vendedora ya no puede editarlo.
         Correcciones: solo administración,
-        auditadas y compensatorias en el turno actual.
+        auditadas y compensatorias en el turno actual
+        o, sin turno abierto, en la caja sin turno.
     end note
 ```
 
@@ -480,6 +491,10 @@ stateDiagram-v2
 - **Un solo turno abierto por caja:** si la dueña vende desde el celular mientras la vendedora tiene el turno abierto, el efectivo entra en ese turno y queda registrado **quién cobró** (Agus, I-24). Resuelve el uso simultáneo con una sola caja física.
 - **Turno en cierre** (red-team RT-29): mientras alguien cuenta el efectivo (*EnCierre*), **se rechazan los cobros en efectivo** en esa caja, con el aviso "la caja está cerrando"; los otros medios se aceptan. Si se cancela el cierre, el turno vuelve a *Abierto*. Así el efectivo esperado no cambia mientras se cuenta.
 - **Fondo entre turnos:** el turno siguiente abre con el fondo que dejó el anterior como efectivo esperado; quien abre lo cuenta y confirma, y una diferencia se registra con motivo. Así cada una responde por lo que recibió (cierra un pendiente del prototipo).
+- **Conteo a ciegas al abrir** (D-27 (dudas)): quien abre carga lo contado y recién después ve el esperado y la diferencia. Puede recontar, y cada conteo queda auditado con autor y hora. Abre con su último conteo; si el esperado cambió mientras contaba (por ejemplo, una devolución de la administración), vuelve a contar. La diferencia **no bloquea** la apertura, tampoco a la vendedora.
+- **Diferencia de apertura:** se registra como un ajuste de caja con su movimiento **sin turno**, porque el fondo contado ya la incluye: así el esperado del turno no la cuenta dos veces (F1.2).
+- **Quién confirma o cancela el cierre:** quien lo empezó o la administración. Queda registrado quién empezó el cierre y quién lo confirmó (F1.2; `08` 4.2).
+- **Sin turno abierto** (decisión de Agus, F1.2): la administración puede devolver cobros en efectivo, corregir turnos confirmados y pagar a proveedores desde la caja menor. El movimiento queda en la **caja sin turno**, con autor y auditoría, y la apertura siguiente lo encuentra en el esperado. El ajuste de una corrección referencia el **turno corregido** (el dato lo exige), y su movimiento queda sin turno.
 - **Traslado a caja mayor:** solo la administración. Si cierra la vendedora, el efectivo queda como fondo y el traslado lo hace después la administración.
 - **Ejemplo (ficticio, del prototipo):** fondo $10.000 + efectivo cobrado $2.000 = esperado $12.000; se cuentan $12.000; quedan $4.000 de fondo y se trasladan $8.000 a caja mayor.
 
