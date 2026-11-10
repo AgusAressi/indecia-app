@@ -8,7 +8,8 @@ export interface QuotePayment { method: ComponentInput['method']; amount: string
 export type LineInput = { skuId: string; quantity: string; manualDiscountPercent?: string };
 // F1.4: `discountReason` es obligatorio con descuento manual (RF-PRE-04); `businessDateReason`, con fecha anterior a hoy (D-30).
 export type SaleInput = { customerId?: string; businessDate?: string; businessDateReason?: string; saleDiscountPercent?: string; discountReason?: string; lines: LineInput[]; payments: ComponentInput[] };
-export type ConfirmSaleInput = SaleInput & { shiftId: string; idempotencyKey: string; quoteHash: string };
+/** F1.6: `sendTicketEmail` = el cliente pide el ticket por correo en el momento (no entra en el `quoteHash`). */
+export type ConfirmSaleInput = SaleInput & { shiftId: string; idempotencyKey: string; quoteHash: string; sendTicketEmail?: boolean };
 export type PaymentInput = { customerId?: string; shiftId: string; idempotencyKey: string; components: ComponentInput[]; allocations: { collectibleId: string; amount: string }[] };
 export interface QuoteLine { skuId:string; name:string; unit:'UNIT'|'KG'; quantity:string;unitPrice:string;discountPercent:string;discountAmount:string;netAmount:string;stockAvailable:string;stockAfter:string;negativeStock:boolean; discountSource:'CUSTOMER_LIST'|'MANUAL'|'SALE_MANUAL'|'CASH_POLICY'|'NONE'; }
 export type PaymentGroup = 'NONE'|'CASH_OR_TRANSFER'|'OTHER';

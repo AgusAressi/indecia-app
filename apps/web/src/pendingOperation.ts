@@ -50,6 +50,7 @@ const amount = text(/^-?[0-9]{1,15}(?:\.[0-9]{1,6})?$/);
 const date = text(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
 const token = text(KEY);
 const method = text(/^(?:CASH|TRANSFER|DEBIT|CREDIT|QR)$/);
+const flag: Rule = value => typeof value === 'boolean';
 const installments: Rule = value => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 999;
 type Shape = Record<string, Rule>;
 const object = (shape: Shape, required: string[] = []): Rule => value => {
@@ -62,7 +63,7 @@ const paymentItem = object({ method, accountId: id, amount, tendered: amount, in
 
 /** S-01 + S-02: rutas permitidas por tipo y, para cada una, las claves permitidas del cuerpo. */
 const ROUTES: Record<PendingKind, { path: RegExp; body: Rule | null }[]> = {
-  sale: [{ path: /^\/sales$/, body: object({ businessDate: date, saleDiscountPercent: amount, customerId: id, lines: list(object({ skuId: id, quantity: amount, manualDiscountPercent: amount }, ['skuId', 'quantity']), 100), payments: list(paymentItem, 10), quoteHash: token, shiftId: id, idempotencyKey: token }, ['lines', 'payments', 'quoteHash', 'shiftId', 'idempotencyKey']) }],
+  sale: [{ path: /^\/sales$/, body: object({ businessDate: date, saleDiscountPercent: amount, customerId: id, lines: list(object({ skuId: id, quantity: amount, manualDiscountPercent: amount }, ['skuId', 'quantity']), 100), payments: list(paymentItem, 10), quoteHash: token, shiftId: id, idempotencyKey: token, sendTicketEmail: flag }, ['lines', 'payments', 'quoteHash', 'shiftId', 'idempotencyKey']) }],
   payment: [{ path: /^\/payments$/, body: object({ customerId: id, shiftId: id, idempotencyKey: token, components: list(paymentItem, 10), allocations: list(object({ collectibleId: id, amount }, ['collectibleId', 'amount']), 200) }, ['shiftId', 'idempotencyKey', 'components', 'allocations']) }],
   cash: [
     { path: /^\/cash\/shifts\/opening-count$/, body: object({ accountId: id, openingCash: amount, idempotencyKey: token }, ['accountId', 'openingCash', 'idempotencyKey']) },

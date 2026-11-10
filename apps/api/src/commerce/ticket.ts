@@ -14,6 +14,32 @@ export function ticketNumber(sequence: bigint): string {
   // D-34: punto de venta 0002, para no repetir los números del histórico de Loguisoft (0001).
   return `0002-${sequence.toString().padStart(8,'0')}`;
 }
+/**
+ * F1.6 (RF-CLI-10): el ticket se encola solo si el cliente lo pide en el momento. El consentimiento para mensajes llega en
+ * F3.1. Sin un correo válido no hay a quién mandarlo.
+ */
+export function ticketEmailStatus(recipientValid: boolean, requested: boolean): 'PENDING' | 'NOT_REQUESTED' | 'NO_RECIPIENT' {
+  if (!recipientValid) return 'NO_RECIPIENT';
+  return requested ? 'PENDING' : 'NOT_REQUESTED';
+}
+/**
+ * F1.6 (D-022): el correo enmascarado para que el cliente confirme que es el suyo, sin mostrarlo entero en el mostrador.
+ * Primera letra del usuario + "•••". El dominio se muestra entero solo si es de un proveedor masivo (no identifica a
+ * nadie); un dominio propio o de trabajo identifica a la persona, así que se enmascara dejando su primera letra y el
+ * sufijo (`seguridad`, F1.6): "a•••@gmail.com", "a•••@e•••.com.ar". null si no hay un correo válido.
+ */
+const MASS_EMAIL_DOMAINS = new Set(['gmail.com', 'hotmail.com', 'hotmail.com.ar', 'outlook.com', 'outlook.com.ar', 'live.com', 'live.com.ar', 'yahoo.com', 'yahoo.com.ar', 'icloud.com']);
+export function maskEmail(value: string | null | undefined): string | null {
+  const email = value?.trim();
+  if (!validTicketEmail(email)) return null;
+  const at = email.lastIndexOf('@');
+  const local = email.slice(0, at), domain = email.slice(at + 1).toLowerCase();
+  const user = `${local.length > 1 ? local[0] : ''}•••`;
+  if (MASS_EMAIL_DOMAINS.has(domain)) return `${user}@${domain}`;
+  const labels = domain.split('.');
+  const keep = labels.length >= 3 && /^(?:com|org|net|gob|gov|edu|int)$/.test(labels[labels.length - 2]!) ? 2 : 1;
+  return `${user}@${domain[0]}•••.${labels.slice(-keep).join('.')}`;
+}
 export function validTicketEmail(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 254 && /^[^\s@<>,;:"\\]+@[^\s@<>,;:"\\]+\.[^\s@<>,;:"\\]+$/.test(value);
 }

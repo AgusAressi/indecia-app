@@ -45,11 +45,23 @@ test('MySQL: confirmación y ticket atómicos, correlativo, destinatario congela
       assert.equal((await readSales(scoped,{page:1,pageSize:25,number:first.sale.number},actor)).total,1,'Administración sí');
       await tx.person.update({where:{id:customer.personId},data:{name:'Nombre posterior',email:'posterior@example.com'}});
       const viewed:any=await store.ticket!(first.sale.id,actor);
-      assert.equal(viewed.ticket.customerName,marker);assert.equal(viewed.email.recipient,'fixture@example.com');assert.equal(viewed.email.configured,false);
+      assert.equal(viewed.ticket.customerName,marker);assert.equal(viewed.email.recipient,'f•••@e•••.com','El ticket muestra el correo enmascarado');assert.equal(viewed.email.configured,false);
+      // F1.6: sin pedido, el ticket no entra en la cola aunque el cliente tenga correo.
+      assert.equal((await tx.ticketEmail.findUniqueOrThrow({where:{saleId}})).status,'NOT_REQUESTED');assert.equal(viewed.email.status,'NOT_REQUESTED');
       const replay:any=await store.confirm(input,actor);assert.equal(replay.sale.id,first.sale.id);
+      // La misma clave con el pedido del correo es otro contenido: no se reutiliza la respuesta guardada.
+      await assert.rejects(()=>store.confirm({...input,sendTicketEmail:true},actor),{code:'IDEMPOTENCY_CONFLICT'});
       assert.equal(await tx.saleTicket.count({where:{saleId}}),1);assert.equal(await tx.ticketEmail.count({where:{saleId}}),1);
       const secondBody={...body,businessDate:'2000-01-02'},secondQuote=await store.quote(secondBody,actor);
-      const second:any=await store.confirm({...secondBody,shiftId:String(shift.id),idempotencyKey:`${marker}-second`,quoteHash:secondQuote.quoteHash},actor);
+      const second:any=await store.confirm({...secondBody,shiftId:String(shift.id),idempotencyKey:`${marker}-second`,quoteHash:secondQuote.quoteHash,sendTicketEmail:true},actor);
+      // F1.6: con el pedido en el momento, queda pendiente; la auditoría registra el pedido sin el correo (D-022).
+      assert.equal((await tx.ticketEmail.findUniqueOrThrow({where:{saleId:BigInt(second.sale.id)}})).status,'PENDING');
+      const secondAudit=await tx.auditEvent.findFirstOrThrow({where:{action:'sale.confirmed',entityId:second.sale.id}});
+      assert.equal((secondAudit.changes as any).ticketEmailRequested,true);assert.ok(!JSON.stringify(secondAudit.changes).includes('@'),'La auditoría no guarda el correo');
+      // Pedirlo después desde el ticket también funciona desde "no pedido", con el correo del cliente, auditado.
+      assert.deepEqual(await store.requestTicketEmail!(first.sale.id,{},actor),{status:'PENDING'});
+      assert.equal((await tx.ticketEmail.findUniqueOrThrow({where:{saleId}})).recipient,'fixture@example.com');
+      assert.equal(await tx.auditEvent.count({where:{action:'sale.ticket.email.queued',entityId:first.sale.id}}),1);
       assert.equal(BigInt(second.sale.number.slice(5)),BigInt(first.sale.number.slice(5))+1n);
       await assert.rejects(()=>store.ticket!(first.sale.id,{id:user.id+1n,role:{code:'SELLER'}}),{code:'TICKET_NOT_FOUND'});
       await store.requestTicketEmail!(first.sale.id,{recipient:'redirect@example.com'},actor);

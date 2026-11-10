@@ -1,6 +1,7 @@
 # 06 · Arquitectura y componentes
 
-> Estado: **v1.5 completo** · Responsable: Mati (D-011) · Versión: v1.5 (2026-11-10)
+> Estado: **v1.6 completo** · Responsable: Mati (D-011) · Versión: v1.6 (2026-11-10)
+> Cambios v1.5 → v1.6 (10/11/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 suma el ticket por email solo a pedido (RF-CLI-10, F1.6), porque el envío a todo cliente con email era una decisión del prototipo que el TP1 cambió. `sendTicketEmail` opcional en `POST /sales` (no en la vista previa, fuera del `quoteHash`, dentro de la idempotencia); `ticketEmailEnabled` en `GET /commerce/options`, porque el envío está apagado hasta configurarlo (D-29 (dudas)); `emailHint` (correo enmascarado, nunca el correo) en `GET /commerce/customers` (D-022); estados del ticket por email (4.6); rutas `GET /sales/{id}/ticket` y `POST /sales/{id}/ticket/email` en la tabla 4.2. El consentimiento para mensajes va en F3.1.
 > Cambios v1.4 → v1.5 (10/11/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 describe el contrato implementado en la Fase 1 del TP2. Convenciones del prototipo: `idempotencyKey` en el cuerpo, 400/409 con `{code, message}`, `quoteHash` y 409 `QUOTE_CHANGED` (D-4 (dudas)); rutas de caja con conteo a ciegas y cierre en dos pasos (F1.2, D-27 (dudas)); anulación de una venta pagada en un paso (F1.5, D-6 y D-42 (dudas)); reversión de un cobro solo con cuenta corriente y sin descuento por medio (D-47, D-50 y D-51 (dudas)); reglas de descuento por medio y parámetros (F1.4, D-5, D-40, D-43 y D-49 (dudas)); medios de pago con `amount`, `tendered` y `change` (F1.3, D-37 a D-39 (dudas)); consulta de ventas (4.5: D-34, D-36, D-44 y D-52 (dudas)); compras de la tanda 1 (D-11 (dudas)); pool de conexiones y reintento (D-53 (dudas)); recepción de la vendedora y fecha obligatoria en F2.2 (D-12 (dudas)); corrección de un turno confirmado; rutas reales de recepciones, pagos y gastos; cuerpo de error según el tipo (revisión del `revisor`). "(dudas)" = `docs/changes/2026-11-tp2-fase-0/dudas.md`, para no mezclarlas con D-001 a D-026.
 > Cambios v1.3 → v1.4 (Día 10, auditoría C, sesión conjunta): el destino del respaldo pasa de "a definir en `08`" a **Google Drive** (D-023) en la tabla de contexto y en el diagrama de despliegue.
 > Cambios v1.2 → v1.3 (red-team, sesión conjunta, con Mati presente): contingencia por red local a prioridad 2 (D-024, RT-22); costo mensual frente a Loguisoft (6.4, RT-09); permisos de migración unificados con `08` (RT-14); dueños de tablas sin módulo (RT-25); ajuste de stock (RT-10); lote opcional (RT-26).
@@ -284,7 +285,9 @@ Rol: **A** = Administrador (dueña) · **S** = Superadmin (Agus) · **V** = Vend
 | Compras | **Confirmar recepción** | `POST /procurement/receipts` (vínculo a factura: `PATCH /procurement/receipts/{id}/document`) | A S V | sí | **Hoy solo A S, con lote y vencimiento opcionales; la vendedora y la fecha obligatoria: F2.2 (D-12 (dudas)).** **Tanda 1:** recepción sin pedido y vínculo a factura; el vínculo a pedido va en la tanda 2 (D-11 (dudas)). Objetivo de F2.2: fecha obligatoria y no pasada; lote opcional, si falta se genera uno interno (RF-VTO-02); V no manda costo (RN-COM-04) |
 | Compras | Registrar pago o gasto | `POST /procurement/payments`, `POST /expenses` | A S | sí | Desde el celular también (RF-COM-13) |
 | Ventas | **Vista previa de venta** | `POST /sales/quote` | A S V | — | Devuelve precios, descuentos, total, `quoteHash`, cada medio con lo aplicado, lo entregado y el vuelto, `changeWarning`, `paymentMethodRule` y advertencias de stock (4.4) |
-| Ventas | **Confirmar venta** | `POST /sales` | A S V | sí | `shiftId`, `idempotencyKey` y `quoteHash` obligatorios. Fecha del comprobante por rol (D-30 (dudas)): V hoy o ayer con motivo; A S cualquier fecha no futura, con motivo si no es hoy; nunca en un mes ya pasado al contador (409 `SALE_MONTH_EXPORTED`). Ver 4.4 |
+| Ventas | **Confirmar venta** | `POST /sales` | A S V | sí | `shiftId`, `idempotencyKey` y `quoteHash` obligatorios. Fecha del comprobante por rol (D-30 (dudas)): V hoy o ayer con motivo; A S cualquier fecha no futura, con motivo si no es hoy; nunca en un mes ya pasado al contador (409 `SALE_MONTH_EXPORTED`). `sendTicketEmail` opcional (4.6). Ver 4.4 |
+| Ventas | Ver el ticket | `GET /sales/{id}/ticket` | A S V (V: las propias registradas hoy) | — | Devuelve el ticket guardado, `cancelledAt` y `email` (`recipient` **enmascarado**, `status`, `sentAt`, `configured`). Si no existe o V no puede verlo, 404 `TICKET_NOT_FOUND` (4.6) |
+| Ventas | Pedir el ticket por email después | `POST /sales/{id}/ticket/email` | A S V (V: las propias registradas hoy) | — (repetirlo no duplica) | `recipient` y `retry` opcionales (4.6). Venta anulada o fuera del alcance de V: 404 `TICKET_NOT_FOUND`; correo inválido: 400 `EMAIL_RECIPIENT_REQUIRED`; envío incierto sin `retry: true`: 409 `EMAIL_UNCERTAIN`. Auditado sin el correo |
 | Ventas | Cobrar (incluye ventas anteriores) | `POST /payments` | A S V | sí | No supera el saldo (RF-COB-02); medios con `amount`, `tendered` y `change` (4.4, RF-COB-03) |
 | Ventas | Consultar ventas | `GET /sales`, `GET /sales/{id}` | A S V (V: las propias registradas hoy) | — | Ver 4.5 |
 | Ventas | **Anular venta** | `POST /sales/{id}/cancel` | A S | sí | **Un paso** (F1.5, D-6 (dudas)): revierte los cobros vigentes y anula en una sola transacción, con `reason`. 409 `PAYMENT_SHARED_WITH_OTHER_SALES` si un cobro también pagó otras ventas o saldos iniciales: se revierte ese cobro primero (D-42 (dudas)); 409 `PAYMENT_ALREADY_SETTLED` si ya tiene acreditaciones de Payway (M-13) |
@@ -300,6 +303,8 @@ Rol: **A** = Administrador (dueña) · **S** = Superadmin (Agus) · **V** = Vend
 | Caja | Traslado entre cuentas, ajuste de un turno | `POST /cash/transfers`, `POST /cash/shifts/{id}/adjustments` | A S | sí | Con `reason`, auditado (RF-CAJ-02/03) |
 | Caja | Corregir un turno confirmado | `POST /cash/shifts/{id}/corrections` | A S | sí | `amount`, `reason`, `shiftId` opcional. La compensación va al turno abierto de la caja o, si no hay, queda sin turno; el ajuste referencia el turno corregido (RF-CAJ-03, M-14) |
 | Clientes | Buscar cliente (nombre o DNI) | `GET /clientes?q=` | A S V | — | — |
+| Ventas | Clientes para la venta | `GET /commerce/customers?q=` | A S V | — | Hasta 50 activos, por nombre. Cada uno con `emailHint`, el correo **enmascarado** o `null` si no tiene uno válido: el dominio entero solo si es de un proveedor masivo (`a•••@gmail.com`); uno propio o de trabajo también se enmascara (`a•••@e•••.com.ar`); **nunca el correo** (F1.6, D-022) |
+| Ventas | Opciones de cobro | `GET /commerce/options` | A S V | — | Cuentas y medios habilitados, y `ticketEmailEnabled`: si el envío por email está activo (D-29 (dudas)) |
 | Clientes | Preferencias del cliente | `GET /clientes/{id}/preferencias` | A S V | — | Etiquetas, habituales, aptos; **sin importes** para V (RF-CLI-07) |
 | Clientes | Confirmar o rechazar etiqueta sugerida | `POST /clientes/{id}/sugerencias/{s}/decision` | A S V | — | Nunca automática (RN-CLI-01) |
 | Payway | Subir liquidación | `POST /payway/liquidaciones` (archivo) | A S | sí (por identidad de liquidación) | Ver 5.2 |
@@ -360,7 +365,7 @@ Respuesta (resumida):
 - Si el mismo pedido llega dos veces con la misma clave, la segunda respuesta es la misma venta, no una nueva.
 - **Opcionales del cuerpo:** `customerId`; `businessDate` y `businessDateReason` (fecha anterior, D-30 (dudas));
   `manualDiscountPercent` por renglón, `saleDiscountPercent` a toda la venta y `discountReason` (RF-PRE-04: tope
-  de la vendedora, D-40 (dudas)).
+  de la vendedora, D-40 (dudas)); `sendTicketEmail` (4.6).
 
 **Medios de pago (F1.3, RF-COB-03; igual en `POST /payments`):**
 - Cada medio lleva `method`, `accountId` y `amount` (**lo aplicado**). En efectivo, además, `tendered` (**lo
@@ -389,6 +394,32 @@ Respuesta (resumida):
 - **Renglones** (`GET /sales` y `GET /sales/{id}`): cada uno suma `discountAmount` = cantidad × precio − neto, con los
   importes en notación fija, para mostrar 2 decimales que cierran con el total (F1.1).
 - Paginado con `page` y `pageSize` (hasta 100).
+
+### 4.6 Ticket por email solo a pedido (RF-CLI-10, F1.6)
+- **`sendTicketEmail`** en `POST /sales`: opcional, **booleano de verdad** (`"true"` como texto da 400). No va en
+  `POST /sales/quote` (ahí da 400) ni entra en el `quoteHash`, pero **sí en la idempotencia**: la misma clave con otro valor es
+  409 `IDEMPOTENCY_CONFLICT`. Si es `true`, la auditoría de la venta lo registra (`ticketEmailRequested`), sin el correo.
+- La pantalla muestra la casilla "Enviar el ticket por email", sin marcar, solo si `ticketEmailEnabled` es `true` y el
+  cliente tiene `emailHint`. Mientras el envío esté apagado (D-29 (dudas)), el ticket avisa que todavía no está activo.
+- **Estado del ticket por email** (`email.status` de `GET /sales/{id}/ticket`):
+
+| Estado | Significa |
+|---|---|
+| `PENDING` | Pedido; espera el envío |
+| `NOT_REQUESTED` | El cliente tiene correo válido pero no lo pidió |
+| `NO_RECIPIENT` | Sin correo válido (gana sobre el pedido) |
+| `SENDING` | Enviándose |
+| `SENT` | Enviado (`sentAt`) |
+| `FAILED` | El servidor de correo lo rechazó |
+| `UNKNOWN` | No se sabe si salió; reintentar exige `retry: true` |
+
+- **`POST /sales/{id}/ticket/email`** lo pide después, con `recipient` opcional (si no, el correo del cliente). Si ya
+  está `PENDING`, `SENDING` o `SENT`, devuelve ese estado sin tocar nada. Si no, queda `PENDING` y se audita
+  (`sale.ticket.email.queued`, con el estado anterior y si cambió el correo, sin el correo).
+- **Migración** `202611100001_ticket_email_not_requested`: los `PENDING` que nadie pidió pasan a `NOT_REQUESTED`. Se
+  respetan los pedidos desde el ticket (`sale.ticket.email.queued`) y al confirmar (`sale.confirmed` con
+  `ticketEmailRequested`). Control previo y posterior: `docs/changes/2026-11-ticket-email/precheck.sql`.
+- El **consentimiento** para mensajes (la otra vía de RF-CLI-10) se implementa en **F3.1**.
 
 ## 5. Integraciones y límites de confianza
 

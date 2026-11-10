@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { PrismaClient } from '@prisma/client';
 import { calculateQuote } from '../src/commerce/calculation.js';
-import { ticketNumber, validTicketEmail, makeTicket, ticketEmailContent, ticketDisplayTotals, type Ticket } from '../src/commerce/ticket.js';
+import { ticketNumber, validTicketEmail, makeTicket, ticketEmailContent, ticketDisplayTotals, ticketEmailStatus, maskEmail, type Ticket } from '../src/commerce/ticket.js';
 import { createTicketMailer, mailFailure, ticketEmailWorker } from '../src/commerce/ticket-mail.js';
 
 function fixture(): Ticket {
@@ -102,4 +102,22 @@ test('RF-COB-03: ticket y correo muestran entregó y vuelto en efectivo', () => 
   const exact = makeTicket({ id: 2n, number: '0001-00000002', businessDate: new Date('2026-11-08T00:00:00Z'), createdAt: new Date('2026-11-08T12:00:00Z') }, 'Consumidor final', calculateQuote(exactInput, skus, '0', '0'), exactInput);
   assert.deepEqual(exact.payments, [{ method: 'CASH', amount: '12345.00' }]);
   assert.doesNotMatch(ticketEmailContent(exact).text, /vuelto/);
+});
+
+// F1.6 (RF-CLI-10): el ticket se encola solo a pedido; el consentimiento llega en F3.1.
+test('F1.6: el ticket por email se encola solo si se pidió y hay un correo válido', () => {
+  assert.equal(ticketEmailStatus(true, true), 'PENDING');
+  assert.equal(ticketEmailStatus(true, false), 'NOT_REQUESTED');
+  assert.equal(ticketEmailStatus(false, true), 'NO_RECIPIENT');
+  assert.equal(ticketEmailStatus(false, false), 'NO_RECIPIENT');
+});
+test('F1.6 (D-022): el correo se muestra enmascarado para confirmarlo sin revelarlo', () => {
+  assert.equal(maskEmail('ana.perez@gmail.com'), 'a•••@gmail.com');
+  assert.equal(maskEmail('Ana@Hotmail.com.ar'), 'A•••@hotmail.com.ar');
+  // Un dominio propio o de trabajo identifica a la persona: se enmascara dejando su primera letra y el sufijo.
+  assert.equal(maskEmail('ana@estudio-garcia.com.ar'), 'a•••@e•••.com.ar');
+  assert.equal(maskEmail('juan@juanperez.com'), 'j•••@j•••.com');
+  assert.equal(maskEmail('ana@mail.empresa.com'), 'a•••@m•••.com');
+  assert.equal(maskEmail(' x@example.com '), '•••@e•••.com', 'Un usuario de una letra no se muestra');
+  for (const value of [null, undefined, '', 'sin-arroba', 'a@b.com,c@d.com']) assert.equal(maskEmail(value), null);
 });

@@ -49,6 +49,10 @@ test('ADMIN y SELLER: la ruta de cotización acepta fecha pasada con motivo y de
    assert.equal(result.statusCode,200);assert.equal(result.json().lines[0].discountPercent,'12');
    for(const fields of [{businessDate:20200101},{saleDiscountPercent:12},{businessDate:'2099-01-01'},{businessDate:'2026-02-30'},{saleDiscountPercent:'101'}]) assert.equal((await app.inject({method:'POST',url:'/sales/quote',headers:auth.headers,payload:{...payload,...fields}})).statusCode,400);
    assert.equal((await app.inject({method:'POST',url:'/sales',headers:auth.headers,payload:{...payload,shiftId:'1',idempotencyKey:'date-discount-123',quoteHash:result.json().quoteHash}})).statusCode,200);
+   // F1.6: el pedido del ticket por correo va al confirmar (booleano), nunca en la vista previa.
+   assert.equal((await app.inject({method:'POST',url:'/sales',headers:auth.headers,payload:{...payload,shiftId:'1',idempotencyKey:'ticket-email-123',quoteHash:result.json().quoteHash,sendTicketEmail:true}})).statusCode,200);
+   assert.equal((await app.inject({method:'POST',url:'/sales',headers:auth.headers,payload:{...payload,shiftId:'1',idempotencyKey:'ticket-email-124',quoteHash:result.json().quoteHash,sendTicketEmail:'true'}})).statusCode,400);
+   assert.equal((await app.inject({method:'POST',url:'/sales/quote',headers:auth.headers,payload:{...payload,sendTicketEmail:true}})).statusCode,400);
   } finally {await app.close();}
  }
 });

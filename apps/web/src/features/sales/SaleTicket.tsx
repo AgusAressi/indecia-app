@@ -4,6 +4,7 @@ import { Brand } from '../../Brand';
 import { errorMessage, request } from '../../api';
 import { Button } from '../../ui';
 import { salesDate, salesMoney, displayTotals, showRounding } from './salesPresentation';
+import { ticketEmailBody, ticketEmailView } from './ticketEmail';
 import './ticket.css';
 
 export type Ticket = {
@@ -39,14 +40,22 @@ export function SaleTicketScreen({saleId,initialTicket,csrfToken,onExpired,onNew
     async function load(){try{const data=await request<TicketResult>(`/sales/${encodeURIComponent(saleId)}/ticket`,{signal:controller.signal});if(controller.signal.aborted)return;setResult(data);setError('');if(data.email.configured&&['PENDING','SENDING'].includes(data.email.status))timer=setTimeout(()=>{void load();},5000);}catch(failure){if(!controller.signal.aborted){expired.current(failure);setError(errorMessage(failure));}}}
     void load();return()=>{controller.abort();clearTimeout(timer);};
   },[saleId,refresh]);
-  async function queue(event?:FormEvent){event?.preventDefault();if(busy)return;setBusy(true);setError('');try{await request(`/sales/${encodeURIComponent(saleId)}/ticket/email`,{method:'POST',csrfToken,body:{...(recipient.trim()?{recipient:recipient.trim()}:{}),...(result?.email.status==='UNKNOWN'?{retry:true}:{})}});setRefresh(value=>value+1);}catch(failure){onExpired(failure);setError(errorMessage(failure));}finally{setBusy(false);}}
+  // F1.6: sin `recipient` (useRecipient=false) el servidor usa el correo del cliente.
+  async function queue(event?:FormEvent,useRecipient=true){event?.preventDefault();if(busy||!result)return;setBusy(true);setError('');try{await request(`/sales/${encodeURIComponent(saleId)}/ticket/email`,{method:'POST',csrfToken,body:ticketEmailBody(result.email.status,useRecipient?recipient:'')});setRecipient('');setRefresh(value=>value+1);}catch(failure){onExpired(failure);setError(errorMessage(failure));}finally{setBusy(false);}}
   const ticket=initialTicket??result?.ticket,email=result?.email;
   return <div className="sale-ticket-screen"><div className="sale-ticket-toolbar"><span>{result?.cancelledAt?'Comprobante anulado':'Compra registrada'}</span><div>{onBack&&<Button onClick={onBack}>Volver a ventas</Button>}<Button variant="primary" onClick={onNewSale}><Plus size={16} aria-hidden="true"/>Nueva venta</Button></div></div>
     {ticket?<TicketPaper ticket={ticket} cancelled={!!result?.cancelledAt}/>:<p role="status">Cargando el ticket…</p>}
     {error&&<p className="error-message" role="alert">{error}</p>}
     {!result?.cancelledAt&&<section className="sale-ticket-email" aria-label="Resumen por correo"><Mail size={20} aria-hidden="true"/><div><h2>Tu resumen por correo</h2>{!email?<p>Consultando el envío…</p>:<>
-      {email.status==='SENT'?<p role="status">Resumen enviado a <strong>{email.recipient}</strong>.</p>:email.status==='NO_RECIPIENT'?<><p>Ingresá un correo para recibir este ticket. No cambia los datos del cliente.</p><form onSubmit={event=>void queue(event)}><label className="sr-only" htmlFor="ticket-recipient">Correo para este ticket</label><input id="ticket-recipient" type="email" value={recipient} onChange={event=>setRecipient(event.target.value)} maxLength={254} required placeholder="nombre@correo.com" disabled={busy}/><Button type="submit" disabled={busy}>{busy?'Guardando…':email.configured?'Enviar resumen':'Guardar correo'}</Button></form></>:email.status==='UNKNOWN'?<><p>La venta está confirmada. No pudimos verificar si el correo llegó a <strong>{email.recipient}</strong>. Revisá antes de reintentar; podría llegar duplicado.</p><Button disabled={busy} onClick={()=>void queue()}>Reintentar envío</Button></>:email.status==='FAILED'?<><p>La venta está confirmada. No se pudo enviar el resumen a <strong>{email.recipient}</strong>.</p><Button disabled={busy} onClick={()=>void queue()}>Reintentar envío</Button></>:<p role="status">{email.configured?'Preparando el envío a ':'Resumen pendiente para '}<strong>{email.recipient}</strong>.</p>}
-      {!email.configured&&email.status!=='SENT'&&<p className="sale-ticket-email-note">El envío automático todavía no está habilitado. La venta ya está registrada.</p>}
+      {(()=>{const view=ticketEmailView(email);switch(view.kind){
+        case 'sent':return <p role="status">Resumen enviado a <strong>{email.recipient}</strong>.</p>;
+        case 'disabled':return <p className="sale-ticket-email-note" role="status">{view.text}</p>;
+        case 'notRequested':return <><p role="status">{view.text}</p>{email.recipient&&<p>Correo del cliente: <strong>{email.recipient}</strong>. Confirmá con el cliente que es el suyo.</p>}<Button variant="primary" disabled={busy} onClick={()=>void queue(undefined,false)}><Mail size={16} aria-hidden="true"/>{busy?'Pidiendo el envío…':'Enviar el ticket por email'}</Button><p>¿Prefiere otro correo? Se usa solo para este ticket; no cambia los datos del cliente.</p><form onSubmit={event=>void queue(event)}><label className="sr-only" htmlFor="ticket-recipient">Otro correo para este ticket</label><input id="ticket-recipient" type="email" value={recipient} onChange={event=>setRecipient(event.target.value)} maxLength={254} required placeholder="nombre@correo.com" disabled={busy}/><Button type="submit" disabled={busy}>{busy?'Guardando…':'Enviar a este correo'}</Button></form></>;
+        case 'noRecipient':return <><p>{view.text}</p><form onSubmit={event=>void queue(event)}><label className="sr-only" htmlFor="ticket-recipient">Correo para este ticket</label><input id="ticket-recipient" type="email" value={recipient} onChange={event=>setRecipient(event.target.value)} maxLength={254} required placeholder="nombre@correo.com" disabled={busy}/><Button type="submit" disabled={busy}>{busy?'Guardando…':'Enviar resumen'}</Button></form></>;
+        case 'unknown':return <><p>La venta está confirmada. No pudimos verificar si el correo llegó a <strong>{email.recipient}</strong>. Revisá antes de reintentar; podría llegar duplicado.</p><Button disabled={busy} onClick={()=>void queue()}>Reintentar envío</Button></>;
+        case 'failed':return <><p>La venta está confirmada. No se pudo enviar el resumen a <strong>{email.recipient}</strong>.</p><Button disabled={busy} onClick={()=>void queue()}>Reintentar envío</Button></>;
+        default:return <p role="status">Preparando el envío a <strong>{email.recipient}</strong>.</p>;
+      }})()}
     </>}</div>{error&&<Button size="sm" aria-label="Actualizar estado del correo" onClick={()=>setRefresh(value=>value+1)}><RefreshCw size={16}/></Button>}</section>}
   </div>;
 }
