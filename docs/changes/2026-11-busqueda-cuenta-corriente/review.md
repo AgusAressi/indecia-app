@@ -16,10 +16,18 @@
   - cambiar el medio de pago quita el modo (obs. 3).
 - **D-42:** el mensaje dice "otras ventas o saldos iniciales".
 
-## Pendiente
-**Búsqueda en el histórico de Loguisoft:** sigue pidiendo período hasta que Agus confirme en el local los puntos de venta de `HistoricalSale`:
-- si hay uno solo (0001), número exacto con ese punto;
-- si hay más, número exacto en cada punto existente.
+## Búsqueda en el histórico de Loguisoft
+- **Dato de Agus (09/11/2026, consulta en el local):** `HistoricalSale` tiene un solo punto de venta, `0001`, con 385 ventas. Se confirma el supuesto.
+- **Qué hace:** sin período, administración busca el número exacto sobre el índice único `(source, number)`. Sin punto de venta, usa `0001` (`ARCHIVE_POINT_OF_SALE`).
+  - `1234`, `1-1234` y `0001-00001234` dan el mismo comprobante.
+  - Ignora los demás filtros y avisa cuáles (D-52).
+  - La vendedora sigue sin acceso al histórico (403).
+- **Tests:** `sales-query.test.ts` y `sales-history-db.test.ts` (MySQL, con datos ficticios en una transacción que se deshace):
+  - las tres formas encuentran la misma venta;
+  - con filtros que no coinciden, aparece igual;
+  - un número inexistente no trae nada, y un número `2-…` (del sistema) no aparece en el histórico;
+  - la vendedora recibe 403.
+- **Ojo:** el CI no corre los tests de MySQL (`TICKET_DB_TEST` y `SALES_HISTORY_DB_TEST`). Se corren en la verificación local, contra `indecia-test-db`.
 
 ## Tests
 - **API:**
@@ -58,6 +66,6 @@
 - **`revisor`:** aprobado, sin bloqueantes.
   - Confirmó que la vendedora no puede salir de su alcance: ni con `source`, ni con período parcial, ni con un rol leído del cliente.
   - Aplicadas: la obs. 6 (el aviso se calcula una vez) y la obs. 7 (`ignoredFilters` tipado igual en la API y la web).
-  - **Pregunta para Agus (obs. 8):** cuando se ignoran filtros, los campos siguen cargados y solo aparece el aviso. ¿Se muestran además como desactivados?
+  - **Obs. 8, decisión de Agus (09/11):** mientras la búsqueda sea exacta (número completo, sin Desde ni Hasta), cliente, vendedor y estado se ven desactivados, sin borrar lo cargado. Al volver a una búsqueda parcial, se reactivan con sus valores. El aviso se mantiene (`exactSalesSearch`, con test).
 - **Verificación:** typecheck; `npm test` (API 124, web 47); build; los 5 `verify-*.mjs` y los 2 tests de MySQL.
 - **Navegador:** "1" con cliente y vendedor que no coinciden encuentra 0002-00000001, con el aviso "no se aplicaron los filtros de cliente y vendedor".

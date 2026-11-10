@@ -95,8 +95,10 @@ test('D-44: administración sin período busca el número exacto; lo demás sigu
   // Con período, la búsqueda parcial sigue como antes.
   const partial = salesScope({ ...query, number: '1234', from: '2026-11-01', to: '2026-11-30' }, admin);
   assert.equal(partial.exactNumber, undefined); assert.equal(partial.number, '1234');
-  // El histórico sigue pidiendo período hasta confirmar sus puntos de venta.
-  assert.throws(() => salesScope({ ...query, source: 'archive', number: '1234' }, admin), { code: 'SALES_PERIOD_REQUIRED' });
+  // Histórico (punto de venta único 0001, confirmado por Agus): número exacto sin período; la vendedora nunca.
+  for (const typed of ['1234', '1-1234', '0001-00001234']) { const archive = salesScope({ ...query, source: 'archive', number: typed }, admin); assert.deepEqual([archive.source, archive.exactNumber], ['archive', '0001-00001234'], typed); }
+  assert.throws(() => salesScope({ ...query, source: 'archive', number: 'abc' }, admin), { code: 'SALES_PERIOD_REQUIRED' });
+  assert.throws(() => salesScope({ ...query, source: 'archive', number: '1234' }, seller), { statusCode: 403 });
   // La vendedora no cambia: su día, aunque escriba un número completo.
   const own = salesScope({ ...query, number: '0002-00001234' }, seller, '2026-11-08');
   assert.equal(own.from, '2026-11-08'); assert.equal(own.exactNumber, undefined); assert.equal(own.number, '0002-00001234');

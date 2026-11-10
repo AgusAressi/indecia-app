@@ -4,7 +4,7 @@ import type { Session } from './api';
 import { Sales as SaleEditor } from './Commerce';
 import { Badge, Button, Modal, ModuleHeader, RecordTable, type ColumnDef } from './ui';
 import type { SaleRow, SalesFilters, SalesSource } from './features/sales/salesApi';
-import { businessToday, currentSalesWeek, exactSaleNumber, ignoredFiltersText, initialSalesFilters, salesDate, salesPeriodOptional, salesMoney, displayTotals, showRounding } from './features/sales/salesPresentation';
+import { businessToday, currentSalesWeek, exactSaleNumber, exactSalesSearch, ignoredFiltersText, initialSalesFilters, salesPointOfSale, salesDate, salesPeriodOptional, salesMoney, displayTotals, showRounding } from './features/sales/salesPresentation';
 import { useSaleCancellation, useSales } from './features/sales/useSales';
 import { cancellationResultText, cancellationSummary } from './features/sales/saleRules';
 import './sales.css';
@@ -35,6 +35,8 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey, 
   const mayCancel = session.permissions.includes('sales.correct');
   const pages = sales.data ? Math.max(1, Math.ceil(sales.data.total / 25)) : null;
   const periodOptional = salesPeriodOptional(draft, seller);
+  // D-52: en la búsqueda exacta, cliente, vendedor y estado no se aplican: se ven desactivados y conservan lo cargado.
+  const exactSearch = exactSalesSearch(draft, seller);
   const ignoredNotice = ignoredFiltersText(sales.data?.ignoredFilters);
 
   function search(event: FormEvent) { event.preventDefault(); if (cancellation.pending) return; setFilters({ ...draft }); setPage(1); setSelected(null); setNotice(''); }
@@ -83,12 +85,12 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey, 
         <div className="sales-filter-grid">
           <div><label htmlFor="sales-from">Desde</label><input id="sales-from" type="date" required={!periodOptional} min="1000-01-01" max={draft.to || undefined} value={draft.from} disabled={seller} onChange={e => setDraft({ ...draft, from: e.target.value })} /></div>
           <div><label htmlFor="sales-to">Hasta</label><input id="sales-to" type="date" required={!periodOptional} min={draft.from || '1000-01-01'} value={draft.to} disabled={seller} onChange={e => setDraft({ ...draft, to: e.target.value })} /></div>
-          <div><label htmlFor="sales-state">Estado</label><select id="sales-state" value={draft.state} onChange={e => setDraft({ ...draft, state: e.target.value as SalesFilters['state'] })}><option value="all">Todos</option><option value="active">Finalizadas</option><option value="cancelled">Anuladas</option></select></div>
-          <div><label htmlFor="sales-number">Comprobante</label><input id="sales-number" placeholder="Número o parte del número" aria-describedby={!seller && draft.source === 'system' ? 'sales-number-hint' : undefined} maxLength={60} value={draft.number} onChange={e => setDraft({ ...draft, number: e.target.value })} /></div>
-          <div className="sales-filter-customer"><label htmlFor="sales-customer">Cliente</label><input id="sales-customer" placeholder="Nombre del cliente" maxLength={191} value={draft.customer} onChange={e => setDraft({ ...draft, customer: e.target.value })} /></div>
-          {!seller && <div className="sales-filter-seller"><label htmlFor="sales-seller">Vendedor</label><input id="sales-seller" placeholder="Nombre del vendedor" maxLength={191} value={draft.seller} onChange={e => setDraft({ ...draft, seller: e.target.value })} /></div>}
+          <div><label htmlFor="sales-state">Estado</label><select id="sales-state" value={draft.state} disabled={exactSearch} title={exactSearch ? 'No se aplica en la búsqueda por número completo' : undefined} aria-describedby={exactSearch ? 'sales-number-hint' : undefined} onChange={e => setDraft({ ...draft, state: e.target.value as SalesFilters['state'] })}><option value="all">Todos</option><option value="active">Finalizadas</option><option value="cancelled">Anuladas</option></select></div>
+          <div><label htmlFor="sales-number">Comprobante</label><input id="sales-number" placeholder="Número o parte del número" aria-describedby={!seller ? 'sales-number-hint' : undefined} maxLength={60} value={draft.number} onChange={e => setDraft({ ...draft, number: e.target.value })} /></div>
+          <div className="sales-filter-customer"><label htmlFor="sales-customer">Cliente</label><input id="sales-customer" placeholder="Nombre del cliente" maxLength={191} value={draft.customer} disabled={exactSearch} title={exactSearch ? 'No se aplica en la búsqueda por número completo' : undefined} aria-describedby={exactSearch ? 'sales-number-hint' : undefined} onChange={e => setDraft({ ...draft, customer: e.target.value })} /></div>
+          {!seller && <div className="sales-filter-seller"><label htmlFor="sales-seller">Vendedor</label><input id="sales-seller" placeholder="Nombre del vendedor" maxLength={191} value={draft.seller} disabled={exactSearch} title={exactSearch ? 'No se aplica en la búsqueda por número completo' : undefined} aria-describedby={exactSearch ? 'sales-number-hint' : undefined} onChange={e => setDraft({ ...draft, seller: e.target.value })} /></div>}
         </div>
-        {!seller && draft.source === 'system' && <p id="sales-number-hint" className="sales-hint">Para buscar un comprobante de cualquier fecha, escribí el número completo (por ejemplo 1234 o 0002-00001234) y dejá vacíos Desde y Hasta. Parte de un número se busca dentro del período.</p>}
+        {!seller && <p id="sales-number-hint" className="sales-hint">Para buscar un comprobante de cualquier fecha, escribí el número completo (por ejemplo 1234 o {salesPointOfSale(draft.source)}-00001234) y dejá vacíos Desde y Hasta. Parte de un número se busca dentro del período.</p>}
         <div className="sales-filter-actions"><div className="sales-presets">
           {periodOptional && <Button size="sm" variant="tertiary" onClick={() => setDraft({ ...draft, from: '', to: '' })}>Cualquier fecha</Button>}
           {!seller && <><Button size="sm" variant="tertiary" onClick={() => preset('today')}>Hoy</Button><Button size="sm" variant="tertiary" onClick={() => preset('week')}>Esta semana</Button><Button size="sm" variant="tertiary" onClick={() => preset('month')}>Este mes</Button></>}
@@ -100,7 +102,7 @@ function SalesList({ session, onExpired, onPendingChange, onCreate, refreshKey, 
       <dl className="sales-summary" aria-label="Totales del período"><div><dt>Finalizadas{summary ? ` (${summary.activeCount})` : ''}</dt><dd>{summary ? salesMoney(summary.activeTotal) : '—'}</dd></div><div><dt>Anuladas{summary ? ` (${summary.cancelledCount})` : ''}</dt><dd>{summary ? salesMoney(summary.cancelledTotal) : '—'}</dd></div><div><dt>{filters.source === 'archive' ? 'Pendiente informado' : 'Saldo pendiente'}</dt><dd>{summary ? salesMoney(summary.pendingTotal) : '—'}</dd></div><div className="sales-summary-total"><dt>Total de ventas vigentes</dt><dd>{summary ? salesMoney(summary.activeTotal) : '—'}</dd></div></dl>
       <p className="sales-summary-help">Totales de todos los resultados filtrados, no solo de esta página. Las anuladas se muestran por separado.</p>
     </div>
-    <div className="sales-applied"><p>{filters.source === 'archive' ? 'Histórico Loguisoft' : 'Ventas del sistema'} <span>· {filters.from || filters.to ? `${salesDate(filters.from)} al ${salesDate(filters.to)}` : `cualquier fecha, comprobante ${exactSaleNumber(filters.number) ?? filters.number}`}</span></p>{seller && <span>Solo tus ventas de hoy</span>}</div>
+    <div className="sales-applied"><p>{filters.source === 'archive' ? 'Histórico Loguisoft' : 'Ventas del sistema'} <span>· {filters.from || filters.to ? `${salesDate(filters.from)} al ${salesDate(filters.to)}` : `cualquier fecha, comprobante ${exactSaleNumber(filters.number, salesPointOfSale(filters.source)) ?? filters.number}`}</span></p>{seller && <span>Solo tus ventas de hoy</span>}</div>
     {ignoredNotice && <p className="sales-hint" role="status">{ignoredNotice}</p>}
     {filters.source === 'archive' && <p className="sales-archive-note">Archivo de consulta importado de Loguisoft. No incluye productos vendidos ni genera movimientos de stock, caja o cuenta corriente. Los pendientes son informativos.</p>}
     {sales.error && <p className="error-message" role="alert">{sales.error}</p>}{notice && <p className="message" role="status">{notice}</p>}

@@ -12,9 +12,11 @@ const MAX_PERIOD_DAYS = 366;
 type SalesFilterName = 'customer' | 'seller' | 'state';
 /** Punto de venta de las ventas del sistema (D-34). */
 export const SYSTEM_POINT_OF_SALE = '0002';
+/** Punto de venta del histórico de Loguisoft: uno solo, confirmado por Agus en el local (385 ventas). */
+export const ARCHIVE_POINT_OF_SALE = '0001';
 /**
  * D-44: "1234", "2-1234" y "0002-00001234" son el mismo comprobante. Completa con ceros y, si falta, usa el punto de venta
- * dado (la pantalla repite esta regla en `exactSaleNumber`, apps/web/src/features/sales/salesPresentation.ts). Devuelve null si no tiene la forma de un número de comprobante (entonces solo vale la búsqueda parcial con período).
+ * dado (la pantalla repite esta regla y los puntos de venta en `exactSaleNumber` y `salesPointOfSale`, apps/web/src/features/sales/salesPresentation.ts). Devuelve null si no tiene la forma de un número de comprobante (entonces solo vale la búsqueda parcial con período).
  */
 export function normalizeSaleNumber(value: string | undefined, pointOfSale: string): string | null {
   const match = /^(?:(\d{1,4})-)?(\d{1,8})$/.exec(value?.trim() ?? '');
@@ -27,14 +29,15 @@ export function salesScope(query: SalesQuery, actor: Actor, today = businessDate
   if (actor.role.code === 'SELLER' && query.source === 'archive') throw new CommerceError(403, 'FORBIDDEN', 'El histórico externo es exclusivo de administración.');
   // D-36: administración consulta siempre un período acotado (hasta un año), así los totales nunca recorren toda la tabla.
   if (actor.role.code !== 'SELLER') {
-    // D-44: sin período, solo la coincidencia exacta de un comprobante (sobre el índice único de Sale.number).
-    // El histórico de Loguisoft sigue pidiendo período hasta confirmar sus puntos de venta.
-    const exactNumber = !query.from && !query.to && (query.source ?? 'system') === 'system' ? normalizeSaleNumber(query.number, SYSTEM_POINT_OF_SALE) : null;
+    // D-44: sin período, solo la coincidencia exacta de un comprobante, sobre el índice único de Sale.number o, en el
+    // histórico, de HistoricalSale (source, number). Sin punto de venta: 0002 en el sistema y 0001 en el histórico.
+    const source = query.source ?? 'system';
+    const exactNumber = !query.from && !query.to ? normalizeSaleNumber(query.number, source === 'archive' ? ARCHIVE_POINT_OF_SALE : SYSTEM_POINT_OF_SALE) : null;
     // D-52: la búsqueda exacta ignora los demás filtros (cliente, vendedor, estado), así el comprobante aparece igual.
     // Solo es para administración: la vendedora nunca llega acá y sigue con su alcance (lo suyo de hoy).
     if (exactNumber) {
       const ignoredFilters: SalesFilterName[] = [...(query.customer?.trim() ? ['customer' as const] : []), ...(query.seller?.trim() ? ['seller' as const] : []), ...(query.state && query.state !== 'all' ? ['state' as const] : [])];
-      return { ...query, number: undefined, customer: undefined, seller: undefined, exactNumber, ignoredFilters, source: 'system' as const, state: 'all' as const, ownSellerId: undefined };
+      return { ...query, number: undefined, customer: undefined, seller: undefined, exactNumber, ignoredFilters, source, state: 'all' as const, ownSellerId: undefined };
     }
     if (!query.from || !query.to) throw new CommerceError(400, 'SALES_PERIOD_REQUIRED', 'Elegí el período de consulta (desde y hasta). Sin período solo se busca un número de comprobante completo, por ejemplo 0002-00001234 o 1234.');
     const days = (Date.parse(`${query.to}T00:00:00Z`) - Date.parse(`${query.from}T00:00:00Z`)) / 86400000;

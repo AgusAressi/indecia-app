@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError } from '../src/api.ts';
 import { cancelSale, listSales } from '../src/features/sales/salesApi.ts';
-import { businessToday, currentSalesWeek, exactSaleNumber, ignoredFiltersText, initialSalesFilters, salesDate, salesMoney, salesPeriodOptional } from '../src/features/sales/salesPresentation.ts';
+import { businessToday, currentSalesWeek, exactSaleNumber, exactSalesSearch, ignoredFiltersText, initialSalesFilters, salesPointOfSale, salesDate, salesMoney, salesPeriodOptional } from '../src/features/sales/salesPresentation.ts';
 
 test('Esta semana incluye lunes a domingo y respeta el día de Córdoba al cruzar mes y año', () => {
   for (const date of ['2026-11-02T12:00:00Z', '2026-11-03T12:00:00Z', '2026-11-08T23:00:00Z']) {
@@ -90,7 +90,14 @@ test('D-44: número completo sin período, igual que el servidor', async () => {
   const base = { ...initialSalesFilters(false), from: '', to: '' };
   assert.equal(salesPeriodOptional({ ...base, number: '1234' }, false), true);
   assert.equal(salesPeriodOptional({ ...base, number: '12a4' }, false), false);
-  assert.equal(salesPeriodOptional({ ...base, number: '1234', source: 'archive' }, false), false);
+  assert.equal(salesPeriodOptional({ ...base, number: '1234', source: 'archive' }, false), true, 'Histórico: punto de venta 0001');
+  assert.equal(exactSaleNumber('1234', salesPointOfSale('archive')), '0001-00001234');
+  assert.equal(exactSaleNumber('1234', salesPointOfSale('system')), '0002-00001234');
+  // D-52: los filtros se ven desactivados solo en la búsqueda exacta (número completo y sin fechas).
+  assert.equal(exactSalesSearch({ ...base, number: '1234' }, false), true);
+  assert.equal(exactSalesSearch({ ...base, number: '1234', from: '2026-11-01', to: '2026-11-30' }, false), false, 'Con período es parcial');
+  assert.equal(exactSalesSearch({ ...base, number: '12a4' }, false), false);
+  assert.equal(exactSalesSearch({ ...base, number: '1234' }, true), false, 'La vendedora no cambia');
   assert.equal(salesPeriodOptional({ ...base, number: '1234' }, true), false, 'La vendedora no cambia');
   const original = globalThis.fetch;
   globalThis.fetch = async url => {
