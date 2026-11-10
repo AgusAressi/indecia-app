@@ -121,3 +121,15 @@ test('F1.6 (D-022): el correo se muestra enmascarado para confirmarlo sin revela
   assert.equal(maskEmail(' x@example.com '), '•••@e•••.com', 'Un usuario de una letra no se muestra');
   for (const value of [null, undefined, '', 'sin-arroba', 'a@b.com,c@d.com']) assert.equal(maskEmail(value), null);
 });
+
+// F1.6 (decisión de Agus): a otro correo, el ticket sale como el de un consumidor final; al del cliente, completo.
+test('F1.6: a otro correo el ticket sale sin datos del cliente; al del cliente, completo', () => {
+  const base = { version: 1, saleId: '9', number: '0002-00000009', businessDate: '2026-11-10', registeredAt: '2026-11-10T12:00:00.000Z', customerName: 'Cliente Ficticio Pérez', subtotal: '1000', discountAmount: '0', roundingAdjustment: '0', total: '1000.00', paid: '400.00', pending: '600.00', lines: [{ name: 'Budín', unit: 'UNIT', quantity: '1', unitPrice: '1000', discountPercent: '0', discountAmount: '0', netAmount: '1000' }], payments: [{ method: 'CASH', amount: '400.00' }] } as Ticket;
+  const full = ticketEmailContent(base), redacted = ticketEmailContent(base, { redacted: true });
+  for (const part of [full.text, full.html]) { assert.match(part, /Cliente Ficticio Pérez/); assert.match(part, /Saldo pendiente/); }
+  for (const part of [redacted.text, redacted.html]) {
+    assert.doesNotMatch(part, /Cliente Ficticio|Pérez/, 'Sin el nombre del cliente');
+    assert.doesNotMatch(part, /Saldo pendiente|\$ 600/, 'Sin el saldo de cuenta corriente');
+    assert.match(part, /Consumidor final/); assert.match(part, /Budín/); assert.match(part, /1\.000,00/);
+  }
+});

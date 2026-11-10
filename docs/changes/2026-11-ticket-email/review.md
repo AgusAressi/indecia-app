@@ -74,3 +74,38 @@
     - sin marcar, el ticket dice "No se pidió el envío", y "Enviar" lo pasa a `PENDING`, auditado. El worker lo intentó y quedó `UNKNOWN`, porque no hay servidor;
     - marcada, queda `PENDING` y `sale.confirmed` registra `ticketEmailRequested`.
   - **Celular (375 px):** sin desplazamiento horizontal. El botón "Enviar" del ticket mide 32 px de alto, que es el tamaño actual de esa pantalla; queda como detalle.
+
+## Decisiones de Agus sobre el PR (10/11/2026) y cambios
+- **D-56, ticket a otro correo:** cualquiera lo puede pedir, pero a otro correo sale sin datos del cliente (ni nombre ni saldo pendiente), como el de un consumidor final.
+  - **Cómo se marca:** `TicketEmail.redacted`, en la migración aditiva `202611100002_ticket_email_redacted`. Se decide al pedir: es del cliente el correo de su ficha ahora o el guardado al vender; sin correo nuevo, se mantiene la marca anterior.
+  - **El correo enviado:** `ticketEmailContent(ticket, { redacted })` pone "Consumidor final" y saca la línea de saldo.
+  - **Auditoría:** `sale.ticket.email.queued` registra quién y cuándo, el destino enmascarado (`recipientHint`) y `redacted`, nunca el correo completo.
+  - **Pantalla:** avisa que a otro correo sale sin los datos del cliente.
+- **D-57, envío apagado:** 409 `TICKET_EMAIL_DISABLED` al confirmar con `sendTicketEmail` y al pedirlo desde el ticket. El ticket ya no mostraba "Enviar" con el envío apagado.
+- **D-55:** anular una venta con saldo y cobro parcial en un paso es lo decidido. `04` (v1.5) deja de preguntarlo.
+- **`05`, `06` y `08`:** no cambian, porque los va a revisar Mati. Lo nuevo de `06` §4.6 queda en "Pendiente de llevar al diseño" de `dudas.md`.
+- **Despliegue:** se suma la migración `202611100002`, antes que el código, junto con la `202611100001`.
+- **Tests:**
+  - `ticket.test.ts`: a otro correo, sin nombre ni saldo; al del cliente, con nombre;
+  - `ticket-db.test.ts`:
+    - 409 al confirmar y al pedir con el envío apagado;
+    - al correo del cliente, `redacted` en false;
+    - a otro correo, `redacted` en true, con la auditoría enmascarada;
+    - al correo nuevo de la ficha, `redacted` en false.
+- **Revisiones del ajuste:**
+  - **`revisor`:** aprobado. Se sumó el test del reintento sin correo nuevo, que mantiene `redacted`. Quedan como detalles:
+    - el aviso "sale sin los datos del cliente" también aparece en ventas a consumidor final;
+    - `08` tiene que reflejar el destino enmascarado en la auditoría, cuando Mati lo revise;
+    - `ticket-db.test.ts` necesita los roles `ADMIN`, `SELLER` y `SUPERADMIN` creados en la base de prueba, porque ninguna migración los crea.
+  - **`seguridad`:** aprobado. Dejó dos preguntas para Agus:
+    1. **El fiado se deduce:** en el correo redactado, total menos pagos deja ver lo que quedó a cuenta corriente, y "Sin cobro en esta venta" lo dice directamente. Opciones:
+       - aceptarlo;
+       - con saldo, mostrar solo el total;
+       - no permitir el envío a otro correo si la venta tiene saldo.
+    2. **Correo cambiado en la ficha:** la vendedora puede cambiar el correo de la ficha (queda auditado) y pedir el ticket completo a ese correo. Opciones:
+       - contar como del cliente solo el correo guardado al vender;
+       - aceptarlo.
+  - **Nota previa a F1.6:** la auditoría `person.contacts.updated` guarda correo, teléfono y documento completos.
+- **Verificación del ajuste:**
+  - typecheck; `npm test` (API 127 y 3 omitidos, web 76); build; `prisma validate`; `migrate diff` vacío contra la base migrada;
+  - pasan los 5 `verify-*.mjs` (`verify-shared-shift` repetido solo, porque la primera corrida chocó con el `revisor` usando la misma base) y los 3 tests de MySQL.

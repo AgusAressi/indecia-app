@@ -91,6 +91,7 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
  // La vista previa valida con el rol de la base (tope y fecha), igual que la confirmación.
  quote:(input,actor)=>db.$transaction(async tx=>{const user=await tx.user.findUnique({where:{id:actor.id},include:{role:true}});if(!user?.active||user.mustChangePassword||!isRole(user.role.code))fail(403,'ACCOUNT_NOT_ALLOWED','La cuenta no puede realizar esta operación.');return quoteData(tx,input,user!.role.code as RoleCode);}),
  async confirm(input,actor){return runOperation(db,actor,'sale.confirm',input.idempotencyKey,input,async(tx,ctx)=>{
+  if(input.sendTicketEmail===true&&!ticketMailConfigured)fail(409,'TICKET_EMAIL_DISABLED','El envío por email todavía no está activo.');
   const shiftRead=await tx.shift.findUnique({where:{id:id(input.shiftId)}});if(!shiftRead)fail(409,'OPEN_SHIFT_REQUIRED','No hay un turno abierto en la caja. Abrilo en Caja y turnos.');await lockAccounts(tx,[shiftRead!.accountId,...input.payments.map(p=>id(p.accountId))]);const shift=await lockShift(tx,input.shiftId,ctx.actor);
   // Receipt writers lock dual customer/supplier people before their SKUs.
   if(input.customerId)await lockCustomerPerson(tx,input.customerId);
@@ -134,11 +135,19 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
    const row=await tx.ticketEmail.findUnique({where:{saleId},include:{ticket:{include:{sale:true}}}});
    if(!row||row.ticket.sale.cancelledAt||(user.role.code==='SELLER'&&(row.ticket.sale.sellerId!==actor.id||!registeredToday(row.ticket.sale.createdAt))))fail(404,'TICKET_NOT_FOUND','Ticket no disponible.');
    if(['SENT','PENDING','SENDING'].includes(row.status))return{status:row.status};
+   // Decisión de Agus: con el envío apagado (D-29) no se acepta el pedido; quedaría pendiente hasta que se encienda.
+   if(!ticketMailConfigured)fail(409,'TICKET_EMAIL_DISABLED','El envío por email todavía no está activo.');
    if(row.status==='UNKNOWN'&&!input.retry)fail(409,'EMAIL_UNCERTAIN','Revisá el correo antes de reintentar un envío incierto.');
    const recipient=input.recipient?.trim()??row.recipient;
    if(!validTicketEmail(recipient))bad('EMAIL_RECIPIENT_REQUIRED','Ingresá un correo válido para enviar el ticket.');
-   await tx.ticketEmail.update({where:{saleId},data:{recipient,status:'PENDING',errorCode:null,nextAttemptAt:new Date(),attemptToken:null,leaseUntil:null}});
-   await tx.auditEvent.create({data:{actorId:actor.id,action:'sale.ticket.email.queued',entity:'Sale',entityId:String(saleId),changes:{previousStatus:row.status,recipientChanged:recipient!==row.recipient}}});
+   // Decisión de Agus: a un correo que no es el del cliente, el ticket sale sin datos del cliente. Es del cliente el de su
+   // ficha ahora o el que se guardó al vender (si no venía de un pedido a otro correo). Sin correo nuevo, se mantiene la marca.
+   const customer=row.ticket.sale.customerId?await tx.customer.findUnique({where:{id:row.ticket.sale.customerId},include:{person:true}}):null;
+   const own=[customer?.person.email?.trim().toLowerCase(),row.redacted?undefined:row.recipient?.trim().toLowerCase()].filter((value):value is string=>!!value);
+   const redacted=!!customer&&(input.recipient===undefined?row.redacted:!own.includes(recipient.toLowerCase()));
+   await tx.ticketEmail.update({where:{saleId},data:{recipient,redacted,status:'PENDING',errorCode:null,nextAttemptAt:new Date(),attemptToken:null,leaseUntil:null}});
+   // Auditoría: quién y cuándo (el evento) y el destino enmascarado, nunca el correo completo (D-022).
+   await tx.auditEvent.create({data:{actorId:actor.id,action:'sale.ticket.email.queued',entity:'Sale',entityId:String(saleId),changes:{previousStatus:row.status,recipientChanged:recipient!==row.recipient,recipientHint:maskEmail(recipient),redacted}}});
    return{status:'PENDING'};
   });
  },

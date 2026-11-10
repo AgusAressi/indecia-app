@@ -365,6 +365,8 @@ model TicketEmail {
   nextAttemptAt DateTime @default(now()) @db.DateTime(6)
   sentAt DateTime? @db.DateTime(6)
   errorCode String? @db.VarChar(40)
+  /// F1.6 (decisión de Agus): pedido a un correo que no es el del cliente → el correo sale sin datos del cliente.
+  redacted Boolean @default(false)
   @@index([status, nextAttemptAt])
 }
 

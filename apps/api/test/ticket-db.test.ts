@@ -22,7 +22,8 @@ test('MySQL: confirmación y ticket atómicos, correlativo, destinatario congela
       const customer=await tx.customer.create({data:{creditEnabled:true,person:{create:{name:marker,email:'fixture@example.com'}}}});
       const sku=await tx.sku.create({data:{code:marker,unit:'UNIT',tracksStock:false,sourceStock:'0',product:{create:{name:'Producto sintético'}},basePrice_sku:{create:{amount:'100',validFrom:new Date(Date.now()-60000)}}}});
       const scoped={$transaction:(fn:(client:typeof tx)=>unknown)=>fn(tx),saleTicket:tx.saleTicket,sale:tx.sale,ticketEmail:tx.ticketEmail} as unknown as PrismaClient;
-      const store=prismaCommerceStore(scoped,false);
+      // F1.6: `store` con el envío apagado (D-29); `storeOn` con el envío activo.
+      const store=prismaCommerceStore(scoped,false),storeOn=prismaCommerceStore(scoped,true);
       const body={customerId:String(customer.id),businessDate:'2000-01-01',businessDateReason:'Venta ficticia atrasada',saleDiscountPercent:'10',discountReason:'Cliente ficticio',lines:[{skuId:String(sku.id),quantity:'1'}],payments:[]};
       const quote=await store.quote(body,actor),input={...body,shiftId:String(shift.id),idempotencyKey:marker,quoteHash:quote.quoteHash};
       const first:any=await store.confirm(input,actor);saleId=BigInt(first.sale.id);
@@ -53,23 +54,41 @@ test('MySQL: confirmación y ticket atómicos, correlativo, destinatario congela
       await assert.rejects(()=>store.confirm({...input,sendTicketEmail:true},actor),{code:'IDEMPOTENCY_CONFLICT'});
       assert.equal(await tx.saleTicket.count({where:{saleId}}),1);assert.equal(await tx.ticketEmail.count({where:{saleId}}),1);
       const secondBody={...body,businessDate:'2000-01-02'},secondQuote=await store.quote(secondBody,actor);
-      const second:any=await store.confirm({...secondBody,shiftId:String(shift.id),idempotencyKey:`${marker}-second`,quoteHash:secondQuote.quoteHash,sendTicketEmail:true},actor);
+      // Con el envío apagado, pedirlo al confirmar se rechaza (y no se registra la venta).
+      await assert.rejects(()=>store.confirm({...secondBody,shiftId:String(shift.id),idempotencyKey:`${marker}-off`,quoteHash:secondQuote.quoteHash,sendTicketEmail:true},actor),{code:'TICKET_EMAIL_DISABLED'});
+      const second:any=await storeOn.confirm({...secondBody,shiftId:String(shift.id),idempotencyKey:`${marker}-second`,quoteHash:secondQuote.quoteHash,sendTicketEmail:true},actor);
       // F1.6: con el pedido en el momento, queda pendiente; la auditoría registra el pedido sin el correo (D-022).
       assert.equal((await tx.ticketEmail.findUniqueOrThrow({where:{saleId:BigInt(second.sale.id)}})).status,'PENDING');
       const secondAudit=await tx.auditEvent.findFirstOrThrow({where:{action:'sale.confirmed',entityId:second.sale.id}});
       assert.equal((secondAudit.changes as any).ticketEmailRequested,true);assert.ok(!JSON.stringify(secondAudit.changes).includes('@'),'La auditoría no guarda el correo');
       // Pedirlo después desde el ticket también funciona desde "no pedido", con el correo del cliente, auditado.
-      assert.deepEqual(await store.requestTicketEmail!(first.sale.id,{},actor),{status:'PENDING'});
-      assert.equal((await tx.ticketEmail.findUniqueOrThrow({where:{saleId}})).recipient,'fixture@example.com');
+      await assert.rejects(()=>store.requestTicketEmail!(first.sale.id,{},actor),{code:'TICKET_EMAIL_DISABLED'},'Con el envío apagado no se acepta el pedido');
+      assert.deepEqual(await storeOn.requestTicketEmail!(first.sale.id,{},actor),{status:'PENDING'});
+      const own=await tx.ticketEmail.findUniqueOrThrow({where:{saleId}});
+      assert.equal(own.recipient,'fixture@example.com');assert.equal(own.redacted,false,'Al correo del cliente sale completo');
       assert.equal(await tx.auditEvent.count({where:{action:'sale.ticket.email.queued',entityId:first.sale.id}}),1);
       assert.equal(BigInt(second.sale.number.slice(5)),BigInt(first.sale.number.slice(5))+1n);
       await assert.rejects(()=>store.ticket!(first.sale.id,{id:user.id+1n,role:{code:'SELLER'}}),{code:'TICKET_NOT_FOUND'});
-      await store.requestTicketEmail!(first.sale.id,{recipient:'redirect@example.com'},actor);
+      await storeOn.requestTicketEmail!(first.sale.id,{recipient:'redirect@example.com'},actor);
       assert.equal((await tx.ticketEmail.findUniqueOrThrow({where:{saleId}})).recipient,'fixture@example.com');
       await tx.ticketEmail.update({where:{saleId},data:{status:'NO_RECIPIENT',recipient:null}});
-      await store.requestTicketEmail!(first.sale.id,{recipient:'solo-este-ticket@example.com'},actor);
-      await store.requestTicketEmail!(first.sale.id,{recipient:'otro@example.com'},actor);
-      assert.equal((await tx.ticketEmail.findUniqueOrThrow({where:{saleId}})).recipient,'solo-este-ticket@example.com');
+      await storeOn.requestTicketEmail!(first.sale.id,{recipient:'solo-este-ticket@example.com'},actor);
+      await storeOn.requestTicketEmail!(first.sale.id,{recipient:'otro@example.com'},actor);
+      const other=await tx.ticketEmail.findUniqueOrThrow({where:{saleId}});
+      assert.equal(other.recipient,'solo-este-ticket@example.com');assert.equal(other.redacted,true,'A otro correo sale sin datos del cliente');
+      // Auditoría: quién y cuándo (el evento) y el destino enmascarado, sin el correo completo.
+      const queued=await tx.auditEvent.findFirstOrThrow({where:{action:'sale.ticket.email.queued',entityId:first.sale.id},orderBy:{id:'desc'}});
+      assert.equal(queued.actorId,user.id);assert.equal((queued.changes as any).recipientHint,'s•••@e•••.com');assert.equal((queued.changes as any).redacted,true);
+      assert.ok(!JSON.stringify(queued.changes).includes('solo-este-ticket'),'Sin el correo completo');
+      // Un reintento sin correo nuevo (envío incierto) mantiene la marca: sigue saliendo sin datos del cliente.
+      await tx.ticketEmail.update({where:{saleId},data:{status:'UNKNOWN'}});
+      await storeOn.requestTicketEmail!(first.sale.id,{retry:true},actor);
+      const retried=await tx.ticketEmail.findUniqueOrThrow({where:{saleId}});
+      assert.equal(retried.status,'PENDING');assert.equal(retried.recipient,'solo-este-ticket@example.com');assert.equal(retried.redacted,true);
+      // Al correo de la ficha del cliente (aunque haya cambiado después de la venta) sale completo.
+      await tx.ticketEmail.update({where:{saleId},data:{status:'NO_RECIPIENT',recipient:null,redacted:false}});
+      await storeOn.requestTicketEmail!(first.sale.id,{recipient:'Posterior@Example.com'},actor);
+      assert.equal((await tx.ticketEmail.findUniqueOrThrow({where:{saleId}})).redacted,false);
       assert.equal((await tx.person.findUniqueOrThrow({where:{id:customer.personId}})).email,'posterior@example.com');
       assert.equal(await tx.accountMovement.count({where:{shiftId:shift.id}}),0);
       throw rollback;

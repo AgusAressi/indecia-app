@@ -32,7 +32,7 @@ export function ticketEmailView(email: { status: TicketEmailStatus; configured: 
   if (email.status === 'SENT') return { kind: 'sent' };
   if (!email.configured) return { kind: 'disabled', text: EMAIL_DISABLED_TEXT };
   if (email.status === 'NOT_REQUESTED') return { kind: 'notRequested', text: EMAIL_NOT_REQUESTED_TEXT, form: true };
-  if (email.status === 'NO_RECIPIENT') return { kind: 'noRecipient', text: 'Ingresá un correo para recibir este ticket. No cambia los datos del cliente.', form: true };
+  if (email.status === 'NO_RECIPIENT') return { kind: 'noRecipient', text: 'Ingresá un correo para recibir este ticket. Si no es el del cliente, sale sin sus datos (nombre ni saldo); no cambia su ficha.', form: true };
   if (email.status === 'UNKNOWN') return { kind: 'unknown' };
   if (email.status === 'FAILED') return { kind: 'failed' };
   return { kind: 'pending' };

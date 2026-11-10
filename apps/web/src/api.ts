@@ -51,6 +51,7 @@ export function errorMessage(error: unknown, login = false): string {
     TICKET_NOT_FOUND: 'Este comprobante no tiene un ticket disponible para tu sesión.',
     EMAIL_RECIPIENT_REQUIRED: 'Ingresá un correo válido para enviar este ticket.',
     EMAIL_UNCERTAIN: 'Revisá si llegó el correo antes de reintentar el envío.',
+    TICKET_EMAIL_DISABLED: 'El envío por email todavía no está activo.',
     TICKET_SEQUENCE_EXHAUSTED: 'No se pudo asignar el número de comprobante. Contactá a administración.',
     SALE_ALREADY_CANCELLED: 'La venta ya está anulada. Actualizá el historial.',
     PAYMENT_ALREADY_REVERSED: 'El cobro ya está revertido. Actualizá el historial.',
