@@ -98,6 +98,12 @@ Además registra cuántos reintentos hubo.
 
 ## Verificación
 - **Local:** `npm run typecheck`; `npm test` (API 124 y 3 omitidos, web 67); `npm run build`.
+- **`indecia-test-db`:** pasan los 5 `verify-*.mjs` y los 3 tests de MySQL.
+- **`verify-shared-shift` 20 veces seguidas:**
+  - las corridas 1 a 16 pasaron, con 0 reintentos por 503;
+  - el único error 503 registrado en cada una es el del pool ocupado a propósito;
+  - las corridas 17 a 20 fallaron porque se cayó Docker Desktop ("Docker Desktop is unable to start"; el socket a `127.0.0.1:3317` no abría), no por el código;
+  - **falta repetirlas** cuando Docker vuelva.
 - **Navegador** (datos ficticios, `indecia_flow_ui_dev`): venta sin respuesta con la API detenida → 401 (sesión revocada) → login.
   - **Mismo usuario:** el reintento sigue ahí, también después de recargar. Se registró una sola vez (una venta y una operación para esa clave).
   - **Otro usuario:** se queda en el listado con el aviso, sin reintento, y el registro se borra.
