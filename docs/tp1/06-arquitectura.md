@@ -1,6 +1,7 @@
 # 06 · Arquitectura y componentes
 
-> Estado: **v1.4 completo** · Responsable: Mati (D-011) · Versión: v1.4 (2026-11-06)
+> Estado: **v1.5 completo** · Responsable: Mati (D-011) · Versión: v1.5 (2026-11-10)
+> Cambios v1.4 → v1.5 (10/11/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 describe el contrato implementado en la Fase 1 del TP2. Convenciones del prototipo: `idempotencyKey` en el cuerpo, 400/409 con `{code, message}`, `quoteHash` y 409 `QUOTE_CHANGED` (D-4 (dudas)); rutas de caja con conteo a ciegas y cierre en dos pasos (F1.2, D-27 (dudas)); anulación de una venta pagada en un paso (F1.5, D-6 y D-42 (dudas)); reversión de un cobro solo con cuenta corriente y sin descuento por medio (D-47, D-50 y D-51 (dudas)); reglas de descuento por medio y parámetros (F1.4, D-5, D-40, D-43 y D-49 (dudas)); medios de pago con `amount`, `tendered` y `change` (F1.3, D-37 a D-39 (dudas)); consulta de ventas (4.5: D-34, D-36, D-44 y D-52 (dudas)); compras de la tanda 1 (D-11 (dudas)); pool de conexiones y reintento (D-53 (dudas)); recepción de la vendedora y fecha obligatoria en F2.2 (D-12 (dudas)); corrección de un turno confirmado; rutas reales de recepciones, pagos y gastos; cuerpo de error según el tipo (revisión del `revisor`). "(dudas)" = `docs/changes/2026-11-tp2-fase-0/dudas.md`, para no mezclarlas con D-001 a D-026.
 > Cambios v1.3 → v1.4 (Día 10, auditoría C, sesión conjunta): el destino del respaldo pasa de "a definir en `08`" a **Google Drive** (D-023) en la tabla de contexto y en el diagrama de despliegue.
 > Cambios v1.2 → v1.3 (red-team, sesión conjunta, con Mati presente): contingencia por red local a prioridad 2 (D-024, RT-22); costo mensual frente a Loguisoft (6.4, RT-09); permisos de migración unificados con `08` (RT-14); dueños de tablas sin módulo (RT-25); ajuste de stock (RT-10); lote opcional (RT-26).
 > Cambios v1.1 → v1.2: el respaldo diario también se recupera al arrancar (H-SEG-02 de `08`); R-ARQ-13.
@@ -139,6 +140,17 @@ red local no habría el HTTPS de Tailscale) se resuelve con los controles obliga
   (en `EJECUCION_PROGRAMADA`) y, si tiene más de 24 h, se hace antes de la revisión diaria. **Pregunta a Agus:** ¿la PC
   servidor queda prendida de noche o se apaga al cerrar?
 
+### 2.3 Conexiones a la base y reintento (TP2, D-53 (dudas))
+- El proceso usa un **pool de 5 conexiones** a MySQL (`database.ts` solo fija `connectionLimit: 5`); la espera
+  máxima por una conexión, unos 10 s, es el valor por defecto del driver (el error dice "after 10007ms"). **Se mantiene así**
+  (Agus, 10/11/2026), después de medir 5 rondas de 20 ventas simultáneas: las ventas de una caja se serializan sobre
+  la caja (unos 0,6 s cada una), así que más conexiones no aceleran, y más espera cambia un 503 que se puede
+  reintentar por una pantalla trabada. Con 2 personas en el local, la espera ronda 1 s.
+- **Un 503 no deja nada registrado**, y el reintento con la misma `idempotencyKey` confirma una sola vez (4.1). La
+  pantalla guarda el reintento pendiente en el navegador (`08`, 4.4) para ofrecerlo al volver.
+- Queda como opción futura, sin tocar porque afecta permisos: que el bloqueo del usuario al confirmar sea compartido.
+  Detalle: `docs/changes/2026-11-pool-confirmacion/review.md`.
+
 ## 3. Componentes: módulos del monolito
 Un solo proceso y una sola base (monolito modular, decisión de Agus), dividido en módulos por dominio. Los
 módulos salen de las secciones de `03` y de los diagramas de `05`; cada uno es **dueño** de sus tablas.
@@ -221,24 +233,38 @@ PC y en el celular desde el navegador (RNF-10); para el celular no hay aplicaci�
 ## 4. Contratos de la API
 Especificación **conceptual**, no código. Las rutas son **ilustrativas**: si el prototipo de Agus ya tiene otras,
 mandan las del prototipo (I-5); lo que se fija acá es **qué entra, qué sale, quién puede y qué errores hay**.
+**Desde v1.5 (TP2):** las operaciones ya implementadas (ventas, cobros, caja, descuentos, recepciones, pagos y
+gastos) figuran con su **ruta real**, en inglés como en el código (`apps/api/src`); las demás siguen siendo
+ilustrativas hasta su fase.
 
-### 4.1 Convenciones (del modelo v1)
+### 4.1 Convenciones (del modelo v1, con las del prototipo según D-4 (dudas))
 - JSON sobre HTTPS (Tailscale Serve). Fechas en ISO 8601; instantes en UTC.
-- **Decimales como texto** (`"1234.50"`, `"0.250"`), nunca como número de punto flotante (v1, RNF-09).
+- **Decimales como texto** (`"1234.50"`, `"0.250"`), nunca como número de punto flotante (v1, RNF-09). En la
+  consulta de ventas los importes de los renglones salen en notación fija, nunca exponencial (4.5, F1.1).
 - **El servidor calcula** precios, descuentos, totales, vuelto y saldos; lo que manda el navegador se toma solo
   como intención (RF-VEN-03).
-- **Clave de idempotencia** obligatoria en las operaciones que mueven dinero o stock (encabezado
-  `Idempotency-Key`): un reintento con la misma clave devuelve el mismo resultado, sin duplicar (v1, RN-VEN-02/03).
+- **Clave de idempotencia** obligatoria en las operaciones que mueven dinero o stock, como campo
+  **`idempotencyKey` del cuerpo**, no como encabezado (D-4 (dudas)). Un reintento con la misma clave y el mismo
+  contenido devuelve la respuesta guardada, sin duplicar (v1, RN-VEN-02/03). La clave está **atada al usuario**: la
+  misma clave de otro usuario es otra operación. La misma clave con otro contenido → 409 `IDEMPOTENCY_CONFLICT`.
+  La respuesta guardada sale antes de volver a validar: un reintento tardío devuelve la venta original aunque desde
+  entonces haya cambiado una regla (`changes/2026-11-pool-confirmacion`).
+- **Cotización con `quoteHash`** (en lugar de `total_visto`, D-4 (dudas)): la vista previa devuelve un `quoteHash`
+  (huella SHA-256 de lo que forma el precio: renglones, medios, fecha, regla por medio aplicada, motivos y totales).
+  Confirmar exige el mismo `quoteHash`; si el servidor calcula otro, responde **409 `QUOTE_CHANGED` sin el total
+  nuevo** y la pantalla vuelve a pedir la vista previa (RN-VEN-04).
 - Cada respuesta se arma **según el rol** (4.3): no es que el frontend oculte campos, es que el servidor no los manda.
-- Errores:
+- Errores: los errores de negocio responden **`{code, message}`**: `code` estable en inglés para la pantalla,
+  `message` en español para mostrar. Los de sesión, permiso, esquema y no disponibilidad (401, 403, 400 de esquema,
+  503) pueden traer solo `message`. **No se usa 422** (D-4 (dudas)): las reglas de negocio responden 400.
 
 | Código | Cuándo | Ejemplo |
 |---|---|---|
-| 400 | Datos mal formados | cantidad con 4 decimales en kg |
+| 400 | Datos mal formados o regla de negocio | cantidad con 4 decimales en kg; deuda de un cliente sin cuenta corriente (`CREDIT_NOT_ENABLED`); lo entregado no alcanza (`TENDERED_INSUFFICIENT`); falta el motivo |
 | 401 | Sin sesión | sesión vencida |
-| 403 | Rol sin permiso | la vendedora intenta aprobar una promoción |
-| 409 | Conflicto con el estado actual | el precio cambió desde la vista previa; turno ya confirmado; reintento con la misma clave y otro contenido |
-| 422 | Regla de negocio | deuda de un cliente sin cuenta corriente; recepción sin fecha o con fecha pasada |
+| 403 | Rol sin permiso o fuera de su límite | la vendedora intenta aprobar una promoción; descuento manual sobre su tope (`MANUAL_DISCOUNT_ABOVE_LIMIT`); fecha anterior a ayer (`SALE_DATE_NOT_ALLOWED`) |
+| 409 | Conflicto con el estado actual | `QUOTE_CHANGED`; efectivo con la caja en cierre (`SHIFT_CLOSING`); turno ya confirmado; reintento con la misma clave y otro contenido (`IDEMPOTENCY_CONFLICT`); fecha en un mes ya pasado al contador (`SALE_MONTH_EXPORTED`) |
+| 503 | No disponible por un momento | el pool de conexiones estuvo ocupado más de unos 10 s (valor por defecto del driver, 2.3): responde solo `message`, no se registra nada y se reintenta con la misma clave (D-53 (dudas)); parámetro con un valor inválido (`{code: "CONFIG_INVALID", message}`) |
 
 ### 4.2 Operaciones principales
 Rol: **A** = Administrador (dueña) · **S** = Superadmin (Agus) · **V** = Vendedor. "Idem." = exige clave de idempotencia.
@@ -253,24 +279,43 @@ Rol: **A** = Administrador (dueña) · **S** = Superadmin (Agus) · **V** = Vend
 | Stock | Registrar baja por merma | `POST /bajas` | A S V (S-ARQ-03, confirmado) | sí | Motivo; el costo lo toma el servidor (V no lo ve) |
 | Stock | Ajuste por conteo | `POST /ajustes-stock` | A S | sí | Motivo obligatorio, auditado (RF-VTO-15, RT-10) |
 | Stock | Aprobar o rechazar promoción sugerida | `POST /promociones-sugeridas/{id}/decision` | A S | sí | % editable; aviso bajo costo (RF-VTO-07) |
-| Compras | Ver sugerencia de compra | `GET /compras/sugerencia` | A S V | — | A V sin costos ni totales en pesos (RF-COM-08) |
-| Compras | Crear / enviar / cerrar pedido | `POST /pedidos`, `POST /pedidos/{id}/estado` | A S V (cerrar o cancelar desde enviado: A S) | sí | Estados de M-05 |
-| Compras | **Confirmar recepción** | `POST /recepciones` | A S V | sí | Fecha obligatoria y no pasada; lote opcional, si falta se genera uno interno (RF-VTO-02); V no manda costo (RN-COM-04) |
-| Compras | Registrar pago o gasto | `POST /pagos`, `POST /gastos` | A S | sí | Desde el celular también (RF-COM-13) |
-| Ventas | **Vista previa de venta** | `POST /ventas/vista-previa` | A S V | — | Devuelve precios, descuentos, total y advertencias (stock, vencidos) |
-| Ventas | **Confirmar venta** | `POST /ventas` | A S V | sí | Ver ejemplo 4.4 |
-| Ventas | Cobrar (incluye ventas anteriores) | `POST /cobros` | A S V | sí | No supera el saldo (RF-COB-02); vuelto (RF-COB-03) |
-| Ventas | Anular venta / revertir cobro | `POST /ventas/{id}/anulacion`, `POST /cobros/{id}/reversion` | A S | sí | Sin cobros vigentes para anular (M-13) |
-| Ventas | Abrir, cerrar y confirmar turno | `POST /turnos`, `POST /turnos/{id}/cierre`, `.../confirmacion` | A S V (traslado a caja mayor: A S) | sí | Un turno abierto por caja (RF-CAJ-04) |
+| Compras | Ver sugerencia de compra | `GET /compras/sugerencia` | A S V | — | A V sin costos ni totales en pesos (RF-COM-08). **Tanda 2** (D-11 (dudas)) |
+| Compras | Crear / enviar / cerrar pedido | `POST /pedidos`, `POST /pedidos/{id}/estado` | A S V (cerrar o cancelar desde enviado: A S) | sí | Estados de M-05. **Tanda 2** (D-11 (dudas)) |
+| Compras | **Confirmar recepción** | `POST /procurement/receipts` (vínculo a factura: `PATCH /procurement/receipts/{id}/document`) | A S V | sí | **Hoy solo A S, con lote y vencimiento opcionales; la vendedora y la fecha obligatoria: F2.2 (D-12 (dudas)).** **Tanda 1:** recepción sin pedido y vínculo a factura; el vínculo a pedido va en la tanda 2 (D-11 (dudas)). Objetivo de F2.2: fecha obligatoria y no pasada; lote opcional, si falta se genera uno interno (RF-VTO-02); V no manda costo (RN-COM-04) |
+| Compras | Registrar pago o gasto | `POST /procurement/payments`, `POST /expenses` | A S | sí | Desde el celular también (RF-COM-13) |
+| Ventas | **Vista previa de venta** | `POST /sales/quote` | A S V | — | Devuelve precios, descuentos, total, `quoteHash`, cada medio con lo aplicado, lo entregado y el vuelto, `changeWarning`, `paymentMethodRule` y advertencias de stock (4.4) |
+| Ventas | **Confirmar venta** | `POST /sales` | A S V | sí | `shiftId`, `idempotencyKey` y `quoteHash` obligatorios. Fecha del comprobante por rol (D-30 (dudas)): V hoy o ayer con motivo; A S cualquier fecha no futura, con motivo si no es hoy; nunca en un mes ya pasado al contador (409 `SALE_MONTH_EXPORTED`). Ver 4.4 |
+| Ventas | Cobrar (incluye ventas anteriores) | `POST /payments` | A S V | sí | No supera el saldo (RF-COB-02); medios con `amount`, `tendered` y `change` (4.4, RF-COB-03) |
+| Ventas | Consultar ventas | `GET /sales`, `GET /sales/{id}` | A S V (V: las propias registradas hoy) | — | Ver 4.5 |
+| Ventas | **Anular venta** | `POST /sales/{id}/cancel` | A S | sí | **Un paso** (F1.5, D-6 (dudas)): revierte los cobros vigentes y anula en una sola transacción, con `reason`. 409 `PAYMENT_SHARED_WITH_OTHER_SALES` si un cobro también pagó otras ventas o saldos iniciales: se revierte ese cobro primero (D-42 (dudas)); 409 `PAYMENT_ALREADY_SETTLED` si ya tiene acreditaciones de Payway (M-13) |
+| Ventas | Revertir solo un cobro | `POST /payments/{id}/reverse` | A S | sí | Solo el cobro de un cliente con cuenta corriente **al revertir**: si no, 409 `CONSUMER_PAYMENT_NEEDS_CANCEL` (D-47, D-50 (dudas)); si pagó una venta con descuento por medio de pago, 409 `PAYMENT_METHOD_DISCOUNT_NEEDS_CANCEL` (D-51 (dudas)). En los dos casos se corrige anulando la venta (M-13) |
+| Ventas | Reglas de descuento por medio | `GET /commerce/discount-rules`, `POST /commerce/discount-rules`, `PATCH /commerce/discount-rules/{id}` | A S | sí (alta y cambio) | `weekdays` (0 domingo … 6 sábado), `percent`, `minGross`, `active`, siempre con `reason`; auditado con el antes y el después (D-5, D-43 (dudas)). Desactivar es `active: false`, no se borra |
+| Ventas | Umbral de advertencia del vuelto | `GET /commerce/policy`, `PATCH /commerce/policy/change-warning` | leer: A S V · cambiar: A S | — | `changeWarningMultiple` (5 por defecto), con `reason` y auditado (D-38 (dudas)). `PATCH /commerce/policy` (descuento fijo por efectivo del prototipo) **ya no existe**: lo reemplazan las reglas por medio (F1.4) |
+| Configuración | Parámetros | `GET /admin/parameters`, `PATCH /admin/parameters/{key}` | A S | sí (cambio) | `value` y `reason`; auditado con el antes y el después. Hoy: `sale.manualDiscount.sellerMaxPercent` (15 %, D-40 (dudas)). Si un parámetro nuevo es solo de S, se agrega `minRole` en su migración (D-49 (dudas)) |
+| Caja | Ver el turno actual | `GET /cash/shifts/current` | A S V | — | Devuelve el turno de **la caja menor** (no el del usuario). Sin turno, solo la caja: **nunca el esperado** (D-27 (dudas)) |
+| Caja | Declarar lo contado al abrir | `POST /cash/shifts/opening-count` | A S V | sí | `accountId`, `openingCash`; devuelve `expectedOpeningCash` y `difference`. Cada conteo queda auditado con autor y hora; se puede recontar (D-27 (dudas)) |
+| Caja | Abrir turno | `POST /cash/shifts` | A S V | sí | `openingCash` tiene que ser el último conteo declarado por esa persona desde el turno anterior (si no, 409 `OPENING_COUNT_NOT_DECLARED`); `expectedOpeningCash` es el esperado visto (si cambió, 409 `OPENING_EXPECTED_CHANGED`); `openingDifferenceReason` si hay diferencia. Nunca se bloquea por la diferencia (RF-CAJ-05) |
+| Caja | Empezar o cancelar el cierre | `POST /cash/shifts/{id}/closing`, `POST /cash/shifts/{id}/closing/cancel` | A S V (cancelar un cierre que empezó otra persona: A S) | sí | En cierre se rechaza todo movimiento de efectivo de la caja con 409 `SHIFT_CLOSING`; los otros medios se aceptan (M-14, RT-29) |
+| Caja | Confirmar el cierre | `POST /cash/shifts/{id}/close` | A S V (cierre que empezó otra persona y traslado a caja mayor: A S) | sí | `countedCash`, `retainedCash`, `transferToAccountId`, `reason`. Un turno abierto por caja (RF-CAJ-04) |
+| Caja | Traslado entre cuentas, ajuste de un turno | `POST /cash/transfers`, `POST /cash/shifts/{id}/adjustments` | A S | sí | Con `reason`, auditado (RF-CAJ-02/03) |
+| Caja | Corregir un turno confirmado | `POST /cash/shifts/{id}/corrections` | A S | sí | `amount`, `reason`, `shiftId` opcional. La compensación va al turno abierto de la caja o, si no hay, queda sin turno; el ajuste referencia el turno corregido (RF-CAJ-03, M-14) |
 | Clientes | Buscar cliente (nombre o DNI) | `GET /clientes?q=` | A S V | — | — |
 | Clientes | Preferencias del cliente | `GET /clientes/{id}/preferencias` | A S V | — | Etiquetas, habituales, aptos; **sin importes** para V (RF-CLI-07) |
 | Clientes | Confirmar o rechazar etiqueta sugerida | `POST /clientes/{id}/sugerencias/{s}/decision` | A S V | — | Nunca automática (RN-CLI-01) |
 | Payway | Subir liquidación | `POST /payway/liquidaciones` (archivo) | A S | sí (por identidad de liquidación) | Ver 5.2 |
 | Tareas | Listar, crear, marcar hecha | `GET/POST /tareas`, `POST /tareas/{id}/hecha` | A S V | — | Registra quién y cuándo (CA-TAR-01) |
 | Informes | Panel de números | `GET /panel` | A S | — | Nunca a V (RN-PAN-01) |
-| Informes | Exportación para el contador | `GET /exportaciones/contador?mes=` | A S | — | Semana y medio de pago (RF-VEN-10) |
+| Informes | Exportación para el contador | `GET /exportaciones/contador?mes=` | A S | — | Semana y medio de pago (RF-VEN-10). **A implementar en F3.5:** agrupa por la fecha de **cada evento** (la venta en su mes, la anulación en el suyo), no por el estado actual de la venta (D-48 (dudas)); el mes exportado queda en `AccountantExport` (D-30 (dudas)) |
 | Migración | Aprobar saldos de apertura | `POST /migraciones/aprobaciones` | A S | sí | RF-MIG-01; unificado con `08` 4.2 (RT-14) |
 | Migración | Ejecutar etapa de importación | `POST /migraciones/{etapa}` | S | sí | Solo con aprobación de saldos (RF-MIG-01) |
+
+**`shiftId` opcional en las correcciones de administración** (F1.2, decisión de Agus): devolución de cobros
+(`POST /sales/{id}/cancel`, `POST /payments/{id}/reverse`), corrección de un turno confirmado
+(`POST /cash/shifts/{id}/corrections`), pago a proveedor y su reversión
+(`POST /procurement/payments`, `POST /procurement/payments/{id}/reverse`) y traslado (`POST /cash/transfers`). La
+administración corrige **sin turno propio** (D-3 (dudas)); sin turno abierto, el efectivo queda en la caja sin turno,
+con autor y auditoría, y la apertura siguiente lo encuentra en el esperado (M-14). En las devoluciones de cobros, si se
+manda `shiftId` y no es el turno actual de la caja, responde 409 `SHIFT_ACCOUNT_MISMATCH`.
 
 ### 4.3 Datos según el rol (lo que el servidor **no** le manda a la vendedora)
 | Dato | A / S | V | Origen |
@@ -283,33 +328,67 @@ Rol: **A** = Administrador (dueña) · **S** = Superadmin (Agus) · **V** = Vend
 | Etiquetas y habituales del cliente (sin importes) | sí | sí | RF-CLI-07 |
 | Ventas: todas | sí | solo las propias del día, y una anterior **solo para cobrarla** | RF-VEN-08 |
 
-### 4.4 Ejemplo: confirmar una venta (datos ficticios)
-Pedido (`POST /ventas`, encabezado `Idempotency-Key: 7f3c…`):
+### 4.4 Ejemplo: confirmar una venta (datos ficticios; contrato implementado en F1.1 a F1.4)
+Pedido (`POST /sales`), después de la vista previa (`POST /sales/quote`, mismo cuerpo sin `shiftId`,
+`idempotencyKey` ni `quoteHash`):
 ```json
 {
-  "turno_id": 41,
-  "cliente_id": null,
-  "lineas": [
-    { "sku_id": 1201, "cantidad": "2" },
-    { "sku_id": 3307, "cantidad": "0.350" }
+  "shiftId": "41",
+  "idempotencyKey": "sale-7f3c2a9e",
+  "quoteHash": "9b0c…",
+  "lines": [
+    { "skuId": "1201", "quantity": "2" },
+    { "skuId": "3307", "quantity": "0.350" }
   ],
-  "medios": [ { "medio": "EFECTIVO", "entregado": "6000.00" } ],
-  "total_visto": "5188"
+  "payments": [ { "method": "CASH", "accountId": "3", "tendered": "6000.00" } ]
 }
 ```
-Respuesta (201):
+Respuesta (resumida):
 ```json
 {
-  "venta_id": 98112, "numero": 15433, "estado": "CONFIRMADA",
-  "subtotal": "5188.810000000000000", "ajuste_redondeo": "-0.81", "total": "5188.00",
-  "vuelto": "812.00",
-  "advertencias": [ { "linea": 2, "tipo": "PROXIMO_A_VENCER", "lote_id": 5520 } ]
+  "sale": { "id": "98112", "number": "0002-00015433", "businessDate": "2026-11-10",
+            "total": "5188.00", "paid": "5188.00", "pending": "0.00", "lines": [ … ] },
+  "payment": { "id": "77001", "total": "5188.00", "change": "812.00",
+               "components": [ { "method": "CASH", "amount": "5188.00", "tendered": "6000.00", "change": "812.00" } ] },
+  "ticket": { … },
+  "stockWarnings": []
 }
 ```
-- `total_visto` es el total que vio la persona en la vista previa. Si el servidor calcula otro (cambió un
-  precio), responde **409** con el total nuevo y no confirma (M-12).
+- **`quoteHash`** es la huella de la vista previa (4.1). Si el servidor calcula otra cosa (cambió un precio, una
+  regla o el día), responde **409 `QUOTE_CHANGED`** sin el total nuevo y no confirma (M-12, D-4 (dudas)).
 - El servidor resuelve FEFO, descuentos, redondeo hacia abajo y vuelto (F-2); el navegador no manda precios ni lotes.
 - Si el mismo pedido llega dos veces con la misma clave, la segunda respuesta es la misma venta, no una nueva.
+- **Opcionales del cuerpo:** `customerId`; `businessDate` y `businessDateReason` (fecha anterior, D-30 (dudas));
+  `manualDiscountPercent` por renglón, `saleDiscountPercent` a toda la venta y `discountReason` (RF-PRE-04: tope
+  de la vendedora, D-40 (dudas)).
+
+**Medios de pago (F1.3, RF-COB-03; igual en `POST /payments`):**
+- Cada medio lleva `method`, `accountId` y `amount` (**lo aplicado**). En efectivo, además, `tendered` (**lo
+  entregado**, D-7 (dudas)); en otro medio, `tendered` da 400.
+- **Un único efectivo puede ir sin `amount`:** aplica lo que falta, y lo entregado tiene que cubrirlo; si no
+  alcanza, 400 `TENDERED_INSUFFICIENT` con lo que falta. La deuda nunca sale de un efectivo corto: se deja a
+  cuenta corriente solo indicando el importe (D-37 (dudas)). Así funciona también el pago mixto.
+- La respuesta suma **`change`** por medio y en total. A la caja entra solo lo aplicado. Sin `tendered`, se guarda
+  vacío (NULL) y no hay vuelto (D-39 (dudas)).
+- La vista previa marca `changeWarning` (y `warning` en el medio) si el vuelto supera N veces lo aplicado; N es el
+  umbral de `PATCH /commerce/policy/change-warning`. Advierte, no bloquea (D-38 (dudas)).
+- **`paymentMethodRule`** de la vista previa: `{ruleId, percent, minGross, weekday}`, la regla por medio del día
+  de la fecha del comprobante cuyo mínimo supera el bruto, o `null` (D-5, D-41 (dudas)). Si se aplicó, lo dice
+  `cashDiscountEligible`: solo con todo el pago en efectivo o transferencia (un mismo medio) y sin saldo pendiente.
+
+### 4.5 Consulta de ventas (`GET /sales`; D-34, D-36, D-44 y D-52 (dudas))
+| Quién | Qué recibe |
+|---|---|
+| **V** | Solo las ventas que registró **hoy** (aunque tengan fecha de comprobante anterior). El servidor ignora el período que mande. Los totales (`summary`) son de esas ventas, incluido lo que quedó a cuenta corriente (`pendingTotal`, D-33 (dudas)). Sin histórico de Loguisoft (403) |
+| **A S, con período** | `from` y `to` obligatorios, de **hasta un año** (D-36 (dudas)); si falta una punta, 400 `SALES_PERIOD_REQUIRED`; si es más largo, 400 `SALES_PERIOD_TOO_LONG`. Filtros `customer`, `seller`, `state` y `number` (búsqueda parcial) |
+| **A S, sin período** | Solo la **coincidencia exacta de un comprobante completo**. El número se normaliza: `1234`, `2-1234` y `0002-00001234` son el mismo (D-44 (dudas)). **Ignora** cliente, vendedor y estado y devuelve cuáles ignoró en `ignoredFilters` (D-52 (dudas)) |
+
+- **Puntos de venta:** las ventas del sistema usan el **0002**, para no repetir los números de Loguisoft (D-34 (dudas)).
+  El histórico de Loguisoft (`source=archive`) tiene uno solo, el **0001**: sin punto de venta, la búsqueda exacta del
+  histórico usa 0001.
+- **Renglones** (`GET /sales` y `GET /sales/{id}`): cada uno suma `discountAmount` = cantidad × precio − neto, con los
+  importes en notación fija, para mostrar 2 decimales que cierran con el total (F1.1).
+- Paginado con `page` y `pageSize` (hasta 100).
 
 ## 5. Integraciones y límites de confianza
 

@@ -1,5 +1,7 @@
 # Cuentas, turnos, ventas y cobros: primera versión
 
+> **Nota del 10/11/2026 (TP2, editado por la IA de Agus con el ok de Agus):** esta guía es del prototipo y quedó **desactualizada** en el turno por responsable (ahora hay un solo turno en la caja menor y vende cualquiera), la apertura bloqueante (ahora se abre con conteo a ciegas y la diferencia se registra con motivo), la anulación en dos pasos (ahora una venta pagada se anula en un paso) y el borrado de usuarios (el TP1 lo reemplaza por desactivarlos, D-24 (dudas); se implementa en F3.8). **Manda `docs/tp1/`** (`03`, `04` M-13 y M-14, `06` §4). "(dudas)" = `docs/changes/2026-11-tp2-fase-0/dudas.md`.
+
 Entrega del 01/11/2026. Seguimiento completo en [PLAN_IMPLEMENTACION.md](PLAN_IMPLEMENTACION.md). Implementada y verificada con datos ficticios; pendiente aprobación operativa de la dueña y Agustín. El diseño visual definitivo se hará en su plan aparte.
 
 ## Actualizar tu instalación

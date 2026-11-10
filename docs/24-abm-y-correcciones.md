@@ -1,5 +1,7 @@
 # ABM y correcciones auditadas
 
+> **Nota del 10/11/2026 (TP2, editado por la IA de Agus con el ok de Agus):** esta guía es del prototipo y quedó **desactualizada** en el turno por responsable (ahora hay un solo turno en la caja menor y vende cualquiera), la apertura bloqueante (ahora se abre con conteo a ciegas y la diferencia se registra con motivo), la anulación en dos pasos (ahora una venta pagada se anula en un paso; revertir solo un cobro exige cuenta corriente y que la venta no tenga descuento por medio) y el borrado de usuarios (el TP1 lo reemplaza por desactivarlos, D-24 (dudas); se implementa en F3.8). **Manda `docs/tp1/`** (`03`, `04` M-13 y M-14, `06` §4). "(dudas)" = `docs/changes/2026-11-tp2-fase-0/dudas.md`.
+
 Entrega del 02/11/2026 reconstruida desde `main`, commit base `4baa8ac8bd68686f5e26f7c57e6f8c60e3bdf438`. El checkout previo se conserva sin modificaciones. No se cargaron saldos ni datos reales.
 
 ## BICA: corregir el tipo conservando la apertura

@@ -1,6 +1,7 @@
 # 05 · Datos, movimiento y persistencia
 
-> Estado: **v1.7** · Responsable: Mati (D-011) · Versión: v1.7 (2026-11-07)
+> Estado: **v1.8** · Responsable: Mati (D-011) · Versión: v1.8 (2026-11-10)
+> Cambios v1.7 → v1.8 (10/11/2026, TP2, editado por la IA de Agus con el ok de Agus): lo implementado en la Fase 1 del TP2. `TURNO` con el estado en cierre, quién lo empezó y quién lo confirmó, y la diferencia de apertura como ajuste sin turno (F1.2, D-27 (dudas)); efectivo entregado en el componente de cobro (F1.3, D-7 y D-39 (dudas)); `PARAMETRO` implementado y tablas nuevas `REGLA_DESCUENTO_MEDIO` y `EXPORTACION_CONTADOR` (F1.4, D-5, D-30, D-40 y D-43 (dudas)); "vegano" sensible (D-25 (dudas)); `VENTA` con el punto de venta 0002 y la fecha por rol (D-34 y D-30 (dudas)); F-2 con la anulación de una venta pagada en un paso (F1.5, D-6 (dudas)). "(dudas)" = `docs/changes/2026-11-tp2-fase-0/dudas.md`, no las D-0xx del TP1.
 > Cambios v1.6 → v1.7 (07/11, errores encontrados en la Fase 0 del TP2; editado por la IA de Agus con el ok de Mati): el lote queda opcional en todo el documento (RF-VTO-02, RT-26); `ajuste_redondeo` con la precisión del subtotal.
 > Cambios v1.5 → v1.6 (Día 10, auditoría C, sesión conjunta): la fila de datos de cliente de 6.4 remite a lo verificado en `08` 2.2 (antes decía "a definir en `08`").
 > Cambios v1.4 → v1.5 (red-team, sesión conjunta, con Mati presente): `AJUSTE_STOCK` (RF-VTO-15, RT-10); `BAJA_MERMA` sin "vendido bajo costo" (RT-11); código de lote opcional con lote interno (RT-26); `EJECUCION_PROGRAMADA` aceptada (RT-20).
@@ -307,8 +308,8 @@ La cantidad recibida **se calcula** de las recepciones vinculadas (no se guarda 
 #### `VENTA` y `LINEA_VENTA` (v1, ajustadas por el TP1)
 | Campo | Tipo | Oblig. | Restricciones / regla | Origen |
 |---|---|---|---|---|
-| numero | entero | sí | UNIQUE | v1 |
-| fecha_negocio, instante | fecha, instante | sí | los informes cuentan por fecha de venta (RN-PAN-02) | v1 |
+| numero | entero | sí | UNIQUE. En el sistema se guarda como texto `0002-00000001`: punto de venta **0002**, para no repetir los números de Loguisoft, que usa el 0001 (D-34 (dudas)) | v1 |
+| fecha_negocio, instante | fecha, instante | sí | los informes cuentan por fecha de venta (RN-PAN-02). La fecha de negocio depende del rol (RN-VEN-05, D-30 (dudas)) | v1 |
 | vendedor_id, turno_id | FK, FK | sí | turno abierto de la caja (M-14) | v1 |
 | cliente_id | FK `CLIENTE` | no | nulo = consumidor final; no puede quedar con saldo (RN-CLI-03) | v1 |
 | estado | ENUM(BORRADOR, CONFIRMADA, ANULADA) | sí | *pagada* / *con saldo* (M-13) se calculan con las aplicaciones de cobro | v1, M-13 |
@@ -327,14 +328,23 @@ Descuentos y recargos de cada línea: `AJUSTE_PRECIO` (v1), con el mayor descuen
 |---|---|---|---|---|
 | caja_id | FK `CUENTA` (caja menor) | sí | un solo turno no confirmado por caja (servicio) | M-14 |
 | abierto_por, apertura_en | FK, instante | sí | — | v1 |
-| fondo_esperado, fondo_contado | DEC(18,2) | sí | esperado = fondo que dejó el turno anterior | M-14 |
+| fondo_esperado, fondo_contado | DEC(18,2) | sí | esperado = saldo de la caja al abrir: el fondo que dejó el turno anterior más los movimientos de la administración entre turnos. Es el que se mostró en el último conteo a ciegas de quien abre (D-27 (dudas)) | M-14 |
 | motivo_diferencia_apertura | texto | no | obligatorio si esperado ≠ contado | M-14 |
-| estado | ENUM(ABIERTO, EN_CIERRE, CONFIRMADO) | sí | EN_CIERRE es nuevo (M-14) | v1, M-14 |
+| estado | ENUM(ABIERTO, EN_CIERRE, CONFIRMADO) | sí | EN_CIERRE es nuevo (M-14): rechaza el efectivo (RT-29) | v1, M-14 |
+| cierre_iniciado_por, cierre_iniciado_en | FK `USUARIO`, instante | no | se completan al empezar el cierre (EN_CIERRE) y se vacían si se cancela | M-14, F1.2 |
 | efectivo_esperado, efectivo_contado | DEC(18,2) | no | solo efectivo; se completan al cerrar | v1 |
 | motivo_diferencia_cierre, fondo_retenido | texto, DEC(18,2) | no | — | v1, M-14 |
-| confirmado_por, confirmado_en | FK, instante | no | — | v1 |
+| confirmado_por, confirmado_en | FK, instante | no | confirma quien empezó el cierre o la administración (`08` 4.2) | v1, F1.2 |
 
 Quién cobró cada operación queda en el autor de cada movimiento de cuenta (M-14).
+**Implementado en F1.2** (migración `202611070001_shared_shift`; en el código, `Shift.expectedOpeningCash`,
+`openingDifferenceReason`, `closingStartedById`, `closingStartedAt`, `closedById` y el estado `CLOSING`;
+`AccountMovement.authorId` para el autor):
+- La **diferencia de apertura** se registra como un ajuste de caja (`CashAdjustment`, con motivo y autor) con su
+  movimiento de cuenta **sin turno**: el fondo contado ya la incluye, así el esperado del turno no la cuenta dos veces.
+- Cada conteo declarado al abrir queda en la auditoría con autor, hora, lo contado y el esperado (D-27 (dudas)).
+- Un movimiento de efectivo de la administración sin turno abierto (devolución, corrección, pago a proveedor) queda
+  sin turno; el ajuste de una corrección referencia el turno corregido (M-14).
 
 #### `CLIENTE` (v1, ampliado)
 | Campo | Tipo | Oblig. | Restricciones / regla | Origen |
@@ -377,7 +387,7 @@ Etiquetas: `CLIENTE_ETIQUETA` (4.2). El saldo de cuenta corriente se calcula (v1
 | Entidad | Atributos clave | Origen |
 |---|---|---|
 | `MARCA` | nombre (UNIQUE) | D-013 |
-| `ETIQUETA_PREFERENCIA` | nombre (UNIQUE), activa, **sensible** (booleano: revela salud, religión o convicciones, Ley 25.326 art. 2; ej.: sin TACC, sin lactosa, sin azúcar, kosher; vegano a definir). La marca la pone la administración | RF-CLI-02, D-022 |
+| `ETIQUETA_PREFERENCIA` | nombre (UNIQUE), activa, **sensible** (booleano: revela salud, religión o convicciones, Ley 25.326 art. 2; ej.: sin TACC, sin lactosa, sin azúcar, kosher y vegano, D-25 (dudas)). La marca la pone la administración. Se implementa en F3.2 | RF-CLI-02, D-022 |
 | `PRODUCTO_ETIQUETA` | producto_id, etiqueta_id; UNIQUE del par | RF-CLI-02 |
 | `CLIENTE_ETIQUETA` | cliente_id, etiqueta_id, confirmada_por, confirmada_en; UNIQUE del par. Solo si `CLIENTE.consiente_etiquetas` | RN-CLI-01, D-022 |
 | `SUGERENCIA_ETIQUETA` | cliente_id, etiqueta_id, estado (PENDIENTE / CONFIRMADA / RECHAZADA), fecha; no re-sugerir si hay rechazo de menos de 30 días. **No se generan** para etiquetas con `sensible` ni para clientes sin `consiente_etiquetas` | RF-CLI-04, D-022 |
@@ -389,7 +399,10 @@ Etiquetas: `CLIENTE_ETIQUETA` (4.2). El saldo de cuenta corriente se calcula (v1
 | `OCURRENCIA_PROGRAMADA` | pedido_programado_id, fecha_original, fecha_nueva (si se movió), saltada | RF-COM-18 |
 | `EJECUCION_PROGRAMADA` | tarea (revisión diaria o **respaldo**, H-SEG-02), fecha, inicio, fin, resultado; sirve para la recuperación al arrancar y para avisar si falló | `06` 2.2 (aceptada por Agus el 2026-11-06, D-020) |
 | `AJUSTE_STOCK` | sku_id, lote_id (opcional), cantidad en el sistema, cantidad contada, diferencia, **motivo obligatorio**, autor, fecha; origina el movimiento `AJUSTE` (`ajuste_id`). Solo administración | RF-VTO-15 (red-team RT-10) |
-| `PARAMETRO` | clave (UNIQUE), valor, tipo: colchón 30 %, margen general, umbral general, tolerancia de freezer 3 meses, % máximo de descuento de la vendedora, valores de RN-CLI-05 | RF-PRE-04/05, RN-VTO-07 |
+| `PARAMETRO` | clave (UNIQUE), valor, tipo: colchón 30 %, margen general, umbral general, tolerancia de freezer 3 meses, % máximo de descuento de la vendedora, valores de RN-CLI-05. **Implementado en F1.4** (`Parameter`: clave, valor, tipo, quién y cuándo lo cambió; cada cambio con motivo y auditoría del antes y el después, D-43 (dudas)). Hoy tiene `sale.manualDiscount.sellerMaxPercent` = 15 (D-40 (dudas)); los demás se agregan en su fase. Si un parámetro es solo de Superadmin, se agrega `minRole` en su migración (D-49 (dudas)). El umbral de advertencia del vuelto (5 por defecto, D-38 (dudas)) vive en `CommercePolicy.changeWarningMultiple` | RF-PRE-04/05, RN-VTO-07 |
+| `REGLA_DESCUENTO_MEDIO` (implementada en F1.4: `PaymentMethodDiscountRule`) | días de la semana (máscara de bits, 0 domingo … 6 sábado), % (DEC(9,6)), monto mínimo del bruto (DEC(18,2), se aplica si el bruto lo **supera**), activa, creada y cambiada por quién y cuándo. Vale para efectivo y transferencia como un mismo medio; no se borra, se desactiva. Semilla: jueves y viernes 5 %, miércoles 10 % con mínimo $30.000 | RN-PRE-07, D-5, D-41, D-43 (dudas) |
+| `EXPORTACION_CONTADOR` (implementada en F1.4: `AccountantExport`) | mes (`AAAA-MM`, UNIQUE), exportado en, exportado por. Un mes registrado no admite ventas con esa fecha (409 `SALE_MONTH_EXPORTED`). Queda vacía hasta que la complete la exportación de F3.5 (RF-VEN-10); sin marca manual | RN-VEN-05, D-30 (dudas) |
+| Campo nuevo en `COMPONENTE_COBRO` (implementado en F1.3: `PaymentComponent.tenderedAmount`) | efectivo_entregado DEC(18,2), opcional: solo en efectivo y ≥ lo aplicado (CHECK). Vacío (NULL) = no se registró, sin vuelto. El importe del componente sigue siendo lo aplicado, lo único que entra a la caja | RF-COB-03, D-7, D-39 (dudas) |
 | `PEDIDO_CLIENTE` (P2) | cliente_id, estado (M-17), creado_en, venta_id (al pagar) | RF-TKA-01 a 04 |
 | `LINEA_PEDIDO_CLIENTE` (P2) | pedido_cliente_id, sku_id, cantidad | RF-TKA-02 |
 | `OBJETIVO_MENSUAL` (P2) | mes, categoria_id (nulo = total), ventas_objetivo, margen_objetivo, pct_ajuste | RF-OBJ-01 |
@@ -451,7 +464,7 @@ flowchart LR
 | Validación | Turno abierto en la caja (M-14); cantidad con la precisión de la unidad; **precio y descuentos los calcula el servidor**, no el cliente (v1, invariante 1); total de componentes = total cobrado (invariante 3); sin cliente o sin cuenta corriente habilitada (o suspendida) no puede quedar saldo (RN-CLI-03, RF-CLI-11); límite de deuda: solo advierte. |
 | Transformación | Precio vigente + mayor descuento elegible por renglón (RN-PRE-01) → subtotal con precisión completa → total redondeado hacia abajo con el ajuste guardado (RN-VEN-01). FEFO reparte la cantidad entre lotes (sin fecha primero) y marca advertencias; si falta stock, el resto sale **sin lote** (RF-VTO-08). Las copias de nombre y precio quedan en la línea (RN-PRE-02). |
 | Destino | Todo en **una transacción**: venta, movimientos de stock, cobro, movimientos de cuenta y, si corresponde, la partida de cuenta corriente. |
-| Ciclo de vida | Venta: borrador → confirmada → (anulada) (M-13); *pagada / con saldo* se calcula. Nunca se borra; anular genera movimientos compensatorios y exige revertir antes los cobros. |
+| Ciclo de vida | Venta: borrador → confirmada → (anulada) (M-13); *pagada / con saldo* se calcula. Nunca se borra; anular genera movimientos compensatorios. Una venta pagada se anula en un paso: sus cobros vigentes se revierten en la misma transacción (F1.5, D-6 (dudas); M-13). |
 | Fallos | Doble clic o reintento: la `clave_idempotencia` devuelve la misma venta. Dos ventas simultáneas del mismo lote: las filas de stock se bloquean en orden estable (v1) para no vender dos veces la misma unidad. Si la transacción falla, no se descuenta stock ni se registra dinero. |
 
 ### F-3 · Migración desde Loguisoft (RF-MIG-01/02)
