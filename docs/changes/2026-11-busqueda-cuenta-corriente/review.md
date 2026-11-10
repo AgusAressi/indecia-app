@@ -69,3 +69,18 @@
   - **Obs. 8, decisión de Agus (09/11):** mientras la búsqueda sea exacta (número completo, sin Desde ni Hasta), cliente, vendedor y estado se ven desactivados, sin borrar lo cargado. Al volver a una búsqueda parcial, se reactivan con sus valores. El aviso se mantiene (`exactSalesSearch`, con test).
 - **Verificación:** typecheck; `npm test` (API 124, web 47); build; los 5 `verify-*.mjs` y los 2 tests de MySQL.
 - **Navegador:** "1" con cliente y vendedor que no coinciden encuentra 0002-00000001, con el aviso "no se aplicaron los filtros de cliente y vendedor".
+
+## Agregado del histórico y filtros desactivados (09/11/2026)
+- **`revisor`:** aprobado, sin bloqueantes.
+  - Aplicadas las mejoras 1 (comentario cruzado de los puntos de venta) y 2 (`aria-describedby` en los filtros desactivados).
+  - **Pregunta para Agus (mejora 3):** con un número completo y una sola fecha, el servidor responde `SALES_PERIOD_REQUIRED`. ¿La pantalla debería exigir la otra fecha apenas se carga una?
+- **Verificación:**
+  - typecheck; `npm test` (API 124 y 3 omitidos, web 47); build;
+  - 3 tests de MySQL, `verify-cash-commerce`, `verify-abm`, `verify-procurement` y `verify-auth`;
+  - navegador: filtros desactivados con número completo y sin fechas; reactivados con "1a"; aviso de 0001 en el histórico.
+- **`verify-shared-shift` falla a veces en local (no es de este PR):**
+  - Una de las 20 ventas concurrentes devuelve 503. El código que registró el script (D-45) es Prisma P2039 / `45028` "pool timeout": las 5 conexiones del pool estaban ocupadas más de 10 s.
+  - No es un deadlock (1213) ni una espera de bloqueo (1205).
+  - Falló 3 de 6 veces en esta rama y 1 de 3 en `main` (57f5efb), sin este cambio. El 08/11 había pasado 80 de 80.
+  - En el CI de GitHub pasa.
+  - Queda para la decisión de Agus antes del merge.
