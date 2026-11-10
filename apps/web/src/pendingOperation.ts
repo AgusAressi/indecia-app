@@ -30,6 +30,11 @@ export type PendingOperation = {
   /** Instante ISO (UTC) en que quedó sin respuesta. */
   at: string;
   replayable: boolean;
+  /**
+   * Solo si no se guarda el cuerpo (no se puede reintentar): el importe cargado, como decimal, para que el aviso ayude a
+   * encontrar la operación en Ventas, Cobros o Caja. Nunca texto ni datos personales.
+   */
+  amount?: string;
 };
 export type PendingLookup = { kind: 'retry'; pending: PendingOperation } | { kind: 'check'; pending: PendingOperation } | { kind: 'otherUser' };
 
@@ -127,17 +132,35 @@ function localTime(at: string): string | null {
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const items = (value: unknown): Record<string, unknown>[] => Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null) : [];
 
+/** Importe cargado de una operación, a partir de su cuerpo: pagos de la venta, aplicaciones del cobro, contado o transferido. */
+function loadedAmount(operation: PendingKind, body: Record<string, unknown>): string | null {
+  if (operation === 'sale') { const payments = items(body.payments); return payments.length && payments.every(payment => payment.amount !== undefined) ? sumAmounts(payments.map(payment => payment.amount)) : null; }
+  if (operation === 'payment') { const allocations = items(body.allocations); return allocations.length ? sumAmounts(allocations.map(allocation => allocation.amount)) : null; }
+  if (operation === 'cash') { const value = body.countedCash ?? body.openingCash ?? body.amount; return typeof value === 'string' ? sumAmounts([value]) : null; }
+  return null;
+}
+/** Cómo se nombra el importe en el resumen según la operación. */
+function amountText(pending: Pick<PendingOperation, 'operation' | 'path'>, value: string): string {
+  if (pending.operation === 'sale') return `pagos cargados ${money(value)}`;
+  if (pending.operation === 'cash' && !/^\/cash\/transfers$/.test(pending.path)) return `contado ${money(value)}`;
+  return `importe ${money(value)}`;
+}
+const AMOUNT = /^-?[0-9]{1,15}\.[0-9]{2}$/;
+
 /**
  * Qué se va a reintentar: operación, importe cargado, cantidad de productos o comprobantes y hora. Es solo para que la
  * persona reconozca la operación; el total real lo calcula y lo devuelve el servidor.
  */
-export function pendingSummary(pending: Pick<PendingOperation, 'operation' | 'path' | 'body' | 'at'>): string {
+export function pendingSummary(pending: Pick<PendingOperation, 'operation' | 'path' | 'body' | 'at' | 'amount'>): string {
   const parts = [operationLabel(pending)];
-  const body = pending.body;
-  if (body && pending.operation === 'sale') {
-    const payments = items(body.payments), lines = items(body.lines);
-    const total = payments.length && payments.every(payment => payment.amount !== undefined) ? sumAmounts(payments.map(payment => payment.amount)) : null;
-    parts.push(total ? `total ${money(total)}` : 'total a calcular por el sistema', count(lines.length, 'producto', 'productos'));
+  // El cuerpo solo se usa si pasa la lista de permitidos; si no, vale el importe suelto (un decimal) o nada.
+  const body = pending.body && bodyAllowed(pending.operation, pending.path, pending.body) ? pending.body : undefined;
+  if (!body) {
+    if (typeof pending.amount === 'string' && AMOUNT.test(pending.amount)) parts.push(amountText(pending, pending.amount));
+  } else if (pending.operation === 'sale') {
+    const lines = items(body.lines), total = loadedAmount('sale', body);
+    // Sin pagos, la venta va entera a cuenta corriente; con algún efectivo sin importe, lo aplicado lo completa el sistema.
+    parts.push(total ? amountText(pending, total) : items(body.payments).length ? 'pagos cargados: los completa el sistema' : 'sin pagos cargados', count(lines.length, 'producto', 'productos'));
   } else if (body && pending.operation === 'payment') {
     const allocations = items(body.allocations);
     const total = sumAmounts(allocations.map(allocation => allocation.amount));
@@ -168,7 +191,9 @@ export function savePending(input: { operation: PendingKind; method: PendingMeth
   const key = input.body.idempotencyKey;
   if (typeof key !== 'string' || !KEY.test(key) || !USER_ID.test(input.userId) || !routeAllowed(input.operation, input.method, input.path)) return false;
   const replayable = bodyAllowed(input.operation, input.path, input.body);
-  const record: PendingOperation = { operation: input.operation, method: input.method, path: input.path, ...(replayable ? { body: input.body } : {}), key, userId: input.userId, at: now.toISOString(), replayable };
+  // Sin cuerpo (lleva motivo u otro texto): se guarda solo el importe cargado, si se puede leer, para el aviso de revisar.
+  const amount = replayable ? null : loadedAmount(input.operation, input.body);
+  const record: PendingOperation = { operation: input.operation, method: input.method, path: input.path, ...(replayable ? { body: input.body } : {}), ...(amount && AMOUNT.test(amount) ? { amount } : {}), key, userId: input.userId, at: now.toISOString(), replayable };
   const store = storage(); if (!store) return false;
   try { store.setItem(STORAGE_PREFIX + input.operation, JSON.stringify(record)); return true; } catch { return false; }
 }
@@ -194,7 +219,8 @@ export function readPending(operation: PendingKind): PendingOperation | null {
     const valid = value.operation === operation && routeAllowed(operation, value.method, value.path)
       && typeof value.key === 'string' && KEY.test(value.key) && typeof value.userId === 'string' && USER_ID.test(value.userId)
       && typeof value.at === 'string' && typeof value.replayable === 'boolean'
-      && (value.body === undefined || (typeof value.body === 'object' && value.body !== null && !Array.isArray(value.body)));
+      && (value.body === undefined || (typeof value.body === 'object' && value.body !== null && !Array.isArray(value.body)))
+      && (value.amount === undefined || (typeof value.amount === 'string' && AMOUNT.test(value.amount)));
     if (valid) return value as PendingOperation;
   } catch { /* Registro corrupto: se descarta abajo. */ }
   clearPending(operation);

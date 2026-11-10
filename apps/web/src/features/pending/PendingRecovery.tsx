@@ -64,6 +64,8 @@ export function PendingRecoveryNotice({ recovery }: { recovery: PendingRecovery 
       <p>No sabemos si se registró. Reintentá la misma confirmación: si ya estaba registrada, recuperás su resultado sin duplicarla.</p>
     </Alert>}
     {lookup?.kind === 'check' && <Alert tone="danger" blocking title="Confirmación sin respuesta" actions={<Button variant="primary" onClick={recovery.acknowledge}>Entendido</Button>}>
+      {/* Decisión de Agus: operación, importe (si se puede leer) y hora, para encontrarla en Ventas, Cobros o Caja. */}
+      <p><strong>{pendingSummary(lookup.pending)}</strong></p>
       <p>Quedó una confirmación sin respuesta. {CHECK_TEXT[operation]}</p>
     </Alert>}
     {lookup?.kind === 'otherUser' && <OtherUserPendingNotice place={place} onClose={recovery.acknowledge} />}

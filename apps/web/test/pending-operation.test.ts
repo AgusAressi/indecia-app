@@ -281,9 +281,9 @@ test('Ventas abre la nueva venta solo con un pendiente propio; con uno de otro u
 
 test('S-06: el resumen de lo que se reintenta sale del cuerpo guardado, con hora de Córdoba', () => {
   const at = '2026-11-09T13:05:00.000Z'; // 10:05 en Córdoba
-  assert.equal(pendingSummary({ operation: 'sale', path: '/sales', at, body: { ...saleBody(), payments: [{ method: 'CASH', accountId: '3', amount: '500', tendered: '1000.00' }, { method: 'CREDIT', accountId: '7', amount: '1200.50', installments: 3 }] } }), 'Venta · total $ 1.700,50 · 2 productos · 09/11 10:05');
-  assert.equal(pendingSummary({ operation: 'sale', path: '/sales', at, body: saleBody() }), 'Venta · total a calcular por el sistema · 2 productos · 09/11 10:05', 'efectivo sin importe: lo calcula el sistema');
-  assert.equal(pendingSummary({ operation: 'sale', path: '/sales', at, body: { ...saleBody(), lines: [{ skuId: '1', quantity: '1' }], payments: [] } }), 'Venta · total a calcular por el sistema · 1 producto · 09/11 10:05');
+  assert.equal(pendingSummary({ operation: 'sale', path: '/sales', at, body: { ...saleBody(), payments: [{ method: 'CASH', accountId: '3', amount: '500', tendered: '1000.00' }, { method: 'CREDIT', accountId: '7', amount: '1200.50', installments: 3 }] } }), 'Venta · pagos cargados $ 1.700,50 · 2 productos · 09/11 10:05');
+  assert.equal(pendingSummary({ operation: 'sale', path: '/sales', at, body: saleBody() }), 'Venta · pagos cargados: los completa el sistema · 2 productos · 09/11 10:05', 'efectivo sin importe: lo calcula el sistema');
+  assert.equal(pendingSummary({ operation: 'sale', path: '/sales', at, body: { ...saleBody(), lines: [{ skuId: '1', quantity: '1' }], payments: [] } }), 'Venta · sin pagos cargados · 1 producto · 09/11 10:05');
   assert.equal(pendingSummary({ operation: 'payment', path: '/payments', at, body: { shiftId: '41', idempotencyKey: KEY, components: [{ method: 'CASH', accountId: '3', tendered: '1000' }], allocations: [{ collectibleId: '9', amount: '100.10' }, { collectibleId: '10', amount: '1234.9' }] } }), 'Cobro · importe $ 1.335,00 · 2 comprobantes · 09/11 10:05');
   assert.equal(pendingSummary({ operation: 'cash', path: '/cash/shifts/opening-count', at, body: { accountId: '3', openingCash: '15000.00', idempotencyKey: KEY } }), 'Conteo de apertura · contado $ 15.000,00 · 09/11 10:05');
   assert.equal(pendingSummary({ operation: 'cash', path: '/cash/shifts', at, body: { accountId: '3', openingCash: '15000.00', expectedOpeningCash: '15000.00', idempotencyKey: KEY } }), 'Apertura de turno · contado $ 15.000,00 · 09/11 10:05');
@@ -297,4 +297,45 @@ test('S-06: el resumen de lo que se reintenta sale del cuerpo guardado, con hora
   assert.equal(pendingSummary({ operation: 'cancel', path: '/sales/77/cancel', at }), 'Anulación de venta · 09/11 10:05');
   assert.equal(pendingSummary({ operation: 'cash', path: '/cash/transfers', at }), 'Transferencia entre cuentas · 09/11 10:05');
   assert.equal(pendingSummary({ operation: 'cash', path: '/cash/shifts/41/close', at: '2026-11-10T02:59:00.000Z' }), 'Confirmar cierre · 09/11 23:59', 'cruce de día en UTC');
+});
+
+// Decisión de Agus: el aviso de un pendiente que no se puede reintentar muestra operación, importe (si se puede leer) y hora.
+test('Pendiente sin cuerpo: se guarda solo el importe cargado y el resumen muestra operación, importe y hora', () => {
+  const at = new Date('2026-11-09T13:05:00.000Z');
+  // Venta con motivo de descuento: no se guarda el cuerpo, sí la suma de los pagos cargados.
+  savePending({ operation: 'sale', method: 'POST', path: '/sales', body: { ...saleBody(), discountReason: 'Cliente frecuente', payments: [{ method: 'CASH', accountId: '3', amount: '1500' }, { method: 'DEBIT', accountId: '7', amount: '250.5' }] }, userId: '5' }, at);
+  const sale = readPending('sale')!;
+  assert.equal(sale.body, undefined); assert.equal(sale.amount, '1750.50');
+  assert.ok(!JSON.stringify(sale).includes('Cliente frecuente'), 'El motivo no se guarda');
+  assert.equal(pendingSummary(sale), 'Venta · pagos cargados $ 1.750,50 · 09/11 10:05');
+  // Cobro con referencia: importe de las aplicaciones.
+  savePending({ operation: 'payment', method: 'POST', path: '/payments', body: { shiftId: '41', idempotencyKey: KEY, components: [{ method: 'TRANSFER', accountId: '3', amount: '300', reference: 'Op 123 de Juan' }], allocations: [{ collectibleId: '9', amount: '300' }] }, userId: '5' }, at);
+  const payment = readPending('payment')!;
+  assert.equal(payment.amount, '300.00'); assert.ok(!JSON.stringify(payment).includes('Juan'));
+  assert.equal(pendingSummary(payment), 'Cobro · importe $ 300,00 · 09/11 10:05');
+  // Transferencia (siempre con motivo): importe transferido.
+  savePending({ operation: 'cash', method: 'POST', path: '/cash/transfers', body: { fromAccountId: '3', toAccountId: '4', amount: '5000', reason: 'Retiro a caja mayor', idempotencyKey: KEY }, userId: '5' }, at);
+  assert.equal(pendingSummary(readPending('cash')!), 'Transferencia entre cuentas · importe $ 5.000,00 · 09/11 10:05');
+  // Apertura con motivo de diferencia: contado.
+  savePending({ operation: 'cash', method: 'POST', path: '/cash/shifts', body: { accountId: '3', openingCash: '9900', expectedOpeningCash: '10000', openingDifferenceReason: 'Faltan $100', idempotencyKey: KEY }, userId: '5' }, at);
+  assert.equal(pendingSummary(readPending('cash')!), 'Apertura de turno · contado $ 9.900,00 · 09/11 10:05');
+  // Anulación: no hay importe en lo cargado → solo operación y hora.
+  savePending({ operation: 'cancel', method: 'POST', path: '/sales/77/cancel', body: { reason: 'Error de carga', idempotencyKey: KEY }, userId: '5' }, at);
+  const cancel = readPending('cancel')!;
+  assert.equal(cancel.amount, undefined); assert.equal(pendingSummary(cancel), 'Anulación de venta · 09/11 10:05');
+  // Venta con efectivo sin importe y motivo: el importe no se puede leer → solo operación y hora.
+  savePending({ operation: 'sale', method: 'POST', path: '/sales', body: { ...saleBody(), discountReason: 'x' }, userId: '5' }, at);
+  assert.equal(pendingSummary(readPending('sale')!), 'Venta · 09/11 10:05');
+  clearAllPending();
+});
+
+test('El resumen no confía en un cuerpo ni en un importe que no pasan la validación', () => {
+  const at = '2026-11-09T13:05:00.000Z';
+  // Cuerpo con una clave fuera de la lista (escrito a mano): se ignora y queda solo operación y hora.
+  assert.equal(pendingSummary({ operation: 'payment', path: '/payments', at, body: { allocations: [{ collectibleId: '9', amount: '999999' }], customerName: 'Juan' } }), 'Cobro · 09/11 10:05');
+  // Importe que no es un decimal de 2 posiciones: no se muestra.
+  assert.equal(pendingSummary({ operation: 'sale', path: '/sales', at, amount: 'Juan Pérez' }), 'Venta · 09/11 10:05');
+  // Y un registro guardado con un importe de texto se descarta al leer.
+  globalThis.sessionStorage.setItem('indecia.pending.sale', JSON.stringify({ operation: 'sale', method: 'POST', path: '/sales', key: KEY, userId: '5', at, replayable: false, amount: 'Juan Pérez' }));
+  assert.equal(readPending('sale'), null);
 });

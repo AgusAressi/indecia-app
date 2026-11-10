@@ -127,3 +127,20 @@ Además registra cuántos reintentos hubo.
     - el resumen de una venta dice "total", pero es la suma de los pagos cargados, no el total del servidor: ¿se cambia a "pagos cargados"?
     - el aviso de revisar sin cuerpo no muestra el resumen: ¿alcanza con mostrar la operación y la hora?
 - **Navegador:** con un cobro pendiente ficticio en `sessionStorage`, Cobros muestra el `Alert` con el resumen antes del botón, y al descartar avisa "Revisá en Cobros…".
+
+## Ajustes posteriores (PR chico, 10/11/2026, decisiones de Agus)
+- **Resumen del reintento:** dice "pagos cargados" en lugar de "total", porque es la suma de los pagos cargados y no el total que calcula el servidor. Si algún pago no tiene importe, dice "pagos cargados: los completa el sistema".
+- **Pendiente que no se puede reintentar:**
+  - **qué se guarda:** solo el importe cargado (`amount`, un decimal de 2 posiciones; nunca texto), y únicamente si se puede leer. Es la suma de pagos de la venta, de aplicaciones del cobro, lo contado o lo transferido;
+  - **qué muestra el aviso:** operación, importe y hora (por ejemplo "Cobro · importe $ 300,00 · 09/11 10:05"); si no hay importe, solo operación y hora (por ejemplo, la anulación);
+  - **qué se ignora:** el resumen solo usa el cuerpo si pasa la lista de permitidos. Un importe que no es decimal no se muestra, y al leer se descarta el registro.
+- **Tokens de DESIGN.md:** PR aparte, después, anotado en `PLAN_IMPLEMENTACION.md` (UI-T).
+- **Sin pagos** (venta entera a cuenta corriente): dice "sin pagos cargados" (obs. 2 del `revisor`).
+- **Revisiones:**
+  - **`revisor`:** aprobado. Se aplicaron las obs. 1 (JSDoc) y 2.
+  - **`seguridad`:** aprobado.
+    - **Pregunta para Agus:** el importe de una transferencia (solo administración) ahora queda en `sessionStorage` después de un 401, hasta que alguien abre Caja. Es un solo número, sin motivo ni identidad. ¿Se deja o no se guarda para `/cash/transfers`?
+- **Verificación:**
+  - **Local:** typecheck; `npm test` (API 124 y 3 omitidos, web 70); build.
+  - **`indecia-test-db`:** los 5 `verify-*.mjs` y los 3 tests de MySQL.
+  - **Navegador:** un cobro pendiente sin cuerpo muestra "Cobro · importe $ 300,00 · hora" sin botón de reintento, y "Entendido" lo borra.
