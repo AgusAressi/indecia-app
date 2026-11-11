@@ -16,7 +16,7 @@
   }
 }
 
-@theme {
+@theme static {
   --color-gray-1: #FFFFFF;
   --color-gray-2: #F5F5F5;
   --color-gray-3: #F3F3F3;
@@ -34,9 +34,22 @@
   --color-overlay-tertiary: rgba(0, 0, 0, 0.07);
   --color-overlay-secondary: rgba(0, 0, 0, 0.36);
   --color-accent: #31533B;
-  --color-accent-hover: #24432D;
-  --color-accent-soft: #EDF3E9;
-  --color-background-app: #FFFFFF;
+  /* UI-T (DESIGN.md §3.1, decisión de Agus 10/11/2026): valores que DESIGN.md marca como "Cambia". */
+  --color-accent-hover: #3C6347;
+  --color-accent-soft: #E2EDDD;
+  --color-background-app: #EDF2EA;
+  /* UI-T: tokens nuevos de DESIGN.md §3.1. Todavía no los usa ninguna pantalla (los adoptan los componentes, paso 3). */
+  --color-ink: #1C3322;
+  --color-ink-2: #3D6345;
+  --color-sidebar: #F5F8F3;
+  --color-surface: #FFFFFF;
+  --color-surface-2: #F7FAF5;
+  --color-surface-3: #EDF2EA;
+  --color-border: #E2E9DE;
+  --color-border-strong: #CFD9CA;
+  --color-text: #1C2620;
+  --color-text-2: #5A665C;
+  --color-text-3: #8C978C;
 
   --color-tag-gray: #666666;
   --color-tag-gray-bg: #F9F9F9;
@@ -61,6 +74,8 @@
   --text-lg: 16px;
   --text-xl: 20px;
   --text-xxl: 24px;
+  /* UI-T (DESIGN.md §3.2): título de módulo. El texto base a 14 px va en su propio PR (UI-14). */
+  --text-display: 28px;
   --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
@@ -69,9 +84,22 @@
   --spacing: 4px;
   --radius-sm: 4px;
   --radius-md: 8px;
+  /* UI-T (DESIGN.md §3.3): radios nuevos; --radius-lg reemplaza el 0.5rem de Tailwind (hoy solo lo usa ui/Alert). */
+  --radius-lg: 14px;
+  --radius-xl: 24px;
+  --radius-2xl: 26px;
+  --radius-full: 999px;
   --shadow-light: 0 2px 4px rgba(0, 0, 0, 0.04), 0 0 4px rgba(0, 0, 0, 0.08);
+  /* UI-T (DESIGN.md §3.4): sombras nuevas. */
+  --shadow-soft: 0 1px 2px rgba(28, 51, 34, 0.04), 0 8px 24px rgba(28, 51, 34, 0.05);
+  --shadow-raised: 0 14px 30px rgba(28, 51, 34, 0.2);
   --shadow-strong: 2px 4px 16px rgba(0, 0, 0, 0.16), 0 2px 4px rgba(0, 0, 0, 0.08);
   --shadow-super-heavy: 0 0 8px rgba(0, 0, 0, 0.16), 0 8px 64px -16px rgba(0, 0, 0, 0.48), 0 24px 56px -16px rgba(0, 0, 0, 0.08);
   --duration-fast: 150ms;
   --duration-normal: 300ms;
+}
+
+/* UI-T (DESIGN.md §3.1): foco. Fuera de @theme porque no es un espacio de nombres de Tailwind. */
+:root {
+  --ring: 0 0 0 3px rgba(49, 83, 59, 0.3);
 }
