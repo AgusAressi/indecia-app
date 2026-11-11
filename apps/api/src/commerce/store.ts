@@ -140,14 +140,15 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
    if(row.status==='UNKNOWN'&&!input.retry)fail(409,'EMAIL_UNCERTAIN','Revisá el correo antes de reintentar un envío incierto.');
    const recipient=input.recipient?.trim()??row.recipient;
    if(!validTicketEmail(recipient))bad('EMAIL_RECIPIENT_REQUIRED','Ingresá un correo válido para enviar el ticket.');
-   // Decisión de Agus: a un correo que no es el del cliente, el ticket sale sin datos del cliente. Es del cliente el de su
-   // ficha ahora o el que se guardó al vender (si no venía de un pedido a otro correo). Sin correo nuevo, se mantiene la marca.
-   const customer=row.ticket.sale.customerId?await tx.customer.findUnique({where:{id:row.ticket.sale.customerId},include:{person:true}}):null;
-   const own=[customer?.person.email?.trim().toLowerCase(),row.redacted?undefined:row.recipient?.trim().toLowerCase()].filter((value):value is string=>!!value);
-   const redacted=!!customer&&(input.recipient===undefined?row.redacted:!own.includes(recipient.toLowerCase()));
+   // Decisión de Agus (D-56, D-59): a un correo que no es el del cliente, el ticket sale sin datos del cliente. Es del cliente
+   // solo el correo guardado al vender (el de `recipient` mientras no venga de un pedido a otro correo); el correo actual de la
+   // ficha no cuenta, aunque coincida: si el cliente cambió su correo, se actualiza antes de confirmar la venta.
+   // Sin correo nuevo, se mantiene la marca.
+   const saleEmail=row.redacted?undefined:row.recipient?.trim().toLowerCase();
+   const redacted=!!row.ticket.sale.customerId&&(input.recipient===undefined?row.redacted:recipient.trim().toLowerCase()!==saleEmail);
    await tx.ticketEmail.update({where:{saleId},data:{recipient,redacted,status:'PENDING',errorCode:null,nextAttemptAt:new Date(),attemptToken:null,leaseUntil:null}});
    // Auditoría: quién y cuándo (el evento) y el destino enmascarado, nunca el correo completo (D-022).
-   await tx.auditEvent.create({data:{actorId:actor.id,action:'sale.ticket.email.queued',entity:'Sale',entityId:String(saleId),changes:{previousStatus:row.status,recipientChanged:recipient!==row.recipient,recipientHint:maskEmail(recipient),redacted}}});
+   await tx.auditEvent.create({data:{actorId:actor.id,action:'sale.ticket.email.queued',entity:'Sale',entityId:String(saleId),changes:{previousStatus:row.status,recipientChanged:recipient.trim().toLowerCase()!==(row.recipient?.trim().toLowerCase()??null),recipientHint:maskEmail(recipient),redacted}}});
    return{status:'PENDING'};
   });
  },
