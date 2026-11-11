@@ -22,10 +22,10 @@
   .sales-pagination p { margin:0; }.sales-pagination>div { display:flex; align-items:center; gap:12px; }.sales-pagination span { white-space:nowrap; }
   .sales-summary { display:grid; grid-template-columns:1fr 1fr 1fr 1.5fr; gap:20px; padding:16px; margin:0; border:1px solid var(--color-gray-5); border-radius:8px; background:white; }
   .sales-summary-block { margin-bottom:20px; }
-  .sales-summary dt,.sales-detail dt { color:var(--color-gray-9); font-size:12px; font-weight:400; margin:0 0 6px; }
+  .sales-summary dt,.sales-detail dt { color:var(--color-gray-11); font-size:12px; font-weight:400; margin:0 0 6px; }
   .sales-summary dd { margin:0; font-size:16px; font-weight:500; font-variant-numeric:tabular-nums; }
   .sales-summary-total { border-left:1px solid var(--color-gray-5); padding-left:20px; }.sales-summary-total dd { color:var(--color-accent); font-size:22px; font-weight:600; }
-  .sales-summary-help { font-size:11px; color:var(--color-gray-9); text-align:right; margin:8px 0 0; }
+  .sales-summary-help { font-size:11px; color:var(--color-gray-11); text-align:right; margin:8px 0 0; }
   .sales-detail-fields { display:grid; grid-template-columns:1fr 1fr; gap:20px; margin:0 0 24px; }.sales-detail dd { margin:0; font-size:13px; overflow-wrap:anywhere; }
   .sales-detail table { min-width:600px; }.sales-detail table td:last-child,.sales-detail table th:last-child { text-align:right; }
   .sales-detail-totals { margin:24px 0; }.sales-detail-totals>div { display:flex; justify-content:space-between; gap:16px; padding:8px 0; }.sales-detail-totals dt { margin:0; }.sales-detail-totals>div:first-child dd { font-size:20px; color:var(--color-accent); font-weight:600; }.sales-detail-totals dd { font-variant-numeric:tabular-nums; }

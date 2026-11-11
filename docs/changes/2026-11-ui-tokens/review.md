@@ -38,12 +38,22 @@ En el aviso, el cobro pendiente es un registro ficticio sin cuerpo.
 | Cobros · escritorio | ![antes](capturas/antes/escritorio-4-cobros.png) | ![después](capturas/despues/escritorio-4-cobros.png) |
 | Caja y turnos · escritorio | ![antes](capturas/antes/escritorio-5-caja.png) | ![después](capturas/despues/escritorio-5-caja.png) |
 | Aviso (`ui/Alert`) · escritorio | ![antes](capturas/antes/escritorio-6-aviso.png) | ![después](capturas/despues/escritorio-6-aviso.png) |
+| Personas · escritorio | ![antes](capturas/antes/escritorio-7-personas.png) | ![después](capturas/despues/escritorio-7-personas.png) |
+| Productos y stock · escritorio | ![antes](capturas/antes/escritorio-8-productos.png) | ![después](capturas/despues/escritorio-8-productos.png) |
+| Ticket · escritorio | ![antes](capturas/antes/escritorio-9-ticket.png) | ![después](capturas/despues/escritorio-9-ticket.png) |
+| Ingreso · escritorio | ![antes](capturas/antes/escritorio-10-ingreso.png) | ![después](capturas/despues/escritorio-10-ingreso.png) |
 | Inicio · celular | ![antes](capturas/antes/celular-1-inicio.png) | ![después](capturas/despues/celular-1-inicio.png) |
 | Ventas · celular | ![antes](capturas/antes/celular-2-ventas.png) | ![después](capturas/despues/celular-2-ventas.png) |
 | Nueva venta · celular | ![antes](capturas/antes/celular-3-nueva-venta.png) | ![después](capturas/despues/celular-3-nueva-venta.png) |
 | Cobros · celular | ![antes](capturas/antes/celular-4-cobros.png) | ![después](capturas/despues/celular-4-cobros.png) |
 | Caja y turnos · celular | ![antes](capturas/antes/celular-5-caja.png) | ![después](capturas/despues/celular-5-caja.png) |
 | Aviso (`ui/Alert`) · celular | ![antes](capturas/antes/celular-6-aviso.png) | ![después](capturas/despues/celular-6-aviso.png) |
+| Personas · celular | ![antes](capturas/antes/celular-7-personas.png) | ![después](capturas/despues/celular-7-personas.png) |
+| Productos y stock · celular | ![antes](capturas/antes/celular-8-productos.png) | ![después](capturas/despues/celular-8-productos.png) |
+| Ticket · celular | ![antes](capturas/antes/celular-9-ticket.png) | ![después](capturas/despues/celular-9-ticket.png) |
+| Ingreso · celular | ![antes](capturas/antes/celular-10-ingreso.png) | ![después](capturas/despues/celular-10-ingreso.png) |
+
+El "antes" es el estado de `main`. El "después" incluye los tokens, el fondo, `text-3` y el cambio de grises (ver abajo). Las pantallas 7 a 10 se sumaron porque las toca el cambio de grises.
 
 ## Contraste
 Medido por el `revisor` el 10/11/2026 con la fórmula de WCAG 2.1 (luminancia relativa, sRGB linealizado; relación = (L1 + 0,05) / (L2 + 0,05)), con `node -e`, sin redondeos intermedios. Mínimos: 4,5:1 texto normal; 3:1 texto grande (≥ 24 px, o ≥ 18,66 px en negrita) y elementos no textuales. El degradé claro (#FBFDF9) y el oscuro (#DFE9DA) de §3.5 son los extremos del fondo: el peor caso es #DFE9DA.
@@ -92,7 +102,51 @@ Referencia (no son combinaciones nuevas): `gray-9` sobre blanco ya daba 3,69:1 (
 - **`text-3` (#8C978C):** DESIGN.md §3.1 lo destina a "etiquetas de sección, ayudas" (texto de 11 a 13 px). No cumple 4,5:1 sobre ningún fondo; solo sirve como no textual sobre blanco (3,03:1). Hoy no lo usa ninguna pantalla, así que no rompe nada en este PR, pero **bloquea su adopción** en los pasos 2 a 4. Para llegar a 4,5:1 sobre el peor fondo (#DFE9DA) habría que oscurecerlo a ~#616861 (4,59:1), que queda casi igual a `text-2` (#5A665C): decisión de diseño para Agus.
 - **`gray-9` / `gray-10` sobre el fondo nuevo:** ya en uso. Por ejemplo `.sales-summary-help` (`apps/web/src/sales.css:28`, 11 px, nota "Totales de todos los resultados filtrados…" debajo del resumen de Ventas, directo sobre el fondo de la app). Ya no cumplía sobre blanco (3,69:1); con el fondo nuevo baja a 3,25:1 y, cerca del degradé oscuro, a 2,95:1. Los `gray-9` que quedan dentro de tarjetas o tablas blancas no cambian.
 
-## Para que decida Agus (antes del merge)
+### Después de las decisiones de Agus (segunda medición, 10/11/2026)
+Misma fórmula y mismo método que la tabla de arriba. Las filas marcadas como "bloqueante" en esa tabla corresponden a los valores anteriores (`text-3` #8C978C y el texto en `gray-9`/`gray-10`), que este PR ya no usa como texto: quedan resueltas con esta segunda tabla.
+
+| Combinación | Texto | Fondo | Relación | Cumple 4,5:1 |
+|---|---|---|---|---|
+| `text-3` sobre `background-app` | #626962 | #EDF2EA | 4,98:1 | Sí |
+| `text-3` sobre `surface` | #626962 | #FFFFFF | 5,65:1 | Sí |
+| `text-3` sobre `surface-2` | #626962 | #F7FAF5 | 5,37:1 | Sí |
+| `text-3` sobre `accent-soft` | #626962 | #E2EDDD | 4,68:1 | Sí |
+| `text-3` sobre degradé oscuro | #626962 | #DFE9DA | 4,52:1 | Sí (justo) |
+| `text-3` sobre degradé claro | #626962 | #FBFDF9 | 5,52:1 | Sí |
+| `text-3` sobre `sidebar` | #626962 | #F5F8F3 | 5,28:1 | Sí |
+| `text-3` sobre `gray-2` | #626962 | #F5F5F5 | 5,18:1 | Sí |
+| `gray-11` sobre `background-app` (p. ej. `.sales-summary-help`) | #666666 | #EDF2EA | 5,06:1 | Sí |
+| `gray-11` sobre `surface` (tarjetas, ticket, ingreso, celdas) | #666666 | #FFFFFF | 5,74:1 | Sí |
+| `gray-11` sobre `surface-2` | #666666 | #F7FAF5 | 5,45:1 | Sí |
+| `gray-11` sobre `accent-soft` | #666666 | #E2EDDD | 4,76:1 | Sí |
+| `gray-11` sobre degradé oscuro | #666666 | #DFE9DA | 4,60:1 | Sí (justo) |
+| `gray-11` sobre degradé claro | #666666 | #FBFDF9 | 5,61:1 | Sí |
+| `gray-11` sobre `gray-2` (encabezados de tabla, "Forma de pago" del ticket, resumen de caja, barra lateral en tono neutro) | #666666 | #F5F5F5 | 5,27:1 | Sí |
+| `gray-11` sobre `gray-3` (#F9F9F9 dentro de botones) | #666666 | #F9F9F9 | 5,45:1 | Sí |
+
+**Control del valor de `text-3`:** #636A63, un paso más claro con el mismo tono, da 4,46:1 sobre #DFE9DA y ya no cumple. #626962 es el más claro que cumple, como dice `DESIGN.md` v1.1.
+
+**Texto gris fuera de este cambio que sigue sin llegar a 4,5:1** (es anterior a este PR y no lo empeora el fondo, porque va sobre blanco):
+- `.ui-empty` (`apps/web/src/ui/components.css:30`, `gray-8` #B3B3B3 sobre blanco): **2,10:1**. Es el "Sin dato" de las celdas, por ejemplo Documento y Teléfono en Personas (captura 7).
+- `.products-missing` (`apps/web/src/products.css:2`, #71806C sobre blanco): **4,19:1**. Es el "Sin código" de Productos (captura 8).
+- Placeholder de `.ui-input` (`gray-8`): 2,10:1. Los placeholders de campos con etiqueta visible no son el único rótulo; se anota para el paso 3.
+- Los estados deshabilitados (`gray-8`, #A9BFAE sobre `accent` 4,42:1) quedan exentos por WCAG 1.4.3.
+
+Estos casos contradicen la nota nueva de `DESIGN.md` §3.1 ("Ningún texto usa un gris por debajo de 4,5:1"): o se corrigen o se ajusta la nota (decisión de Agus).
+
+## Decisiones de Agus sobre el contraste (10/11/2026), en este mismo PR
+1. **`--color-text-3`:** pasa de `#8C978C` a **`#626962`**, el valor más claro con el mismo tono que da 4,5:1 sobre todos los fondos, incluido el degradé (de 4,52:1 sobre `#DFE9DA` a 5,65:1 sobre blanco). También cambió en `DESIGN.md` §3.1 (v1.1), con el motivo: legibilidad en el mostrador. Allí también se anotó que la jerarquía entre `text-2` y `text-3` se marca con tamaño y peso, no con el color.
+2. **Texto en `gray-9`/`gray-10` → `gray-11`:** 30 reglas. Solo la propiedad `color` de textos; no se tocaron bordes, separadores ni fondos. Se dejó afuera `.ui-input-icon` (ícono). No había texto en `gray-10`.
+   - **Ventas** (`sales.css`): etiquetas del resumen y del detalle, y la nota bajo el resumen.
+   - **Nueva venta** (`sale-editor.css`): condición del cliente, cantidad de renglones, carrito vacío, nota de acciones y precio tachado.
+   - **Ticket** (`features/sales/ticket.css`): etiquetas, encabezado de la tabla, "Forma de pago", pie y nota del correo.
+   - **Ingreso** (`login.css`): nota al pie.
+   - **Caja y turnos y todas las tablas de los módulos** (`modules.css`): encabezados de tabla, textos chicos en celdas y etiquetas del resumen de caja.
+   - **Personas** (`people.css`): pie de la tabla.
+   - **Componentes** (`ui/components.css`): encabezado y estado vacío de `RecordTable` (Productos, Personas y demás tablas), etiqueta de los selectores, y títulos, ayudas y usuario de la barra lateral en tono neutro (la app usa el tono verde, que tiene sus propios colores).
+   - **Playground** (`ui/playground.css`): la página de componentes.
+
+## Lo que se había planteado (resuelto arriba)
 1. **`--color-text-3` (#8C978C) no llega a 4,5:1 sobre ningún fondo:** va de 2,43 a 3,03. DESIGN.md lo destina a etiquetas de sección y ayudas. Hoy no lo usa nada, pero bloquea los pasos 2 a 4. Para llegar a 4,5:1 habría que oscurecerlo a ~#616861, casi igual a `text-2`.
 2. **Ayudas en `gray-9`/`gray-10` sobre el fondo nuevo:** por ejemplo, la nota de 11 px bajo el resumen de Ventas (`sales.css:28`). Pasa de 3,69:1, que ya no cumplía sobre blanco, a 3,25:1, y a 2,95:1 cerca del degradé. La corrección mínima es pasarlas a `gray-11` (5,06:1), fuera del alcance de "tokens y fondo".
 
@@ -105,3 +159,20 @@ Referencia (no son combinaciones nuevas): `gray-9` sobre blanco ya daba 3,69:1 (
   - typecheck; `npm test` (API 127 y 3 omitidos, web 76); build;
   - pasan los 5 `verify-*.mjs` y los 3 tests de MySQL;
   - el `build` emite todos los tokens con los valores de DESIGN.md.
+
+## Segunda pasada del `revisor` y correcciones
+- **Contraste después del cambio:** cumple 4,5:1 en todas las combinaciones medidas (subsección "Después de las decisiones de Agus" en "Contraste").
+  - `text-3` #626962 da desde 4,52:1, y #636A63 ya no llegaría.
+  - `gray-11` da desde 4,60:1.
+- **El diff:** solo cambia la propiedad `color` de textos, en 30 reglas. Queda `gray-9` solo en `.ui-input-icon`.
+- **Corregido:**
+  - las capturas de Ingreso mostraban Inicio. Se rehicieron sin sesión: el script borra las cookies del navegador sin ventana;
+  - el correo ficticio de la base de prueba pasó de `@gmail.com` a `@example.com`, y Personas se rehízo antes y después.
+- **`DESIGN.md`:** la nota decía que ningún texto quedaba por debajo de 4,5:1, y no es cierto todavía. Quedó como objetivo, y se listan tres casos anteriores a UI-T como pendientes:
+  - `.ui-empty`, 2,10:1;
+  - `.products-missing`, 4,19:1;
+  - el placeholder de los campos, 2,10:1.
+- **Nota:** para rehacer las capturas se vació `LoginThrottle` en `indecia_flow_ui_dev`, la base desechable. Las corridas repetidas habían llegado al límite de intentos de ingreso.
+- **Verificación final:**
+  - typecheck; `npm test` (API 127 y 3 omitidos, web 76); build, con `--color-text-3` en `#626962`;
+  - pasan los 5 `verify-*.mjs` y los 3 tests de MySQL.

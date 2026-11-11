@@ -1,7 +1,7 @@
 # DESIGN.md — Indecia App
 
 > Especificación visual y de interacción para llevar el prototipo React (`Indecia/apps/web`) al diseño del TP1.
-> Estado: **v1** · Responsable: Agus (D-011) · 2026-11-05 · Relacionado: D-014 (decidido, Mati+Agus), `07-interfaz/LEEME.md` v3. Nota (red-team, 06/11): el prototipo suma un tercer rol, superadmin, con la misma estructura.
+> Estado: **v1.1** · Responsable: Agus (D-011) · 2026-11-05 · v1.1 (10/11/2026, TP2, UI-T): `--color-text-3` pasa a `#626962` y la jerarquía del texto se marca con tamaño y peso, no con el color, por legibilidad en el mostrador (contraste mínimo 4,5:1) · Relacionado: D-014 (decidido, Mati+Agus), `07-interfaz/LEEME.md` v3. Nota (red-team, 06/11): el prototipo suma un tercer rol, superadmin, con la misma estructura.
 > **Referencia visual:** `prototipo/indecia-prototipo.html` (v2) y las capturas de `capturas/`. Si este documento y el prototipo HTML no coinciden, **manda este documento** y se corrige el HTML.
 > Uso previsto: en el TP2 se copia al repo (`Indecia/DESIGN.md`) para programar. Hasta entonces, la única copia es esta.
 
@@ -43,8 +43,10 @@ Equivalencias con `src/ui/theme.css` (`@theme`). "Nuevo" = token a agregar; "Cam
 | Borde fuerte (botones secundarios, campos) | `--color-border-strong` | `#CFD9CA` | `gray-6/7` | Nuevo |
 | Texto principal | `--color-text` | `#1C2620` | `gray-12 #333333` | Nuevo |
 | Texto secundario | `--color-text-2` | `#5A665C` | `gray-11` | Nuevo |
-| Texto terciario (etiquetas de sección, ayudas) | `--color-text-3` | `#8C978C` | `gray-9` | Nuevo |
+| Texto terciario (etiquetas de sección, ayudas) | `--color-text-3` | `#626962` | `gray-9` | Nuevo. **Antes `#8C978C`** (de 2,4 a 3,0:1): se oscureció al valor más claro con el mismo tono que da 4,5:1 sobre todos los fondos, incluido el degradé, por legibilidad en el mostrador (UI-T, Agus 10/11/2026) |
 | Foco | `--ring` | `0 0 0 3px rgba(49,83,59,.30)` | — | Nuevo |
+
+**Jerarquía del texto:** `text-2` y `text-3` tienen casi el mismo contraste (los dos pasan 4,5:1). La diferencia entre texto secundario y terciario se marca con **tamaño y peso** (por ejemplo, etiquetas de sección en 11–12.5 px, semibold y mayúsculas; ayudas en 12–12.5 px, regular), **no con el color**. Objetivo: ningún texto por debajo de 4,5:1 (UI-T, Agus 10/11/2026). Desde UI-T, los textos en `gray-9`/`gray-10` pasaron a `gray-11`. Quedan tres casos anteriores, pendientes: `.ui-empty` ("Sin dato", `gray-8`, 2,10:1), `.products-missing` ("Sin código", #71806C, 4,19:1) y el placeholder de los campos (2,10:1).
 
 **Colores semánticos:** se usan los `--color-tag-*` que ya existen (verde = ok, amarillo = advertencia, rojo = error, azul = información, naranja = acción pendiente, violeta = novedad, gris = neutro). Los valores del prototipo HTML son aproximaciones de esos mismos tokens; **no** crear una segunda paleta.
 

@@ -49,7 +49,8 @@
   --color-border-strong: #CFD9CA;
   --color-text: #1C2620;
   --color-text-2: #5A665C;
-  --color-text-3: #8C978C;
+  /* UI-T (Agus 10/11/2026): el valor más claro con el tono de DESIGN.md que da 4,5:1 sobre todos los fondos (antes #8C978C). */
+  --color-text-3: #626962;
 
   --color-tag-gray: #666666;
   --color-tag-gray-bg: #F9F9F9;
