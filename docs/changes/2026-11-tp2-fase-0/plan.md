@@ -175,6 +175,7 @@ La tabla de `03` se amplió con D-1. RF-VTO-02, RF-VTO-08 y RF-COM-08 pasan a la
 - Búsqueda por DNI desde la venta.
 - **La vendedora puede crear la ficha básica.**
 - Queda abierto qué ve la vendedora en `/people` (D-19).
+- **Tarea (Agus, 10/11/2026):** la auditoría `person.contacts.updated` guarda correo, teléfono y documento completos; revisarla con la anonimización (CP-SEG-12).
 - **Tests:** CA-CLI-09, cuenta suspendida y DNI duplicado.
 
 ### F3.2 Etiquetas de preferencia con consentimiento (RF-CLI-01, 02, 07; D-022; D-19, D-20, D-25)

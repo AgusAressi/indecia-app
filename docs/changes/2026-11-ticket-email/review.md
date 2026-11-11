@@ -109,3 +109,19 @@
 - **Verificación del ajuste:**
   - typecheck; `npm test` (API 127 y 3 omitidos, web 76); build; `prisma validate`; `migrate diff` vacío contra la base migrada;
   - pasan los 5 `verify-*.mjs` (`verify-shared-shift` repetido solo, porque la primera corrida chocó con el `revisor` usando la misma base) y los 3 tests de MySQL.
+
+## Ajuste posterior (PR chico, 10/11/2026), decisiones de Agus
+- **D-58:** el fiado deducible en el ticket a otro correo se acepta, porque no identifica a nadie.
+- **D-59:** cuenta como del cliente solo el correo guardado al vender (`TicketEmail.recipient` mientras no venga de un pedido a otro correo).
+  - **Qué cambia:** un pedido a un correo distinto sale sin datos del cliente, aunque coincida con el correo actual de la ficha. Si el cliente cambió su correo, se actualiza antes de confirmar la venta.
+  - **Consecuencias:**
+    - si al vender no tenía correo, cualquier correo cuenta como otro;
+    - después de un pedido a otro correo, el guardado al vender ya no está, y un pedido posterior también sale sin datos. Es el lado seguro.
+  - **Test** (`ticket-db.test.ts`):
+    - al correo nuevo de la ficha sale redactado;
+    - al guardado al vender, sin importar mayúsculas ni espacios, sale completo;
+    - sin correo al vender, cualquiera sale redactado.
+- **Auditoría `person.contacts.updated`** con datos completos: anotada como tarea de F3.1.
+- **`seguridad` sobre D-59:** apto, sin bloqueantes.
+  - **Aplicado:** `recipientChanged` compara los correos normalizados.
+  - **Para Agus (informativo):** un pedido a otro correo pisa el correo guardado al vender, y desde ahí el cliente ya no puede recibir el ticket completo, aunque se lo pida a su correo original. Es el lado seguro. Si hiciera falta conservarlo, sería una columna `saleRecipient`.
