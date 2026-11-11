@@ -357,7 +357,10 @@ model SaleTicket {
 model TicketEmail {
   saleId BigInt @id @db.UnsignedBigInt
   ticket SaleTicket @relation(fields: [saleId], references: [saleId], onDelete: Restrict, onUpdate: Restrict)
+  /// Destino del envío (el del cliente o el de un pedido a otro correo).
   recipient String? @db.VarChar(254)
+  /// D-59: correo del cliente guardado al vender. Inmutable: es la referencia para decidir si el envío sale completo.
+  saleRecipient String? @db.VarChar(254)
   status String @default("NO_RECIPIENT") @db.VarChar(24)
   attempts Int @default(0) @db.UnsignedInt
   attemptToken String? @db.VarChar(36)

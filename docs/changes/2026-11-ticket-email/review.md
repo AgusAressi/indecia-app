@@ -125,3 +125,20 @@
 - **`seguridad` sobre D-59:** apto, sin bloqueantes.
   - **Aplicado:** `recipientChanged` compara los correos normalizados.
   - **Para Agus (informativo):** un pedido a otro correo pisa el correo guardado al vender, y desde ahí el cliente ya no puede recibir el ticket completo, aunque se lo pida a su correo original. Es el lado seguro. Si hiciera falta conservarlo, sería una columna `saleRecipient`.
+
+## Correo guardado al vender inmutable (PR chico, 10/11/2026, decisión de Agus)
+- **`TicketEmail.saleRecipient`:** el correo del cliente al vender. Lo escribe solo la venta y nunca cambia. Es la referencia de D-59.
+- **`recipient`:** queda como el destino de cada envío.
+- **La marca `redacted`:** sale de comparar el destino con `saleRecipient`, normalizados.
+- **Migración aditiva `202611100003_ticket_email_sale_recipient`:** agrega la columna y la rellena con el `recipient` actual, salvo que se haya cambiado antes (`sale.ticket.email.queued` con `recipientChanged`) o venga de un pedido a otro correo. En esos casos queda NULL, el lado seguro: cualquier envío sale sin datos del cliente.
+  - Probado con datos plantados y `ROLLBACK`: el ticket cambiado quedó NULL y el intacto, con su correo.
+- **Test** (`ticket-db.test.ts`):
+  - después de un envío a otro correo, `saleRecipient` sigue igual y el pedido al correo del cliente sale completo;
+  - el correo nuevo de la ficha sale redactado y la referencia no cambia;
+  - si no había correo al vender, cualquier correo sale redactado.
+- **Despliegue:** las tres migraciones (`202611100001`, `…002` y `…003`), en orden, antes del código y con el local cerrado.
+- **Revisión y verificación:**
+  - **`seguridad`:** aprobado, sin bloqueantes. Confirmó que solo la venta escribe `saleRecipient`, que el relleno no puede dejar como del cliente un correo cambiado y que la normalización es consistente.
+  - **Opcional (`seguridad`):** un trigger que haga `saleRecipient` inmutable también en la base. Hoy no hace falta.
+  - **Relleno:** se probó a mano con datos plantados (correo cambiado e intacto). El caso `redacted=true` queda cubierto por la condición, pero no se plantó.
+  - **Verificación:** typecheck; `npm test` (API 127 y 3 omitidos, web 76); build; `prisma validate` y `migrate diff` vacío; los 5 `verify-*.mjs` y los 3 tests de MySQL.

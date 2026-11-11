@@ -85,17 +85,20 @@ test('MySQL: confirmación y ticket atómicos, correlativo, destinatario congela
       await storeOn.requestTicketEmail!(first.sale.id,{retry:true},actor);
       const retried=await tx.ticketEmail.findUniqueOrThrow({where:{saleId}});
       assert.equal(retried.status,'PENDING');assert.equal(retried.recipient,'solo-este-ticket@example.com');assert.equal(retried.redacted,true);
-      // D-59: cuenta como del cliente solo el correo guardado al vender. El correo actual de la ficha (cambiado después de la
-      // venta) no cuenta, aunque coincida: sale sin datos del cliente.
-      await tx.ticketEmail.update({where:{saleId},data:{status:'NOT_REQUESTED',recipient:'fixture@example.com',redacted:false}});
-      await storeOn.requestTicketEmail!(first.sale.id,{recipient:'Posterior@Example.com'},actor);
-      assert.equal((await tx.ticketEmail.findUniqueOrThrow({where:{saleId}})).redacted,true,'El correo nuevo de la ficha no cuenta');
-      // Al correo guardado al vender (sin importar mayúsculas ni espacios) sale completo.
-      await tx.ticketEmail.update({where:{saleId},data:{status:'NOT_REQUESTED',recipient:'fixture@example.com',redacted:false}});
+      // D-59: el correo guardado al vender es inmutable. Después de un envío a otro correo (arriba), sigue siendo la referencia.
+      assert.equal((await tx.ticketEmail.findUniqueOrThrow({where:{saleId}})).saleRecipient,'fixture@example.com');
+      // El cliente sigue recibiendo el ticket completo en su correo, aunque antes se haya mandado a otro.
+      await tx.ticketEmail.update({where:{saleId},data:{status:'FAILED'}});
       await storeOn.requestTicketEmail!(first.sale.id,{recipient:' Fixture@Example.com '},actor);
-      assert.equal((await tx.ticketEmail.findUniqueOrThrow({where:{saleId}})).redacted,false,'Al correo guardado al vender sale completo');
+      const back=await tx.ticketEmail.findUniqueOrThrow({where:{saleId}});
+      assert.equal(back.redacted,false,'Al correo guardado al vender sale completo');assert.equal(back.saleRecipient,'fixture@example.com');
+      // El correo actual de la ficha (cambiado después de la venta) no cuenta, aunque coincida: sale sin datos del cliente.
+      await tx.ticketEmail.update({where:{saleId},data:{status:'FAILED'}});
+      await storeOn.requestTicketEmail!(first.sale.id,{recipient:'Posterior@Example.com'},actor);
+      const fromFile=await tx.ticketEmail.findUniqueOrThrow({where:{saleId}});
+      assert.equal(fromFile.redacted,true,'El correo nuevo de la ficha no cuenta');assert.equal(fromFile.saleRecipient,'fixture@example.com','La referencia no cambia');
       // Si el cliente no tenía correo al vender, cualquier correo cuenta como otro.
-      await tx.ticketEmail.update({where:{saleId},data:{status:'NO_RECIPIENT',recipient:null,redacted:false}});
+      await tx.ticketEmail.update({where:{saleId},data:{status:'NO_RECIPIENT',recipient:null,saleRecipient:null,redacted:false}});
       await storeOn.requestTicketEmail!(first.sale.id,{recipient:'posterior@example.com'},actor);
       assert.equal((await tx.ticketEmail.findUniqueOrThrow({where:{saleId}})).redacted,true);
       assert.equal((await tx.person.findUniqueOrThrow({where:{id:customer.personId}})).email,'posterior@example.com');
