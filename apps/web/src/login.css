@@ -34,7 +34,7 @@
   .auth-card .form-description {
     margin: 8px 0 24px;
     color: var(--color-gray-11);
-    font-size: 13px;
+    font-size: var(--text-md);
     line-height: 1.6;
   }
 
@@ -54,7 +54,7 @@
     border-radius: 4px;
     color: var(--color-gray-12);
     font-family: var(--font-inter);
-    font-size: 14px;
+    font-size: var(--text-base);
   }
 
   .auth-card input:focus-visible, .auth-card button:focus-visible {
@@ -72,7 +72,7 @@
     background: var(--color-accent);
     color: white;
     font-family: var(--font-inter);
-    font-size: 13px;
+    font-size: var(--text-base);
     font-weight: 500;
   }
 
@@ -90,7 +90,7 @@
   .auth-card :where(.message, .error-message) {
     padding: 12px;
     border-radius: 4px;
-    font-size: 13px;
+    font-size: var(--text-base);
     line-height: 1.5;
     background: var(--color-accent-soft);
     color: var(--color-accent);

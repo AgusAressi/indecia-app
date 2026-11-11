@@ -71,11 +71,16 @@
   --text-xxs: 8.125px;
   --text-xs: 11px;
   --text-sm: 12px;
+  /* UI-14: texto secundario (ayudas, notas, rótulos). Es el 13 px de siempre, ahora en un solo lugar. */
   --text-md: 13px;
+  /* UI-14 (DESIGN.md §3.2): texto base de la app (cuerpo, tablas, botones, campos, avisos). */
+  --text-base: 14px;
+  /* UI-14: campos de formulario en celular y tablet. Safari en iPhone hace zoom al enfocar un campo de menos de 16 px. */
+  --text-field-touch: 16px;
   --text-lg: 16px;
   --text-xl: 20px;
   --text-xxl: 24px;
-  /* UI-T (DESIGN.md §3.2): título de módulo. El texto base a 14 px va en su propio PR (UI-14). */
+  /* UI-T (DESIGN.md §3.2): título de módulo. */
   --text-display: 28px;
   --font-weight-regular: 400;
   --font-weight-medium: 500;
@@ -103,4 +108,13 @@
 /* UI-T (DESIGN.md §3.1): foco. Fuera de @theme porque no es un espacio de nombres de Tailwind. */
 :root {
   --ring: 0 0 0 3px rgba(49, 83, 59, 0.3);
+}
+
+/* UI-14: campos a 16 px en pantallas chicas o táctiles, para que Safari en iPhone no haga zoom al enfocarlos. Va en la
+   capa utilities para ganarle a cualquier regla de componentes sin subir la especificidad. No se usa maximum-scale:
+   bloquear el zoom le quita a quien lo necesita la posibilidad de agrandar la pantalla. */
+@layer utilities {
+  @media (max-width:767px),(pointer:coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,textarea{font-size:var(--text-field-touch)}
+  }
 }
