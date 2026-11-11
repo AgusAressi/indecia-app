@@ -1,7 +1,7 @@
 # DESIGN.md — Indecia App
 
 > Especificación visual y de interacción para llevar el prototipo React (`Indecia/apps/web`) al diseño del TP1.
-> Estado: **v1.1** · Responsable: Agus (D-011) · 2026-11-05 · v1.1 (10/11/2026, TP2, UI-T): `--color-text-3` pasa a `#626962` y la jerarquía del texto se marca con tamaño y peso, no con el color, por legibilidad en el mostrador (contraste mínimo 4,5:1) · Relacionado: D-014 (decidido, Mati+Agus), `07-interfaz/LEEME.md` v3. Nota (red-team, 06/11): el prototipo suma un tercer rol, superadmin, con la misma estructura.
+> Estado: **v1.2** · Responsable: Agus (D-011) · 2026-11-05 · v1.1 (10/11/2026, TP2, UI-T): `--color-text-3` pasa a `#626962` y la jerarquía del texto se marca con tamaño y peso, no con el color, por legibilidad en el mostrador (contraste mínimo 4,5:1) · v1.2 (10/11/2026, TP2, UI-14): texto base a 14 px con tokens (`--text-base`, `--text-md`), campos a 16 px en pantallas chicas o táctiles y menú lateral en 13 px · Relacionado: D-014 (decidido, Mati+Agus), `07-interfaz/LEEME.md` v3. Nota (red-team, 06/11): el prototipo suma un tercer rol, superadmin, con la misma estructura.
 > **Referencia visual:** `prototipo/indecia-prototipo.html` (v2) y las capturas de `capturas/`. Si este documento y el prototipo HTML no coinciden, **manda este documento** y se corrige el HTML.
 > Uso previsto: en el TP2 se copia al repo (`Indecia/DESIGN.md`) para programar. Hasta entonces, la única copia es esta.
 
@@ -69,8 +69,9 @@ Inter (`--font-inter`). Números con `font-variant-numeric: tabular-nums` en tab
 | Título de bloque ("Qué pide atención") | 22 px | 700 | |
 | Total de venta | 20 px | 700 | `--text-xl` |
 | Título de tarjeta | 15 px | 600 | |
-| Texto base | **14 px** | 400 | Sube de 13 px: legibilidad en el mostrador |
-| Texto secundario, celdas de ayuda | 12.5–13 px | 400 | |
+| Texto base | **14 px** | 400 | Sube de 13 px: legibilidad en el mostrador. Token `--text-base` (cuerpo, tablas, botones, campos, avisos) |
+| Campos de formulario en celular y tablet | 16 px | 400 | Token `--text-field-touch`, con `max-width: 767px` o `pointer: coarse`: Safari en iPhone hace zoom al enfocar un campo de menos de 16 px. Nunca `maximum-scale` |
+| Texto secundario, celdas de ayuda | 12.5–13 px | 400 | Token `--text-md` (13 px): ayudas, notas, rótulos. También los ítems del menú lateral, que con 14 px se cortan en 220 px (el prototipo usa 13,5 px) |
 | Antetítulo / etiqueta de sección | 11–12.5 px | 600 | Mayúsculas solo en etiquetas de sección de la barra y del panel, con `letter-spacing: .06–.08em` |
 | Código, lote, DNI | JetBrains Mono / mono del sistema, 12.5 px | 400 | Sin cortar líneas en tablas |
 
