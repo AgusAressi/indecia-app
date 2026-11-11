@@ -114,7 +114,7 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
   const contact=input.customerId?await tx.customer.findUnique({where:{id:id(input.customerId)},include:{person:true}}):null;
   const ticket=makeTicket(sale,contact?.person.name??'Consumidor final',quote,input);
   const recipient=contact?.person.email?.trim();
-  await tx.saleTicket.create({data:{saleId:sale.id,payload:ticket as unknown as Prisma.InputJsonValue,email:{create:{recipient:validTicketEmail(recipient)?recipient:null,status:ticketEmailStatus(validTicketEmail(recipient),input.sendTicketEmail===true)}}}});
+  await tx.saleTicket.create({data:{saleId:sale.id,payload:ticket as unknown as Prisma.InputJsonValue,email:{create:{recipient:validTicketEmail(recipient)?recipient:null,saleRecipient:validTicketEmail(recipient)?recipient:null,status:ticketEmailStatus(validTicketEmail(recipient),input.sendTicketEmail===true)}}}});
   return{ticket,sale:saleDto(await tx.sale.findUniqueOrThrow({where:{id:sale.id},include:saleInclude})),payment,stockWarnings:quote.lines.filter(l=>l.negativeStock).map(l=>({skuId:l.skuId,stockAfter:l.stockAfter}))};
  },'sales.write');},
  async collect(input,actor){return runOperation(db,actor,'payment.create',input.idempotencyKey,input,async(tx,ctx)=>{const shift=await tx.shift.findUnique({where:{id:id(input.shiftId)}});if(!shift)fail(409,'OPEN_SHIFT_REQUIRED','No hay un turno abierto en la caja. Abrilo en Caja y turnos.');await lockAccounts(tx,[shift!.accountId,...input.components.map(c=>id(c.accountId))]);await lockShift(tx,input.shiftId,ctx.actor);return{payment:await postPayment(tx,input,ctx.actor,ctx.operationKey)};},'payments.write');},
@@ -141,11 +141,10 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
    const recipient=input.recipient?.trim()??row.recipient;
    if(!validTicketEmail(recipient))bad('EMAIL_RECIPIENT_REQUIRED','Ingresá un correo válido para enviar el ticket.');
    // Decisión de Agus (D-56, D-59): a un correo que no es el del cliente, el ticket sale sin datos del cliente. Es del cliente
-   // solo el correo guardado al vender (el de `recipient` mientras no venga de un pedido a otro correo); el correo actual de la
-   // ficha no cuenta, aunque coincida: si el cliente cambió su correo, se actualiza antes de confirmar la venta.
-   // Sin correo nuevo, se mantiene la marca.
-   const saleEmail=row.redacted?undefined:row.recipient?.trim().toLowerCase();
-   const redacted=!!row.ticket.sale.customerId&&(input.recipient===undefined?row.redacted:recipient.trim().toLowerCase()!==saleEmail);
+   // solo el correo guardado al vender (`saleRecipient`, inmutable); el actual de la ficha no cuenta, aunque coincida. El
+   // destino de cada envío va en `recipient`, así que un envío a otro correo no borra la referencia.
+   const saleEmail=row.saleRecipient?.trim().toLowerCase();
+   const redacted=!!row.ticket.sale.customerId&&recipient.trim().toLowerCase()!==saleEmail;
    await tx.ticketEmail.update({where:{saleId},data:{recipient,redacted,status:'PENDING',errorCode:null,nextAttemptAt:new Date(),attemptToken:null,leaseUntil:null}});
    // Auditoría: quién y cuándo (el evento) y el destino enmascarado, nunca el correo completo (D-022).
    await tx.auditEvent.create({data:{actorId:actor.id,action:'sale.ticket.email.queued',entity:'Sale',entityId:String(saleId),changes:{previousStatus:row.status,recipientChanged:recipient.trim().toLowerCase()!==(row.recipient?.trim().toLowerCase()??null),recipientHint:maskEmail(recipient),redacted}}});
