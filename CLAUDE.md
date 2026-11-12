@@ -9,7 +9,7 @@ con el **diseño del TP1**, que está en `docs/tp1/` y es la **fuente de verdad*
 - **Primero el plan, después el código.** Para cada funcionalidad: proponé el plan, esperá el ok de Agus y recién ahí
   implementá. Si algo del diseño es ambiguo o choca con el código, preguntá; **no decidas temas del negocio**.
 - Cada funcionalidad se documenta como hasta ahora en `docs/changes/AAAA-MM-tema/` (`plan.md` al empezar,
-  `review.md` al cerrar). Cambios chicos: una funcionalidad por rama y por PR.
+  `review.md` al cerrar; en el carril rápido, solo un `review.md` corto). Cambios chicos: una funcionalidad por rama y por PR.
 - Al terminar una funcionalidad, actualizá `docs/PLAN_IMPLEMENTACION.md`.
 
 ## Commit, push, PR y merge (regla de Agus, 07/11/2026)
@@ -58,7 +58,8 @@ aceptación de `03` (por ejemplo, CA-VTO-08 del FEFO).
 **Cuándo correr qué:**
 - **Mientras desarrollás:** solo los tests del módulo que tocás, por ejemplo
   `node --import tsx --test apps/api/test/treasury.test.ts`, y `npm run typecheck`.
-- **Una sola vez, antes de pedir el commit:** la verificación completa:
+- **Una sola vez, antes de pedir el commit:** la verificación completa (salvo en el carril rápido, ver "Flujo según el
+  tamaño del cambio"):
   - `npm run typecheck`, `npm test` y `npm run build`;
   - todos los `scripts/verify-*.mjs` contra el MySQL de prueba;
   - el navegador, solo si cambió alguna pantalla.
@@ -106,13 +107,26 @@ La sesión principal es el **orquestador**: arma el plan con Agus, reparte y jun
 | `asesor-infra` | Explica y propone (Windows, servicio de Node, Tailscale, respaldo). Sin acceso a servidores ni credenciales | nada (solo informa) |
 
 **Flujo según el tamaño del cambio:**
+- **Carril rápido** (cambios solo visuales: CSS, tokens, textos de pantalla; regla de Agus, 12/11/2026):
+  - plan corto en el chat, con el ok de Agus antes de tocar código;
+  - **sin `plan.md`**. El `review.md` va, pero corto: el plan acordado en 2 o 3 líneas, los desvíos y por qué, el
+    resultado de los comandos y las capturas;
+  - **desvíos menores** (no cambian alcance, lógica, API ni datos): los decide la sesión principal y los cuenta en la
+    descripción del PR, sin frenar a esperar el ok de Agus. Se frena solo si el desvío cambia el alcance o si pasa la
+    hora;
+  - verificación: `npm run typecheck`, `npm run build` y los tests de la web (`npm test -w apps/web`); sin MySQL ni
+    `scripts/verify-*.mjs`;
+  - una sola pasada del `revisor`;
+  - capturas solo del después y solo de las pantallas afectadas, en una sola tanda al final (no después de cada ajuste);
+  - si pasa **1 hora**, frenar y avisarle a Agus con lo que falta;
+  - si el cambio toca lógica (componentes con estado, API, datos, permisos), **vuelve al carril normal**;
 - **Chico** (la mayoría de la Fase 1):
   - lo hace la sesión principal: contrato, migración, lógica, pantalla, tests y docs;
   - antes de pedir el commit, lo revisa el `revisor`.
 - **`seguridad`**, sea cual sea el tamaño, **solo** si el cambio toca dinero, permisos o datos personales.
 - **Grande** (varios módulos, tablas nuevas con su lógica y pantallas nuevas, por ejemplo lotes y FEFO):
   - flujo completo: **contrato primero** (`06`, 4) → `datos-migraciones` → `backend` + tests → `frontend` → `qa-ux` → `revisor` (y `seguridad` si corresponde) → `documentador`.
-- **En todos los casos:** primero el plan con el ok de Agus, `plan.md` y `review.md` en `docs/changes/`, y el resultado antes del commit.
+- **En todos los casos:** primero el plan con el ok de Agus, `plan.md` y `review.md` en `docs/changes/` (en el carril rápido, solo un `review.md` corto), y el resultado antes del commit.
 
 ## Orden de trabajo acordado
 1. **Fase 0:** análisis de brechas entre este repo y la tanda 1 de `03` (§9) y plan por funcionalidad. Sin código.
