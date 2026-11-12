@@ -3,6 +3,9 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 /* Sin preflight: las pantallas existentes conservan sus reglas. */
 @import "@fontsource-variable/inter";
+/* UI-C: cursiva real de Inter para el texto de ejemplo de los campos. La app usa font-synthesis:none, así que sin esta
+   fuente la cursiva no se dibuja. El navegador la descarga solo cuando hay texto en cursiva en pantalla. */
+@import "@fontsource-variable/inter/wght-italic.css";
 @import "../styles.css" layer(legacy);
 
 /* Los botones conservan su paleta previa al ajuste general de contraste. */

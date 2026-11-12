@@ -1,5 +1,6 @@
 @layer components {
-  /* Todas las reglas son locales a ui-*. No se alteran las pantallas legacy. */
+  /* Todas las reglas son locales a ui-*. No se alteran las pantallas legacy, salvo ::placeholder, que es global a propósito
+     (UI-C: el texto de ejemplo de todos los campos en text-3 y cursiva). */
   :where(.ui-button,.ui-field,.ui-checkbox-label,.ui-badge,.ui-record-table,.ui-panel-shell,.ui-popup,.ui-sidebar,.ui-mobile-bar,.ui-playground) {
     font-family:var(--font-inter);font-size:var(--text-base);line-height:1.5;color:var(--color-gray-12);
   }
@@ -20,14 +21,14 @@
   .ui-label{display:block;margin:0;min-height:0;padding:0;border:0;background:transparent;font-family:var(--font-inter);font-size:12px;font-weight:500;line-height:1.5;color:var(--color-gray-11)}
   .ui-input-wrap{position:relative;min-width:0}
   .ui-input{display:block;width:100%;height:32px;min-height:32px;margin:0;padding:0 8px;border:1px solid var(--color-gray-5);border-radius:var(--radius-sm);background:var(--color-gray-1);font-family:var(--font-inter);font-size:var(--text-base);font-weight:400;line-height:1.5;color:var(--color-gray-12)}
-  .ui-input:hover:not(:disabled){border-color:var(--color-gray-6)}.ui-input::placeholder{color:var(--color-gray-8)}.ui-input:disabled{background:var(--color-gray-3);color:var(--color-gray-8)}
+  .ui-input:hover:not(:disabled){border-color:var(--color-gray-6)}::placeholder{color:var(--color-text-3);font-style:italic;opacity:1}.ui-input:disabled{background:var(--color-gray-3);color:var(--color-gray-8)}
   .ui-input-icon{position:absolute;left:8px;top:8px;height:16px;color:var(--color-gray-9);pointer-events:none}.ui-input-with-icon{padding-left:32px}
   .ui-help{display:block;font-size:11px;line-height:1.5;color:var(--color-gray-11)}
   .ui-checkbox-label{display:flex;align-items:center;gap:8px;margin:0;min-height:0;padding:0;border:0;background:transparent;font-size:var(--text-base);font-weight:400}
   .ui-checkbox{appearance:auto;display:inline-block;width:16px;height:16px;min-height:16px;margin:0;padding:0;border:1px solid var(--color-gray-5);border-radius:var(--radius-sm);background:white;accent-color:var(--color-accent);font-size:var(--text-base);flex-shrink:0}
   .ui-badge{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:var(--radius-sm);font-size:12px;font-weight:400;line-height:1.1;white-space:nowrap}
   .ui-tag-gray{color:var(--color-tag-gray);background:var(--color-tag-gray-bg)}.ui-tag-green{color:var(--color-tag-green);background:var(--color-tag-green-bg)}.ui-tag-blue{color:var(--color-tag-blue);background:var(--color-tag-blue-bg)}.ui-tag-purple{color:var(--color-tag-purple);background:var(--color-tag-purple-bg)}.ui-tag-red{color:var(--color-tag-red);background:var(--color-tag-red-bg)}.ui-tag-orange{color:var(--color-tag-orange);background:var(--color-tag-orange-bg)}.ui-tag-yellow{color:var(--color-tag-yellow);background:var(--color-tag-yellow-bg)}
-  .ui-empty{color:var(--color-gray-8);font-weight:400}.ui-text-cell{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ui-empty{color:var(--color-text-3);font-weight:400}.ui-text-cell{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ui-contact-cell{display:flex;align-items:center;gap:8px;color:var(--color-gray-11);text-decoration:none;min-width:0}.ui-contact-cell:hover{text-decoration:underline}.ui-contact-cell svg{flex-shrink:0}
   .ui-contact-cell:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}.ui-badge-cell{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
   .ui-table-scroll{width:100%;overflow:auto;max-height:70vh;border:1px solid var(--color-gray-5);border-radius:var(--radius-md);background:var(--color-gray-1)}
