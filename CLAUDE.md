@@ -58,7 +58,8 @@ aceptación de `03` (por ejemplo, CA-VTO-08 del FEFO).
 **Cuándo correr qué:**
 - **Mientras desarrollás:** solo los tests del módulo que tocás, por ejemplo
   `node --import tsx --test apps/api/test/treasury.test.ts`, y `npm run typecheck`.
-- **Una sola vez, antes de pedir el commit:** la verificación completa:
+- **Una sola vez, antes de pedir el commit:** la verificación completa (salvo en el carril rápido, ver "Flujo según el
+  tamaño del cambio"):
   - `npm run typecheck`, `npm test` y `npm run build`;
   - todos los `scripts/verify-*.mjs` contra el MySQL de prueba;
   - el navegador, solo si cambió alguna pantalla.
@@ -106,6 +107,14 @@ La sesión principal es el **orquestador**: arma el plan con Agus, reparte y jun
 | `asesor-infra` | Explica y propone (Windows, servicio de Node, Tailscale, respaldo). Sin acceso a servidores ni credenciales | nada (solo informa) |
 
 **Flujo según el tamaño del cambio:**
+- **Carril rápido** (cambios solo visuales: CSS, tokens, textos de pantalla; regla de Agus, 12/11/2026):
+  - plan corto en el chat, con el ok de Agus antes de tocar código;
+  - verificación: `npm run typecheck`, `npm run build` y los tests de la web (`npm test -w apps/web`); sin MySQL ni
+    `scripts/verify-*.mjs`;
+  - una sola pasada del `revisor`;
+  - capturas solo del después y solo de las pantallas afectadas;
+  - si pasa **1 hora**, frenar y avisarle a Agus con lo que falta;
+  - si el cambio toca lógica (componentes con estado, API, datos, permisos), **vuelve al carril normal**;
 - **Chico** (la mayoría de la Fase 1):
   - lo hace la sesión principal: contrato, migración, lógica, pantalla, tests y docs;
   - antes de pedir el commit, lo revisa el `revisor`.
