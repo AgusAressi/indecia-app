@@ -154,6 +154,10 @@ model Category {
   category_parent Category[] @relation("Category_parent")
   @@index([parentId])
   product_category Product[] @relation("Product_category")
+  /// F2.1 (RF-VTO-01/03, D-85): obligatorio en el rubro (sin padre); en el subrubro, null = hereda del rubro.
+  expiryType ExpiryType?
+  /// Días de "próximo a vencer" (1 a 365); null = hereda. Se ignora si el tipo efectivo es NONE (D-87).
+  nearExpiryDays Int? @db.UnsignedSmallInt
 }
 
 model Product {
@@ -166,6 +170,16 @@ model Product {
   category Category? @relation("Product_category", fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([categoryId])
   sku_product Sku[] @relation("Sku_product")
+  /// F2.1 (RN-VTO-02): excepción del producto; null = hereda de la categoría.
+  expiryType ExpiryType?
+  nearExpiryDays Int? @db.UnsignedSmallInt
+}
+
+/// F2.1 (RF-VTO-01): vencimiento corto, normal o no vence.
+enum ExpiryType {
+  SHORT
+  NORMAL
+  NONE
 }
 
 model Sku {

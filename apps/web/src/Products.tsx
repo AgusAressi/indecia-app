@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, errorMessage, request, type Session } from './api';
 import './products.css';
-import { Plus, RefreshCw } from 'lucide-react';
-import { Button, Modal, ModuleHeader } from './ui';
+import './expiry.css';
+import { Info, Plus, RefreshCw, TriangleAlert } from 'lucide-react';
+import { Button, Modal, ModuleHeader, TextInput } from './ui';
+import { daysApply, daysText, EXPIRY_TYPE_LABELS, expiryFields, formFrom, productDaysView, productExpiryChange, productTypeView, type ExpiryChoice, type ExpiryForm, type ProductExpiry } from './features/expiry/expiry';
+import { ExpiryValue } from './features/expiry/ExpiryValue';
+import { useAuditedChange } from './features/settings/useAuditedChange';
 
 export type ProductSummary = {
   id: string;
@@ -17,9 +21,11 @@ export type ProductSummary = {
   stockAvailable?: string | null;
   price: string | null;
   cost?: string | null;
+  /** F2.1: el vencimiento que vale y la excepción propia; lo reciben todos los roles. */
+  expiry?: ProductExpiry;
 };
 type ProductsResult = { products: ProductSummary[]; total: number; page: number; pageSize: number };
-type Props = { session: Session; onExpired: (error: unknown) => void };
+type Props = { session: Session; onExpired: (error: unknown) => void; onPendingChange?: (pending: boolean) => void };
 const unitNames: Record<ProductSummary['unit'], string> = { PENDING: 'Pendiente', UNIT: 'Unidad', KG: 'Granel (kg)' };
 const priceBases: Record<ProductSummary['unit'], string> = { PENDING: '', UNIT: 'por unidad', KG: 'por kg' };
 const stockUnits: Record<ProductSummary['unit'], string> = { PENDING: '', UNIT: 'unidades', KG: 'kg' };
@@ -36,7 +42,7 @@ function decimalText(value: string | null | undefined, money = false): string {
   return `${money ? '$ ' : ''}${sign}${integer}${fraction ? `,${fraction}` : ''}`;
 }
 
-export function Products({ session, onExpired }: Props) {
+export function Products({ session, onExpired, onPendingChange }: Props) {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -56,6 +62,10 @@ export function Products({ session, onExpired }: Props) {
   expired.current = onExpired;
   const canReadCost = session.permissions.includes('finance.read');
   const canEditBarcode = session.permissions.includes('inventory.manage');
+  // F2.1: la excepción de vencimiento del producto (solo A y S, `inventory.manage`; el servidor lo vuelve a controlar).
+  const expiryChange = useAuditedChange(session.csrfToken, onExpired, onPendingChange);
+  const [expiryEditing, setExpiryEditing] = useState<(ProductSummary & { expiry: ProductExpiry }) | null>(null), [expiryForm, setExpiryForm] = useState<ExpiryForm>({ type: 'INHERIT', days: '' }), [expiryReason, setExpiryReason] = useState('');
+  const expiryLocked = expiryChange.pending;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -119,6 +129,27 @@ export function Products({ session, onExpired }: Props) {
     } catch (failure) { expired.current(failure); setError(errorMessage(failure)); }
     finally { setSaving(false); }
   }
+  function editExpiry(product: ProductSummary) {
+    if (expiryLocked || !product.expiry) return;
+    expiryChange.clear(); setNotice(''); setError(''); setExpiryReason('');
+    setExpiryForm(formFrom({ expiryType: product.expiry.productType, nearExpiryDays: product.expiry.productNearDays }));
+    setExpiryEditing({ ...product, expiry: product.expiry });
+  }
+  function closeExpiry() { if (!expiryLocked) { setExpiryEditing(null); expiryChange.clear(); } }
+  // Sin excepción propia de tipo, "Hereda" vuelve al tipo que vale hoy; con excepción, el heredado no se conoce desde acá.
+  const expiryInheritedType = expiryEditing && expiryEditing.expiry.productType === null ? expiryEditing.expiry.type : null;
+  const expiryDaysEditable = daysApply(expiryForm, expiryInheritedType);
+  async function saveExpiry(event: FormEvent) {
+    event.preventDefault();
+    if (!expiryEditing || !canEditBarcode) return;
+    const own = { expiryType: expiryEditing.expiry.productType, nearExpiryDays: expiryEditing.expiry.productNearDays };
+    const fields = expiryFields(expiryForm, own, { typeRequired: false, daysApply: expiryDaysEditable });
+    if (!fields.ok) { expiryChange.setError(fields.error); return; }
+    const id = expiryEditing.id, name = expiryEditing.name;
+    if (await expiryChange.apply(() => productExpiryChange(id, fields.fields, expiryReason, crypto.randomUUID()))) {
+      setExpiryEditing(null); setNotice(`Vencimiento de ${name} actualizado. El cambio quedó auditado con su motivo.`); setRefresh(value => value + 1);
+    }
+  }
   const pages = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
 
   return <>
@@ -136,7 +167,7 @@ export function Products({ session, onExpired }: Props) {
       <div aria-live="polite" aria-busy={loading}>
         {loading ? <p className="products-state" role="status">Cargando productos…</p> : result && result.products.length === 0 ? <p className="products-state">{query ? 'No encontramos productos con esa búsqueda.' : 'Todavía no hay productos cargados.'}</p> : result && <>
           <p className="products-count">{result.total} {result.total === 1 ? 'producto encontrado' : 'productos encontrados'}</p>
-          <div className="table-scroll"><table className="products-table"><caption className="sr-only">Productos y datos de catálogo</caption><thead><tr><th scope="col">Código</th><th scope="col">Producto</th><th scope="col">Marca</th><th scope="col">Categoría</th><th scope="col">Barras</th><th scope="col">Modalidad</th><th scope="col">Stock origen</th><th scope="col">Stock actual</th><th scope="col">Precio</th>{canReadCost && <th scope="col">Costo origen</th>}{canEditBarcode && <th scope="col">Acciones</th>}</tr></thead><tbody>{result.products.map(product => <tr key={product.id}><td className="products-code">{product.code}</td><td className="products-name">{product.name}{product.active === false && <small>Deshabilitado</small>}</td><td>{product.brandName || 'Sin dato'}</td><td>{product.category || 'Sin categoría'}</td><td className="products-barcodes">{product.barcodes.length ? product.barcodes.map(code => <span key={code}>{code}</span>) : <span className="products-missing">Sin código</span>}</td><td><span className={`products-unit ${product.unit === 'PENDING' ? 'pending' : ''}`}>{unitNames[product.unit]}</span></td><td className="products-number">{decimalText(product.sourceStock)}{product.sourceStock != null && stockUnits[product.unit] && <small className="products-basis">{stockUnits[product.unit]}</small>}</td><td className="products-number">{decimalText(product.stockAvailable)}{product.stockAvailable != null && stockUnits[product.unit] && <small className="products-basis">{stockUnits[product.unit]}</small>}</td><td className="products-number">{decimalText(product.price, true)}{product.price != null && priceBases[product.unit] && <small className="products-basis">{priceBases[product.unit]}</small>}</td>{canReadCost && <td className="products-number">{decimalText(product.cost, true)}</td>}{canEditBarcode && <td><button type="button" className="text-button" disabled={saving} aria-label={`Editar código de barras de ${product.name}`} onClick={() => edit(product)}>Editar barras</button><button className="text-button" disabled={saving} onClick={() => editDetails(product)}>Editar producto</button><button className="text-button" disabled={saving} onClick={() => { setPending({ product, remove: false }); setReason(''); setForm(null); }}>{product.active === false ? 'Reactivar' : 'Deshabilitar'}</button><button className="text-button" disabled={saving} onClick={() => { setPending({ product, remove: true }); setReason(''); setForm(null); }}>Borrar</button></td>}</tr>)}</tbody></table></div>
+          <div className="table-scroll"><table className="products-table"><caption className="sr-only">Productos y datos de catálogo</caption><thead><tr><th scope="col">Código</th><th scope="col">Producto</th><th scope="col">Marca</th><th scope="col">Categoría</th><th scope="col">Barras</th><th scope="col">Modalidad</th><th scope="col">Stock origen</th><th scope="col">Stock actual</th><th scope="col">Vencimiento</th><th scope="col">Precio</th>{canReadCost && <th scope="col">Costo origen</th>}{canEditBarcode && <th scope="col">Acciones</th>}</tr></thead><tbody>{result.products.map(product => <tr key={product.id}><td className="products-code">{product.code}</td><td className="products-name">{product.name}{product.active === false && <small>Deshabilitado</small>}</td><td>{product.brandName || 'Sin dato'}</td><td>{product.category || 'Sin categoría'}</td><td className="products-barcodes">{product.barcodes.length ? product.barcodes.map(code => <span key={code}>{code}</span>) : <span className="products-missing">Sin código</span>}</td><td><span className={`products-unit ${product.unit === 'PENDING' ? 'pending' : ''}`}>{unitNames[product.unit]}</span></td><td className="products-number">{decimalText(product.sourceStock)}{product.sourceStock != null && stockUnits[product.unit] && <small className="products-basis">{stockUnits[product.unit]}</small>}</td><td className="products-number">{decimalText(product.stockAvailable)}{product.stockAvailable != null && stockUnits[product.unit] && <small className="products-basis">{stockUnits[product.unit]}</small>}</td><td>{product.expiry ? <span className="products-expiry"><ExpiryValue value={productTypeView(product.expiry)} /><small>{productDaysView(product.expiry).notApplicable ? 'Aviso: no aplica' : <>Aviso: <ExpiryValue value={productDaysView(product.expiry)} suffix="antes" /></>}</small></span> : 'Sin dato'}</td><td className="products-number">{decimalText(product.price, true)}{product.price != null && priceBases[product.unit] && <small className="products-basis">{priceBases[product.unit]}</small>}</td>{canReadCost && <td className="products-number">{decimalText(product.cost, true)}</td>}{canEditBarcode && <td><button type="button" className="text-button" disabled={saving || expiryLocked} aria-label={`Editar código de barras de ${product.name}`} onClick={() => edit(product)}>Editar barras</button><button className="text-button" disabled={saving || expiryLocked} onClick={() => editDetails(product)}>Editar producto</button>{product.expiry && <button type="button" className="text-button" disabled={saving || expiryLocked} aria-label={`Cambiar el vencimiento de ${product.name}`} onClick={() => editExpiry(product)}>Vencimiento</button>}<button className="text-button" disabled={saving || expiryLocked} onClick={() => { setPending({ product, remove: false }); setReason(''); setForm(null); }}>{product.active === false ? 'Reactivar' : 'Deshabilitar'}</button><button className="text-button" disabled={saving || expiryLocked} onClick={() => { setPending({ product, remove: true }); setReason(''); setForm(null); }}>Borrar</button></td>}</tr>)}</tbody></table></div>
           <nav className="products-pagination" aria-label="Páginas de productos"><button type="button" className="secondary-button" disabled={page <= 1 || saving} onClick={() => { setPage(value => value - 1); setEditing(null); }}>Anterior</button><span>Página {page} de {pages}</span><button type="button" className="secondary-button" disabled={page >= pages || saving} onClick={() => { setPage(value => value + 1); setEditing(null); }}>Siguiente</button></nav>
         </>}
       </div>
@@ -150,6 +181,32 @@ export function Products({ session, onExpired }: Props) {
       <label htmlFor="product-reason">Motivo</label><input id="product-reason" required minLength={3} maxLength={500} value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} /><div className="form-actions"><button className="primary-button">Guardar producto</button><button type="button" className="secondary-button" onClick={() => setForm(null)}>Cancelar</button></div>
     </fieldset></form></section></Modal>}
     {pending && <Modal open width={560} title={pending.remove ? "Borrar producto" : "Cambiar estado del producto"} preventClose={saving} onClose={() => { if (!saving) setPending(null); }}>{error && <p className="error-message" role="alert">{error}</p>}<section className="form-panel narrow-panel"><h2>{pending.remove ? 'Borrar' : pending.product.active === false ? 'Reactivar' : 'Deshabilitar'} {pending.product.name}</h2><p>{pending.remove ? 'El producto dejará de aparecer en el catálogo. Las ventas, precios y demás referencias históricas se conservan.' : 'Los productos deshabilitados no pueden venderse y pueden reactivarse desde este catálogo.'}</p><form onSubmit={event => void changeState(event)}><fieldset disabled={saving}><label htmlFor="product-state-reason">Motivo del cambio</label><input id="product-state-reason" required minLength={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} /><div className="form-actions"><button className="primary-button">Confirmar cambio</button><button type="button" className="secondary-button" onClick={() => setPending(null)}>Cancelar</button></div></fieldset></form></section></Modal>}
+    {expiryEditing && canEditBarcode && <Modal open width={560} className="expiry-modal" title={`Vencimiento de ${expiryEditing.name}`} preventClose={expiryLocked} onClose={closeExpiry}
+      footer={<><Button disabled={expiryLocked} onClick={closeExpiry}>Cancelar</Button><Button variant="primary" type="submit" form="product-expiry-form" disabled={expiryChange.busy}>{expiryChange.busy ? 'Guardando…' : expiryChange.uncertain ? 'Reintentar el mismo cambio' : 'Guardar cambio'}</Button></>}>
+      <form id="product-expiry-form" className="expiry-form" onSubmit={event => void saveExpiry(event)} aria-busy={expiryChange.busy}>
+        <dl className="expiry-current">
+          <dt>Tipo hoy</dt><dd><ExpiryValue value={productTypeView(expiryEditing.expiry)} /></dd>
+          <dt>Aviso hoy</dt><dd><ExpiryValue value={productDaysView(expiryEditing.expiry)} suffix="de anticipación" /></dd>
+        </dl>
+        <p className="expiry-level">Por defecto el producto hereda de su subrubro y su rubro{expiryEditing.category ? ` (${expiryEditing.category})` : ''}. Cargá una excepción solo si este producto es distinto.</p>
+        {/* Mientras la respuesta es incierta los campos quedan fijos: el reintento manda exactamente lo mismo. */}
+        <fieldset disabled={expiryLocked}>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor="product-expiry-type">Tipo de vencimiento</label>
+            <select id="product-expiry-type" value={expiryForm.type} onChange={event => setExpiryForm({ ...expiryForm, type: event.target.value as ExpiryChoice })}>
+              <option value="INHERIT">{expiryInheritedType ? `Hereda de su categoría (${EXPIRY_TYPE_LABELS[expiryInheritedType]})` : 'Hereda de su categoría'}</option>
+              <option value="SHORT">{EXPIRY_TYPE_LABELS.SHORT}</option><option value="NORMAL">{EXPIRY_TYPE_LABELS.NORMAL}</option><option value="NONE">{EXPIRY_TYPE_LABELS.NONE}</option>
+            </select>
+          </div>
+          {expiryDaysEditable
+            ? <TextInput id="product-expiry-days" label='Avisar "vence pronto" con cuántos días de anticipación' description={`Número entero de 1 a 365. Vacío = hereda${expiryEditing.expiry.productNearDays === null && expiryEditing.expiry.nearDays !== null ? ` (hoy, ${daysText(expiryEditing.expiry.nearDays)})` : ''}.`} inputMode="numeric" pattern="[0-9]{1,3}" maxLength={3} placeholder="Hereda" value={expiryForm.days} onChange={event => setExpiryForm({ ...expiryForm, days: event.target.value })} />
+            : <div className="ui-field"><span className="ui-label">Avisar "vence pronto" con cuántos días de anticipación</span><p className="expiry-not-applicable"><Info size={14} aria-hidden="true" />No aplica: con "No vence" no se avisa. Si había días cargados, se conservan pero no se usan.</p></div>}
+          {(expiryEditing.expiry.productType !== null || expiryEditing.expiry.productNearDays !== null) && <div className="expiry-actions"><Button onClick={() => setExpiryForm({ type: 'INHERIT', days: '' })}>Quitar la excepción y volver a heredar</Button></div>}
+          <TextInput id="product-expiry-reason" label="Motivo del cambio" required minLength={3} maxLength={255} value={expiryReason} onChange={event => setExpiryReason(event.target.value)} />
+        </fieldset>
+      </form>
+      {expiryChange.error && <p className="error-message" role="alert"><TriangleAlert size={14} aria-hidden="true" /> {expiryChange.error}</p>}
+    </Modal>}
     {editing && canEditBarcode && <Modal open width={640} title="Editar código de barras" preventClose={saving} onClose={() => { if (!saving) setEditing(null); }}>{error && <p className="error-message" role="alert">{error}</p>}<section className="form-panel narrow-panel products-edit" aria-labelledby="product-barcode-title"><h2 id="product-barcode-title">Código de barras de {editing.name}</h2><p className="form-description">Ingresá el código que corresponde a este producto. Los códigos compartidos del catálogo original se dejaron vacíos para revisarlos manualmente.</p>{editing.barcodes.length > 1 && <p className="message">Al guardar se reemplazarán los códigos actuales por el único código ingresado.</p>}<form onSubmit={event => void saveBarcode(event)} aria-busy={saving}><fieldset disabled={saving}><label htmlFor="product-barcode">Código de barras</label><input ref={barcodeInput} id="product-barcode" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={100} value={barcode} onChange={event => setBarcode(event.target.value)} aria-describedby="product-barcode-help" /><small id="product-barcode-help" className="products-edit-help">Se conservan los ceros iniciales. Dejalo vacío para quitar el código. No se puede usar un código asignado a otro producto.</small><div className="form-actions"><button type="submit" className="primary-button">{saving ? 'Guardando…' : 'Guardar código'}</button><button type="button" className="secondary-button" onClick={() => { setEditing(null); setBarcode(''); }}>Cancelar</button></div></fieldset></form></section></Modal>}
   </>;
 }

@@ -1,5 +1,5 @@
 import type { AuditedChange, DiscountRule } from './discountSettingsApi';
-import { SELLER_MAX_DISCOUNT } from './discountSettingsApi';
+import { NEAR_DAYS_DEFAULT, SELLER_MAX_DISCOUNT } from './discountSettingsApi';
 
 /**
  * Armado de los cambios de la pantalla "Descuentos y parámetros". No valida reglas de negocio (lo hace el servidor):
@@ -51,6 +51,15 @@ export function updateRuleChange(id: string, fields: Record<string, unknown>, re
 }
 export function sellerCapChange(value: string, reason: string, key: string): AuditedChange {
   return { method: 'PATCH', path: `/admin/parameters/${encodeURIComponent(SELLER_MAX_DISCOUNT)}`, body: { value, reason: reason.trim(), idempotencyKey: key } };
+}
+/** F2.1 (RF-VTO-03, D-86): aviso general de "vence pronto", en días enteros de 1 a 365. */
+export function nearDaysChange(value: string, reason: string, key: string): AuditedChange {
+  return { method: 'PATCH', path: `/admin/parameters/${encodeURIComponent(NEAR_DAYS_DEFAULT)}`, body: { value, reason: reason.trim(), idempotencyKey: key } };
+}
+/** Días enteros de 1 a 365, sin ceros a la izquierda; `null` si no es válido. */
+export function nearDaysInput(value: string): string | null {
+  const written = value.trim();
+  return /^\d{1,3}$/.test(written) && Number(written) >= 1 && Number(written) <= 365 ? String(Number(written)) : null;
 }
 /** El umbral de vuelto (D-38) no lleva clave de idempotencia en el contrato: reenviarlo deja el mismo valor. */
 export function changeWarningChange(value: string, reason: string): AuditedChange {

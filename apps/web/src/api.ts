@@ -132,6 +132,11 @@ export function errorMessage(error: unknown, login = false): string {
     NOTHING_TO_UPDATE: 'No hay cambios para guardar en la regla.',
     RULE_NOT_FOUND: 'La regla ya no existe. Actualizá la pantalla.',
     PARAMETER_NOT_FOUND: 'Ese parámetro no existe. Actualizá la pantalla.',
+    INVALID_EXPIRY_TYPE: 'Elegí vencimiento corto, normal o no vence.',
+    INVALID_NEAR_DAYS: 'Ingresá una cantidad de días entera, de 1 a 365.',
+    EXPIRY_TYPE_REQUIRED: 'El rubro necesita un tipo de vencimiento: elegí corto, normal o no vence.',
+    CATEGORY_NOT_FOUND: 'Ese rubro o subrubro ya no existe. Actualizá la pantalla.',
+    PRODUCT_NOT_FOUND: 'Ese producto ya no existe. Actualizá la lista.',
     SURCHARGE_NOT_CONFIGURED: 'Esta lista tiene un recargo que aún necesita configuración. Revisalo con administración.',
   };
   if (error instanceof ApiError && error.detail) {

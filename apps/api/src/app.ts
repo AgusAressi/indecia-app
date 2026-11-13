@@ -5,6 +5,7 @@ import Fastify, { type FastifyError } from 'fastify';
 import { registerAuth, type AuthOptions } from './auth/routes.js';
 import { registerPeople, type PeopleStore } from './people.js';
 import { registerProducts, type ProductsStore } from './products.js';
+import { registerExpiry, type ExpiryStore } from './inventory/expiry-store.js';
 import { registerTreasury, type TreasuryStore } from './treasury/routes.js';
 import { registerCommerce, type CommerceStore } from './commerce/index.js';
 import { DomainError } from './treasury/money.js';
@@ -16,13 +17,14 @@ export interface AppOptions {
   auth?: AuthOptions;
   people?: PeopleStore;
   products?: ProductsStore;
+  expiry?: ExpiryStore;
   treasury?: TreasuryStore;
   commerce?: CommerceStore;
   correctionDatabase?: PrismaClient;
   procurement?: ProcurementStore;
 }
 
-export function buildApp({ checkDatabase, logger = false, auth, people, products, treasury, commerce, correctionDatabase, procurement }: AppOptions) {
+export function buildApp({ checkDatabase, logger = false, auth, people, products, expiry, treasury, commerce, correctionDatabase, procurement }: AppOptions) {
   const app = Fastify({ bodyLimit: 4096, logger: logger ? { serializers: { req: request => ({ method: request.method, url: request.url?.split('?')[0] }) }, redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] } : false });
   const currentUser = auth ? registerAuth(app, auth) : undefined;
   if (people) {
@@ -32,6 +34,10 @@ export function buildApp({ checkDatabase, logger = false, auth, people, products
   if (products) {
     if (!currentUser) throw new Error('Product routes require authentication');
     registerProducts(app, { store: products, currentUser: request => currentUser(request) ?? undefined });
+  }
+  if (expiry) {
+    if (!currentUser) throw new Error('Expiry routes require authentication');
+    registerExpiry(app, { store: expiry, currentUser: request => currentUser(request) ?? undefined });
   }
   if (procurement) {
     if (!currentUser) throw new Error('Procurement routes require authentication');

@@ -9,6 +9,8 @@ import type { AuthStore, AuthUser } from '../src/auth/store.js';
 const origin = 'https://indecia.test';
 const token = 'a'.repeat(64); const csrf = 'b'.repeat(64);
 const digest = createHash('sha256').update(token).digest('hex');
+// F2.1: el listado y las escrituras leen el umbral general de vencimiento (`Parameter`); sin fila, vale 30.
+const noParameter = { findUnique: async () => null };
 function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
   const actor: ProductsActor = { id: 8n, role: { code: role } };
   const user: AuthUser = { ...actor, login: 'product-fixture', passwordHash: 'private', active: true, mustChangePassword: false };
@@ -103,7 +105,7 @@ test('seller ORM selection excludes sourceCost instead of merely hiding it in JS
       findMany: async (options: { select: Record<string, unknown> }) => { selects.push(options.select); return []; },
       count: async () => 0,
     },
-    $transaction: (promises: Promise<unknown>[]) => Promise.all(promises),
+    parameter: noParameter, $transaction: (promises: Promise<unknown>[]) => Promise.all(promises),
   } as unknown as PrismaClient;
   const store = prismaProductsStore(database);
   await store.list({ page: 1, pageSize: 25 }, { id: 1n, role: { code: 'SELLER' } });
@@ -127,7 +129,7 @@ test('barcode lookup is exact, authenticated and never exposes seller cost', asy
 
 test('exact barcode adds an equality predicate while keeping seller activity and deletion guards', async () => {
   let selection: Record<string, any> = {};
-  const db = { sku: { findMany: async (options: Record<string, any>) => { selection = options; return []; }, count: async () => 0 }, $transaction: (promises: Promise<unknown>[]) => Promise.all(promises) } as unknown as PrismaClient;
+  const db = { sku: { findMany: async (options: Record<string, any>) => { selection = options; return []; }, count: async () => 0 }, parameter: noParameter, $transaction: (promises: Promise<unknown>[]) => Promise.all(promises) } as unknown as PrismaClient;
   await prismaProductsStore(db).list({ page: 1, pageSize: 2, barcode: '00123' }, { id: 1n, role: { code: 'SELLER' } });
   assert.deepEqual(selection.where.barcode_sku, { some: { code: '00123' } });
   assert.equal(selection.where.deletedAt, null);
@@ -141,7 +143,7 @@ test('current inventory adds operational movements without changing precise impo
   const database = {
     sku: { findMany: async () => [row], count: async () => 1 },
     stockMovement: { groupBy: async () => [{ skuId: 1n, _sum: { quantity: { toString: () => '-0.125' } } }] },
-    $transaction: (promises: Promise<unknown>[]) => Promise.all(promises),
+    parameter: noParameter, $transaction: (promises: Promise<unknown>[]) => Promise.all(promises),
   } as unknown as PrismaClient;
   const result = await prismaProductsStore(database).list({ page: 1, pageSize: 25 }, { id: 1n, role: { code: 'SELLER' } });
   assert.equal(result.products[0]?.sourceStock, '10.0005');
@@ -178,6 +180,7 @@ test('product deletion keeps rows, prices and references while preventing reacti
     $queryRaw: async () => [], user: { findUnique: async () => ({ active: true, mustChangePassword: false, role: { code: 'ADMIN' } }) },
     sku: { findUnique: async () => original, update: async ({ data }: { data: Record<string, unknown> }) => { updates.push(data); Object.assign(original, data); }, findUniqueOrThrow: async () => original },
     auditEvent: { create: async ({ data }: { data: { action: string } }) => { audits.push(data); } },
+    parameter: noParameter,
   };
   const db = { $transaction: async (work: (tx: unknown) => unknown) => work(tx) } as unknown as PrismaClient;
   const store = prismaProductsStore(db); const actor: ProductsActor = { id: 9n, role: { code: 'ADMIN' } };

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CalendarDays, Info, Pencil, Percent, Plus, Power, PowerOff, RefreshCw, TriangleAlert } from 'lucide-react';
-import { ApiError, errorMessage, type Session } from './api';
+import { errorMessage, type Session } from './api';
 import { Badge, Button, Checkbox, Modal, ModuleHeader, RecordTable, TextInput, type ColumnDef, type DropdownItem } from './ui';
-import { listDiscountRules, listParameters, readCommercePolicy, sendChange, SELLER_MAX_DISCOUNT, type AuditedChange, type DiscountRule, type Parameter } from './features/settings/discountSettingsApi';
-import { changeWarningChange, createRuleChange, decimalInput, percentInput, ruleFields, sellerCapChange, updateRuleChange } from './features/settings/discountSettings';
+import { listDiscountRules, listParameters, NEAR_DAYS_DEFAULT, readCommercePolicy, SELLER_MAX_DISCOUNT, type AuditedChange, type DiscountRule, type Parameter } from './features/settings/discountSettingsApi';
+import { changeWarningChange, createRuleChange, decimalInput, nearDaysChange, nearDaysInput, percentInput, ruleFields, sellerCapChange, updateRuleChange } from './features/settings/discountSettings';
+import { useAuditedChange } from './features/settings/useAuditedChange';
 import { pesosText, percentText, weekdayName, weekdaysLabel } from './features/sales/saleRules';
 import './discount-settings.css';
 
@@ -12,7 +13,8 @@ type Editing =
   | { kind: 'rule'; rule: DiscountRule | null }
   | { kind: 'toggle'; rule: DiscountRule }
   | { kind: 'sellerCap'; current: string | null }
-  | { kind: 'changeWarning'; current: string | null };
+  | { kind: 'changeWarning'; current: string | null }
+  | { kind: 'nearDays'; current: string | null };
 
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
 const capitalized = (text: string) => text.charAt(0).toLocaleUpperCase('es-AR') + text.slice(1);
@@ -40,33 +42,6 @@ function useDiscountSettings(onExpired: Props['onExpired']) {
   return { rules, parameters, policy, errors, loading, reload: useCallback(() => setRefresh(value => value + 1), []) };
 }
 
-/**
- * Cambio auditado con el mismo patrón que el resto de la web: una clave nueva por intento lógico y, si la respuesta no
- * llega (red o 5xx), el reintento reenvía exactamente el mismo cuerpo con la misma clave.
- */
-function useAuditedChange(csrfToken: string, onExpired: Props['onExpired'], onPendingChange?: Props['onPendingChange']) {
-  const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [error, setError] = useState('');
-  const retry = useRef<AuditedChange | null>(null);
-  const pending = busy || uncertain;
-  useEffect(() => { onPendingChange?.(pending); return () => onPendingChange?.(false); }, [pending, onPendingChange]);
-  async function apply(build: () => AuditedChange): Promise<boolean> {
-    if (busy) return false;
-    setBusy(true); setError('');
-    try {
-      if (!retry.current) retry.current = build();
-      await sendChange(retry.current, csrfToken);
-      retry.current = null; setUncertain(false); return true;
-    } catch (failure) {
-      onExpired(failure);
-      if (failure instanceof ApiError && (failure.status === 0 || failure.status >= 500)) { setUncertain(true); setError('No recibimos la confirmación. Reintentá el mismo cambio para recuperar su resultado sin duplicarlo.'); }
-      else { retry.current = null; setUncertain(false); setError(errorMessage(failure)); }
-      return false;
-    } finally { setBusy(false); }
-  }
-  function clear() { if (!pending) { retry.current = null; setError(''); } }
-  return { busy, uncertain, pending, error, setError, apply, clear };
-}
-
 export function DiscountSettings({ session, onExpired, onPendingChange }: Props) {
   const data = useDiscountSettings(onExpired);
   const change = useAuditedChange(session.csrfToken, onExpired, onPendingChange);
@@ -74,12 +49,13 @@ export function DiscountSettings({ session, onExpired, onPendingChange }: Props)
   const [weekdays, setWeekdays] = useState<number[]>([]), [percent, setPercent] = useState(''), [minGross, setMinGross] = useState(''), [value, setValue] = useState(''), [reason, setReason] = useState('');
   const locked = change.pending;
   const sellerCap = data.parameters?.find(parameter => parameter.key === SELLER_MAX_DISCOUNT) ?? null;
+  const nearDays = data.parameters?.find(parameter => parameter.key === NEAR_DAYS_DEFAULT) ?? null;
 
   function open(next: Editing) {
     if (locked) return;
     change.clear(); setNotice(''); setReason(''); setEditing(next);
     if (next.kind === 'rule') { setWeekdays(next.rule?.weekdays ?? []); setPercent(next.rule ? percentText(next.rule.percent) : ''); setMinGross(next.rule && /[1-9]/.test(next.rule.minGross) ? next.rule.minGross.replace('.', ',') : ''); }
-    if (next.kind === 'sellerCap' || next.kind === 'changeWarning') setValue(next.current ? next.current.replace('.', ',') : '');
+    if (next.kind === 'sellerCap' || next.kind === 'changeWarning' || next.kind === 'nearDays') setValue(next.current ? next.current.replace('.', ',') : '');
   }
   function close() { if (!locked) { setEditing(null); change.clear(); } }
   async function submit(event: FormEvent) {
@@ -101,6 +77,11 @@ export function DiscountSettings({ session, onExpired, onPendingChange }: Props)
       if (!parsed) { change.setError('Ingresá un porcentaje entre 0 y 100, con hasta seis decimales.'); return; }
       build = () => sellerCapChange(parsed, reason, crypto.randomUUID());
       done = 'Tope de la vendedora actualizado. Rige desde la próxima cotización.';
+    } else if (editing.kind === 'nearDays') {
+      const parsed = nearDaysInput(value);
+      if (!parsed) { change.setError('Ingresá una cantidad de días entera, de 1 a 365.'); return; }
+      build = () => nearDaysChange(parsed, reason, crypto.randomUUID());
+      done = 'Aviso general de vencimiento actualizado. Vale para los productos y categorías que no tienen uno propio.';
     } else {
       const parsed = decimalInput(value, 5, 2);
       if (!parsed || !/[1-9]/.test(parsed)) { change.setError('Ingresá un número mayor que cero, con hasta dos decimales.'); return; }
@@ -121,11 +102,11 @@ export function DiscountSettings({ session, onExpired, onPendingChange }: Props)
     { id: 'edit', label: 'Editar', icon: Pencil, disabled: locked, onSelect: () => open({ kind: 'rule', rule }) },
     { id: 'toggle', label: rule.active ? 'Desactivar' : 'Reactivar', icon: rule.active ? PowerOff : Power, danger: rule.active, disabled: locked, onSelect: () => open({ kind: 'toggle', rule }) },
   ];
-  const title = !editing ? '' : editing.kind === 'rule' ? (editing.rule ? 'Editar regla de descuento' : 'Agregar regla de descuento') : editing.kind === 'toggle' ? `${editing.rule.active ? 'Desactivar' : 'Reactivar'} regla de ${weekdaysLabel(editing.rule.weekdays)}` : editing.kind === 'sellerCap' ? 'Cambiar el tope de la vendedora' : 'Cambiar el umbral de vuelto';
+  const title = !editing ? '' : editing.kind === 'rule' ? (editing.rule ? 'Editar regla de descuento' : 'Agregar regla de descuento') : editing.kind === 'toggle' ? `${editing.rule.active ? 'Desactivar' : 'Reactivar'} regla de ${weekdaysLabel(editing.rule.weekdays)}` : editing.kind === 'sellerCap' ? 'Cambiar el tope de la vendedora' : editing.kind === 'nearDays' ? 'Cambiar el aviso general de vencimiento' : 'Cambiar el umbral de vuelto';
   const formId = 'discount-settings-form';
 
   return <div className="discount-settings">
-    <ModuleHeader title="Descuentos y parámetros" description="Descuento por pagar en efectivo o transferencia, tope del descuento manual de la vendedora y advertencia de vuelto. Cada cambio pide motivo y queda auditado." actions={<Button disabled={data.loading || locked} onClick={data.reload}><RefreshCw size={16} aria-hidden="true" />Actualizar</Button>} />
+    <ModuleHeader title="Descuentos y parámetros" description="Descuento por pagar en efectivo o transferencia, tope del descuento manual de la vendedora, advertencia de vuelto y aviso general de vencimiento. Cada cambio pide motivo y queda auditado." actions={<Button disabled={data.loading || locked} onClick={data.reload}><RefreshCw size={16} aria-hidden="true" />Actualizar</Button>} />
     {notice && <p className="message" role="status">{notice}</p>}
 
     <section className="discount-card" aria-labelledby="discount-rules-title">
@@ -146,6 +127,12 @@ export function DiscountSettings({ session, onExpired, onPendingChange }: Props)
         {data.errors.policy ? <p className="error-message" role="alert"><TriangleAlert size={14} aria-hidden="true" /> {data.errors.policy}</p> : <dl className="discount-value"><dt>Umbral actual</dt><dd>{data.loading && data.policy === null ? 'Consultando…' : data.policy !== null ? `${data.policy.replace('.', ',')} veces lo aplicado` : 'Sin dato'}</dd></dl>}
         <Button disabled={locked || data.policy === null} onClick={() => open({ kind: 'changeWarning', current: data.policy })}><Pencil size={16} aria-hidden="true" />Cambiar umbral</Button>
       </section>
+      {/* F2.1 (D-86): el aviso general; cada rubro, subrubro o producto puede tener el suyo en "Vencimientos por categoría" o en Productos. */}
+      <section className="discount-card" aria-labelledby="near-days-title">
+        <header className="discount-card-heading"><div><h2 id="near-days-title">Aviso de "vence pronto" (general)</h2><p>Con cuántos días de anticipación se avisa que un producto vence pronto. Vale para los productos y categorías que no tienen un aviso propio. Los productos que no vencen no avisan.</p></div></header>
+        {data.errors.parameters ? <p className="error-message" role="alert"><TriangleAlert size={14} aria-hidden="true" /> {data.errors.parameters}</p> : <dl className="discount-value"><dt>Aviso actual</dt><dd>{data.loading && !data.parameters ? 'Consultando…' : nearDays?.value != null ? `${nearDays.value} ${nearDays.value === '1' ? 'día' : 'días'} antes` : 'Sin configurar'}</dd><dt>Última modificación</dt><dd>{updated(nearDays?.updatedAt ?? null)}</dd></dl>}
+        <Button disabled={locked || !nearDays} onClick={() => open({ kind: 'nearDays', current: nearDays?.value ?? null })}><Pencil size={16} aria-hidden="true" />Cambiar aviso</Button>
+      </section>
     </div>
 
     <Modal open={editing !== null} title={title} width={560} preventClose={locked} onClose={close}
@@ -161,6 +148,7 @@ export function DiscountSettings({ session, onExpired, onPendingChange }: Props)
           {editing?.kind === 'toggle' && <p className="discount-note"><Info size={14} aria-hidden="true" />{editing.rule.active ? `Desde ahora no se aplica el ${percentText(editing.rule.percent)} % de ${weekdaysLabel(editing.rule.weekdays)}. La regla no se borra y podés reactivarla. Una venta ya cotizada con esta regla pide revisar de nuevo.` : `Vuelve a aplicarse el ${percentText(editing.rule.percent)} % de ${weekdaysLabel(editing.rule.weekdays)}.`}</p>}
           {editing?.kind === 'sellerCap' && <TextInput id="seller-cap-value" label="Tope (%)" description="Si la vendedora lo supera, el sistema rechaza la venta y le pide que lo consulte con administración." required inputMode="decimal" pattern="[0-9]{1,3}([.,][0-9]{1,6})?" maxLength={10} value={value} onChange={event => setValue(event.target.value)} />}
           {editing?.kind === 'changeWarning' && <TextInput id="change-warning-value" label="Advertir cuando el vuelto supera (veces lo aplicado)" description="Por ejemplo, 5: con $ 1.000 aplicados, se advierte si el vuelto pasa de $ 5.000." required inputMode="decimal" pattern="[0-9]{1,5}([.,][0-9]{1,2})?" maxLength={8} value={value} onChange={event => setValue(event.target.value)} />}
+          {editing?.kind === 'nearDays' && <TextInput id="near-days-value" label="Avisar con cuántos días de anticipación" description="Un número entero de 1 a 365. Por ejemplo, 30: un producto que vence el 30 de diciembre empieza a avisar el 30 de noviembre." required inputMode="numeric" pattern="[0-9]{1,3}" maxLength={3} value={value} onChange={event => setValue(event.target.value)} />}
           <TextInput id="discount-settings-reason" label="Motivo del cambio" required minLength={3} maxLength={255} value={reason} onChange={event => setReason(event.target.value)} />
         </fieldset>
       </form>
