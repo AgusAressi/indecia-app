@@ -75,9 +75,53 @@
 | D-57 | F1.6 (`revisor`): con el envío apagado (D-29), ¿se acepta el pedido del ticket por email? | **No (Agus, 10/11):** 409 `TICKET_EMAIL_DISABLED`, al confirmar la venta y al pedirlo desde el ticket. En el ticket no hay botón "Enviar" mientras esté apagado; queda solo el aviso |
 | D-58 | F1.6 (`seguridad`): en el ticket a otro correo, total menos pagos deja ver lo fiado (y "Sin cobro en esta venta" lo dice) | **Se acepta (Agus, 10/11):** el ticket no tiene nombre y no identifica a nadie |
 | D-59 | F1.6 (`seguridad`): la vendedora puede cambiar el correo de la ficha y pedir el ticket completo a ese correo | **Cuenta como del cliente solo el correo guardado al vender (Agus, 10/11).** Un pedido a un correo distinto sale sin datos del cliente, aunque coincida con el correo actual de la ficha. Si el cliente cambió su correo, se actualiza antes de confirmar la venta. **Ajuste (Agus, 10/11):** el correo guardado al vender es inmutable (`TicketEmail.saleRecipient`) y el destino de cada envío va aparte (`recipient`): después de un envío a otro correo, el cliente sigue recibiendo el ticket completo en su correo |
+## Puesta en marcha (H0, decisiones de Agus con Mati, 13/11/2026)
+
+Responde las preguntas del cruce de alcance (`changes/2026-11-cruce-alcance/cruce.md`) y del `asesor-infra`
+(`infra-asesor.md`). En `docs/tp1/` va como **D-027** (modifica D-025).
+
+| # | Duda | Decisión |
+|---|---|---|
+| D-60 | ¿Corte directo o convivencia con Loguisoft? (opción C del cruce, D-GO-2) | **Convivencia.** Loguisoft sigue siendo el sistema oficial (comprobantes, caja, contador) y sigue contratado; Indecia corre "a prueba" en paralelo |
+| D-61 | ¿Cómo se carga Indecia durante la convivencia? | **Un script diario** importa de Loguisoft todo lo del día (ventas con sus renglones y cobros, incluidos los cobros a cuenta). Lo corre Agus al final del día. **Nadie carga a mano en Indecia** durante la convivencia. Va como ítem nuevo de migración: **MIG-11** |
+| D-62 | D-13: ¿Loguisoft exporta los renglones de las ventas? | **Sí** ("Listado de Detalles de Comprobantes de Ventas entre Fechas"). Agus confirma si trae el medio de pago y los cobros a cuenta, o si van en otra exportación, y arma una muestra ficticia con el mismo formato. **El script no arranca sin esa muestra.** Muestra ficticia: `changes/2026-11-importacion-diaria/muestra-ficticia/` (13/11, ver D-70 a D-78) |
+| D-63 | Condiciones del script | **Idempotente** por origen y número de Loguisoft. **Pasa por la misma lógica de dominio que una venta** (stock, lotes, caja), sin inserciones directas. Las ventas importadas **conservan su número de Loguisoft** y **no consumen numeración del punto 0002** (D-34) |
+| D-64 | ¿Cómo se compara y cuándo se deja Loguisoft? | **Caja y stock, una vez por semana.** Se deja Loguisoft después de **una semana de funcionamiento completo sin diferencias**; ahí se hace el corte, con la apertura de Payway (PAY-05) |
+| D-65 | Fecha y alcance (opción A, B o C del cruce) | **Opción B**, con los cambios de D-025 propuestos en el cruce (D-027 en `docs/tp1/decisiones.md`). Historial (MIG-04/05) en diciembre. Conciliación de Payway (PAY-01 a 04) en la tanda 2. **Sin fecha fija:** arranca cuando Indecia esté terminado. Agus pone hasta ~78 h. D-9 la define la dueña (la trae Agus). Apertura de stock: la dueña cuenta y aprueba **antes de la convivencia**. Jornada simulada (QA-03): **el día anterior** (se entiende: el día anterior al inicio de la convivencia) |
+| D-66 | Infraestructura: PC (D-OPS-1, D-OPS-4, D-HW-1) | **Dos PC en el local**; la PC servidor puede quedar **prendida de noche**; hay acceso al router. Edición de Windows, TPM, memoria y disco: **pendientes** (Agus va al local) |
+| D-67 | Tailscale (D-TS-1 a 3) | **Cuenta dedicada de Indecia**, administrada por Agus, **un solo usuario**. Cambia el supuesto de `06` §2.1 y D-019 (3 usuarios, USD 24 por mes): con un usuario, el plan y el precio se vuelven a mirar al contratarlo. Con un solo usuario, Tailscale no distingue personas: los permisos los sigue dando el login de Indecia |
+| D-68 | Destino del respaldo (D-BK-2) | **Google Drive de la misma cuenta de Indecia**, en una carpeta solo para eso, con **verificación en dos pasos** en la cuenta. Cumple D-023 ("una cuenta o carpeta solo para el respaldo") |
+| D-69 | ¿El respaldo corre en Node (`06` §2.2, `08` H-SEG-02) o con una tarea de Windows? | **Tarea programada de Windows** (Mati lo confirma; cambia H-SEG-02), con la opción "ejecutar la tarea lo antes posible si se omitió un inicio programado" para la recuperación al arrancar. La revisión diaria (M-02) sigue en Node. Llevado a `06` v1.7, §2.2 |
+
+**Dudas nuevas de la muestra ficticia (pendientes de Agus; no las decide la IA).** La muestra
+(`changes/2026-11-importacion-diaria/muestra-ficticia/LEEME.md`) tiene una fila por renglón y estas columnas: fecha,
+tipo y número de comprobante, cliente y vendedor por nombre, forma de pago, código, descripción, cantidad y total del
+renglón. Contra D-61 y D-63 faltan datos:
+
+| # | Duda | Decisión |
+|---|---|---|
+| D-70 | **Medio de pago.** La forma de pago es solo `CONTADO` o `CTA. CTE.`: no distingue efectivo, débito, QR ni transferencia, ni pagos mixtos. Sin eso, la caja de Indecia no se puede comparar por medio (D-64), el efectivo esperado no sale y el descuento por medio no se puede verificar. ¿Hay otra exportación con el detalle de cobros, o se importa `CONTADO` como un medio "contado sin detalle" y se compara la caja solo por total? | **Pendiente (Agus)** |
+| D-71 | **Cobros a cuenta.** D-61 los incluye, pero este listado es de comprobantes de venta y no los trae. ¿Van en otra exportación? Sin ellos, los saldos de cuenta corriente de Indecia se separan de Loguisoft desde el primer día | **Pendiente (Agus)** |
+| D-72 | **Cliente por nombre.** No trae código ni DNI (y en la muestra un nombre largo viene cortado con "…"), y el plan prohíbe inferir identidades por nombre (§11 de `PLAN_IMPLEMENTACION.md`). Importa sobre todo en `CTA. CTE.`, porque la deuda tiene que ir a la persona correcta. ¿Tabla de equivalencias nombre → persona aprobada por Agus, y una venta con un nombre sin equivalencia se rechaza y se informa (no se importa como consumidor final)? | **Pendiente (Agus)** |
+| D-73 | **Vendedor por nombre.** ¿Tabla fija nombre → usuario de Indecia? ¿Quién figura como autor de la venta importada (la vendedora) y quién en la auditoría (Agus, que corre el script)? | **Pendiente (Agus)** |
+| D-74 | **Precio.** El total del renglón ya trae los descuentos y no hay precio unitario. ¿Se toma el total de Loguisoft tal cual (sin recalcular listas, promociones ni el redondeo de RN-VEN-01)? "La misma lógica de dominio" (D-63) quedaría para stock, lotes y caja, no para el precio | **Pendiente (Agus)** |
+| D-75 | **Otros comprobantes.** La muestra solo trae "COMPROBANTE DE VENTA". ¿Qué otros tipos aparecen (notas de crédito, anulaciones) y cómo se importan? Hasta saberlo, el script rechazaría los tipos desconocidos y los informaría | **Pendiente (Agus)** |
+| D-76 | **Turno de caja.** Hoy una venta exige un turno abierto, y durante la convivencia nadie abre turnos en Indecia. ¿Un turno de importación por día, que el script abre y cierra sin conteo físico? | **Pendiente (Agus)** |
+| D-77 | **Compras, recepciones, gastos y retiros.** Si solo se importan ventas y nadie carga a mano, el stock de Indecia solo baja, no se crean lotes (los vencimientos no se prueban) y la caja no ve gastos ni retiros: la comparación semanal da diferencias desde la primera semana. ¿Loguisoft exporta compras y gastos, o durante la convivencia se cargan las recepciones en Indecia como excepción? | **Pendiente (Agus)** |
+| D-78 | **Historial y convivencia.** El historial (MIG-04/05, diciembre) y el script diario pueden traer los mismos comprobantes. Propuesta: la misma clave de idempotencia (origen + número) en los dos importadores, y el historial cortado el día anterior a la apertura de stock | **Propuesta de la IA, pendiente de ok** |
+| D-79 | **Historial y fecha del corte.** El historial va "en diciembre" (D-65), pero con 10 o 15 h por semana el corte cae en enero. ¿El historial se carga en diciembre, durante la convivencia, o después del corte? | **Pendiente (Agus)** |
+| D-80 | **¿La convivencia cuenta como producción?** Carga datos reales (clientes, ventas, cuentas corrientes) en la PC servidor. El cruce supone que sí: disco cifrado, respaldo diario, restauración de prueba (D-023) y F3.8 antes de la primera importación | **Propuesta de la IA, pendiente de ok** |
+| D-81 | **Fiestas.** ¿Se evita hacer el corte entre el 24/12 y el 01/01? | **Pendiente (Agus)** |
+| D-82 | **Jornada simulada "el día anterior" (D-65).** ¿Es el día anterior al inicio de la convivencia? | **Pendiente (Agus)** |
+| D-83 | **¿Las ~78 h de Agus incluyen las ~3 h por semana de la convivencia?** | **Pendiente (Agus)** |
+
 
 ## Pendiente de llevar al diseño (`docs/tp1/`)
 Lo decide y edita Agus. Queda anotado para no perderlo. **Llevado al diseño el 10/11/2026** (rama `docs/tp1-pendientes`, con el ok de Agus): `03` v1.19, `04` v1.4, `05` v1.8, `06` v1.5, `08` v1.5 y notas en `docs/23` y `docs/24`.
+**Llevado al diseño el 13/11/2026** (D-027): `decisiones.md` (D-027 y D-025 modificada), `03` v1.21 (§9) y `06` v1.7 (2.2).
+- **`08` H-SEG-02 y 7.6 (D-69), pendiente de Mati:** el respaldo corre con una tarea programada de Windows, no en Node.
+- **`06` §2 (tabla) y §2.1 (D-67), pendiente de Mati:** un solo usuario de Tailscale en lugar de tres; el presupuesto de USD 24 por mes cambia.
+- **`05` `EJECUCION_PROGRAMADA` (D-69):** si la tarea de Windows registra ahí el resultado del respaldo. Se decide con el plan del respaldo.
 - **`06` §4.6 (D-56, D-57, D-59), pendiente de la revisión de Mati de `05`, `06` y `08`:** `POST /sales/{id}/ticket/email` a un correo que no es el guardado al vender lo manda sin datos del cliente (`TicketEmail.redacted`) y audita el destino enmascarado; con el envío apagado, 409 `TICKET_EMAIL_DISABLED` (también al confirmar con `sendTicketEmail`); `GET /sales/{id}/ticket` devuelve el destinatario enmascarado; el dominio propio también se enmascara.
 - ~~**`06` §4.1 (D-4):** documentar las convenciones del prototipo: `idempotencyKey` en el cuerpo, 400/409 con `{code, message}`, `quoteHash` en lugar de `total_visto` y 409 `QUOTE_CHANGED` sin el total nuevo.~~ Llevado al diseño (10/11/2026): `06` v1.5, 4.1.
 - ~~**`06` §4 (F1.1):** cada renglón de la consulta de ventas (`GET /sales`, `GET /sales/:id`) suma `discountAmount` (cantidad × precio − neto), y los importes salen en notación fija. Sirve para mostrar 2 decimales que cierran con el total.~~ Llevado al diseño (10/11/2026): `06` v1.5, 4.1 y 4.5.
