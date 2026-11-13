@@ -2,6 +2,8 @@ import { Prisma, type PrismaClient, type PaymentMethodDiscountRule } from '@pris
 import { runOperation } from '../treasury/operation.js';
 import { CommerceError, bad, id, percent, validReasonText } from './calculation.js';
 import type { Actor } from './types.js';
+import { NEAR_DAYS_PARAMETER } from '../inventory/expiry-store.js';
+import { validNearDays } from '../inventory/expiry.js';
 
 // F1.4 (RF-PRE-04, D-5, D-40, D-43): configuración de descuentos que cambia administración desde su pantalla.
 // Cada cambio pasa por runOperation: rol leído de la base, permiso `commerce.manage`, idempotencia y una sola transacción.
@@ -9,6 +11,8 @@ export const SELLER_MAX_DISCOUNT = 'sale.manualDiscount.sellerMaxPercent';
 /** Lista cerrada: solo se pueden leer y cambiar estos parámetros, cada uno con su validación. */
 const PARAMETERS: Record<string, { kind: 'PERCENT' | 'DECIMAL'; label: string; parse: (value: string) => string }> = {
   [SELLER_MAX_DISCOUNT]: { kind: 'PERCENT', label: 'Tope del descuento manual de la vendedora (%)', parse: value => percent(value).toString() },
+  // F2.1 (RF-VTO-03, D-86): umbral general de "próximo a vencer"; vale si ni el producto ni su categoría tienen uno.
+  [NEAR_DAYS_PARAMETER]: { kind: 'DECIMAL', label: 'Días de anticipación para "vence pronto" (general)', parse: value => { if (!/^[0-9]{1,3}$/.test(value) || !validNearDays(Number(value))) bad('INVALID_PARAMETER', 'Ingresá una cantidad de días entera, de 1 a 365.'); return String(Number(value)); } },
 };
 export interface RuleInput { weekdays?: number[]; percent?: string; minGross?: string; active?: boolean; reason: string; idempotencyKey: string }
 export interface ParameterInput { value: string; reason: string; idempotencyKey: string }

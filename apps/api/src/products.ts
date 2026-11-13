@@ -1,12 +1,16 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isRole, type RoleCode } from './auth/policy.js';
+import { resolveExpiry, type ExpiryType, type ResolvedExpiry } from './inventory/expiry.js';
+import { categoryLevels, generalNearDays } from './inventory/expiry-store.js';
 
 export interface ProductsActor { id: bigint; role: { code: RoleCode }; }
 export interface ProductSummary {
   id: string; code: string; name: string; barcodes: string[];
   brandName: string | null; category: string | null; unit: 'PENDING' | 'UNIT' | 'KG';
   active?: boolean; sourceStock: string | null; stockAvailable?: string | null; price: string | null; cost?: string | null;
+  /** F2.1: tipo y umbral que valen, con su origen, y la excepción propia del producto (null = hereda). */
+  expiry?: ResolvedExpiry & { productType: ExpiryType | null; productNearDays: number | null };
 }
 export interface ProductsQuery { page: number; pageSize: number; q?: string; barcode?: string; }
 export type BarcodeResult = { kind: 'updated'; product: ProductSummary } | { kind: 'not-found' } | { kind: 'conflict' } | { kind: 'forbidden' };
@@ -18,7 +22,7 @@ export interface ProductsStore {
 }
 const baseSelection = {
   id: true, code: true, unit: true, sourceStock: true, active: true,
-  product: { select: { name: true, brandName: true, category: { select: { name: true, parent: { select: { name: true } } } } } },
+  product: { select: { name: true, brandName: true, expiryType: true, nearExpiryDays: true, category: { select: { name: true, expiryType: true, nearExpiryDays: true, parent: { select: { name: true, expiryType: true, nearExpiryDays: true } } } } } },
   barcode_sku: { select: { code: true }, orderBy: { id: 'asc' as const } },
 } as const;
 function withPrice(now: Date) {
@@ -26,22 +30,25 @@ function withPrice(now: Date) {
 }
 type ReadRow = {
   id: bigint; active?: boolean; code: string; unit: ProductSummary['unit']; sourceStock: { toString(): string } | null;
-  product: { name: string; brandName: string | null; category: { name: string; parent: { name: string } | null } | null };
+  product: { name: string; brandName: string | null; expiryType: ExpiryType | null; nearExpiryDays: number | null; category: { name: string; expiryType: ExpiryType | null; nearExpiryDays: number | null; parent: { name: string; expiryType: ExpiryType | null; nearExpiryDays: number | null } | null } | null };
   barcode_sku: { code: string }[]; basePrice_sku: { amount: { toString(): string } }[];
   sourceCost?: { toString(): string } | null;
 };
-function summary(row: ReadRow, actor: ProductsActor): ProductSummary {
+function summary(row: ReadRow, actor: ProductsActor, generalDays: number): ProductSummary {
   const category = row.product.category;
+  const levels = categoryLevels(category);
   return { id: String(row.id), active: row.active ?? true, code: row.code, name: row.product.name, barcodes: row.barcode_sku.map(b => b.code),
     brandName: row.product.brandName, category: category ? (category.parent ? `${category.parent.name} / ${category.name}` : category.name) : null,
     unit: row.unit, sourceStock: row.sourceStock?.toString() ?? null, price: row.basePrice_sku[0]?.amount.toString() ?? null,
-    ...(actor.role.code !== 'SELLER' ? { cost: row.sourceCost?.toString() ?? null } : {}) };
+    ...(actor.role.code !== 'SELLER' ? { cost: row.sourceCost?.toString() ?? null } : {}),
+    expiry: { ...resolveExpiry(row.product, levels.subcategory, levels.category, generalDays), productType: row.product.expiryType, productNearDays: row.product.nearExpiryDays } };
 }
 /** Allowlist the output again, so an accidentally widened store result cannot leak cost to a seller. */
 export function productDto(row: ProductSummary, actor: ProductsActor): ProductSummary {
   return { id: row.id, ...(row.active !== undefined ? { active: row.active } : {}), code: row.code, name: row.name, barcodes: [...row.barcodes], brandName: row.brandName,
     category: row.category, unit: row.unit, sourceStock: row.sourceStock, ...(row.stockAvailable !== undefined ? { stockAvailable: row.stockAvailable } : {}), price: row.price,
-    ...(actor.role.code !== 'SELLER' ? { cost: row.cost ?? null } : {}) };
+    ...(actor.role.code !== 'SELLER' ? { cost: row.cost ?? null } : {}),
+    ...(row.expiry ? { expiry: { type: row.expiry.type, nearDays: row.expiry.nearDays, typeSource: row.expiry.typeSource, daysSource: row.expiry.daysSource, productType: row.expiry.productType, productNearDays: row.expiry.productNearDays } } : {}) };
 }
 export function prismaProductsStore(db: PrismaClient): ProductsStore {
   return {
@@ -64,7 +71,8 @@ export function prismaProductsStore(db: PrismaClient): ProductsStore {
       const totals = rows.length ? await db.stockMovement.groupBy({ by: ['skuId'], where: { skuId: { in: rows.map(row => row.id) } }, _sum: { quantity: true } }) : [];
       const movements = new Map(totals.map(row => [String(row.skuId), row._sum.quantity]));
       const Exact = Prisma.Decimal.clone({ precision: 50 });
-      return { products: rows.map(row => ({ ...summary(row, actor), stockAvailable: row.sourceStock === null ? null : new Exact(row.sourceStock.toString()).plus(movements.get(String(row.id))?.toString() ?? '0').toString() })), total };
+      const general = await generalNearDays(db);
+      return { products: rows.map(row => ({ ...summary(row, actor, general), stockAvailable: row.sourceStock === null ? null : new Exact(row.sourceStock.toString()).plus(movements.get(String(row.id))?.toString() ?? '0').toString() })), total };
     },
     async write(id, changes, actor, remove = false) {
       try {
@@ -99,7 +107,7 @@ export function prismaProductsStore(db: PrismaClient): ProductsStore {
           }
           await tx.auditEvent.create({ data: { actorId: actor.id, action: remove ? 'product.deleted' : id === null ? 'product.created' : 'product.updated', entity: 'Sku', entityId: String(target), changes: { before: before ? { code: before.code, name: before.product.name, unit: before.unit, active: before.active } : null, after: { ...changes }, historicalReferencesPreserved: true } } });
           const row = await tx.sku.findUniqueOrThrow({ where: { id: target }, select: { ...withPrice(new Date()), sourceCost: true } });
-          return { kind: 'updated', product: summary(row, actor) } as const;
+          return { kind: 'updated', product: summary(row, actor, await generalNearDays(tx)) } as const;
         });
       } catch (error) {
         if ((error as { code?: string }).code === 'P2002') return { kind: 'conflict' };
@@ -123,7 +131,7 @@ export function prismaProductsStore(db: PrismaClient): ProductsStore {
           if (barcode) await tx.barcode.create({ data: { skuId: id, code: barcode } });
           await tx.auditEvent.create({ data: { actorId: actor.id, action: 'product.barcode.updated', entity: 'Sku', entityId: String(id), changes: { before: previous.map(b => b.code), after: barcode } } });
           const row = await tx.sku.findUniqueOrThrow({ where: { id }, select: { ...withPrice(new Date()), sourceCost: true } });
-          return { kind: 'updated', product: summary(row, { id: current.id, role: { code: current.role.code as RoleCode } }) } as const;
+          return { kind: 'updated', product: summary(row, { id: current.id, role: { code: current.role.code as RoleCode } }, await generalNearDays(tx)) } as const;
         });
       } catch (error) {
         if ((error as { code?: string }).code === 'P2002') return { kind: 'conflict' };

@@ -7,6 +7,8 @@ import { request } from '../../api';
 export type DiscountRule = { id: string; weekdays: number[]; percent: string; minGross: string; active: boolean; updatedAt: string };
 export type Parameter = { key: string; kind: string; label: string; value: string | null; updatedAt: string | null };
 export const SELLER_MAX_DISCOUNT = 'sale.manualDiscount.sellerMaxPercent';
+/** F2.1 (D-86): aviso general de "vence pronto" en días; vale si ni el producto ni su categoría tienen uno. */
+export const NEAR_DAYS_DEFAULT = 'expiry.nearDays.default';
 
 export function listDiscountRules(signal?: AbortSignal) { return request<{ rules: DiscountRule[] }>('/commerce/discount-rules', { signal }); }
 export function listParameters(signal?: AbortSignal) { return request<{ parameters: Parameter[] }>('/admin/parameters', { signal }); }

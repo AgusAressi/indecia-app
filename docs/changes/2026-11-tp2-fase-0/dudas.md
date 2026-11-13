@@ -115,6 +115,9 @@ renglón. Contra D-61 y D-63 faltan datos:
 | D-82 | **Jornada simulada "el día anterior" (D-65).** ¿Es el día anterior al inicio de la convivencia? | **No (Agus, 13/11):** la jornada simulada (QA-03) pasa a **la semana anterior al corte**. Antes de la convivencia solo va **una prueba del script con datos del día**. Cambia lo anotado en D-65 |
 | D-83 | **¿Las ~78 h de Agus incluyen las ~3 h por semana de la convivencia?** | **No (Agus, 13/11):** las ~78 h son de construcción; la operación de la convivencia (~3 h por semana) va aparte |
 | D-84 | `03` §9: de RF-CLI-01, ¿se difieren solo las etiquetas? (revisión del PR #25) | **Sí (Agus, 13/11):** solo se mueven las etiquetas; la ficha sigue en F3.1 |
+| D-85 | F2.1: ¿en qué nivel va el tipo de vencimiento? `05` lo pone obligatorio en cada categoría (14 rubros y 75 subrubros, según el control de la importación aprobada, `apps/api/src/imports/products.ts`) | **Obligatorio en el rubro; el subrubro hereda si queda vacío (Agus, 13/11).** El orden es producto → subrubro → rubro → general. **Pendiente de llevar a `05` (Mati):** `CATEGORIA.tipo_vencimiento` deja de ser obligatorio en los subrubros |
+| D-86 | F2.1: ¿espera a D-9? ¿Umbral general? | **No espera (Agus, 13/11):** la migración no usa nombres y los valores se cargan desde la pantalla; **Agus carga D-9 en la pantalla antes de la convivencia**. Umbral general provisorio **30 días**, editable. Los valores, desde la pantalla; editan A y S; el % de promoción por categoría va con F2.8 |
+| D-87 | F2.1: un rubro o producto "no vence" con umbral cargado | **Se ignora** (Agus pidió lo más simple): el umbral no aplica si el tipo efectivo es "no vence" y la pantalla muestra "no aplica". No se rechaza con 400, porque el tipo puede venir heredado |
 
 
 ## Pendiente de llevar al diseño (`docs/tp1/`)
@@ -122,6 +125,7 @@ Lo decide y edita Agus. Queda anotado para no perderlo. **Llevado al diseño el 
 **Llevado al diseño el 13/11/2026** (D-027): `decisiones.md` (D-027 y D-025 modificada), `03` v1.21 (§9) y `06` v1.7 (2.2).
 - **`08` H-SEG-02 y 7.6 (D-69), pendiente de Mati:** el respaldo corre con una tarea programada de Windows, no en Node.
 - **`06` §2 (tabla) y §2.1 (D-67), pendiente de Mati:** un solo usuario de Tailscale en lugar de tres; el presupuesto de USD 24 por mes cambia.
+- **`05` `CATEGORIA` (D-85) y `06` §4.2 (F2.1), pendiente de Mati:** `tipo_vencimiento` obligatorio solo en el rubro (el subrubro hereda); rutas `GET /catalog/categories`, `PATCH /catalog/categories/{id}/expiry` y `PATCH /products/{id}/expiry` (A S), y `expiry` en `GET /products`.
 - **`05` `EJECUCION_PROGRAMADA` (D-69):** si la tarea de Windows registra ahí el resultado del respaldo. Se decide con el plan del respaldo.
 - **`06` §4.6 (D-56, D-57, D-59), pendiente de la revisión de Mati de `05`, `06` y `08`:** `POST /sales/{id}/ticket/email` a un correo que no es el guardado al vender lo manda sin datos del cliente (`TicketEmail.redacted`) y audita el destino enmascarado; con el envío apagado, 409 `TICKET_EMAIL_DISABLED` (también al confirmar con `sendTicketEmail`); `GET /sales/{id}/ticket` devuelve el destinatario enmascarado; el dominio propio también se enmascara.
 - ~~**`06` §4.1 (D-4):** documentar las convenciones del prototipo: `idempotencyKey` en el cuerpo, 400/409 con `{code, message}`, `quoteHash` en lugar de `total_visto` y 409 `QUOTE_CHANGED` sin el total nuevo.~~ Llevado al diseño (10/11/2026): `06` v1.5, 4.1.
