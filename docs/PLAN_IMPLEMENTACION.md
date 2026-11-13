@@ -1,6 +1,6 @@
 # Plan de implementación de Indecia App
 
-**Archivo principal de seguimiento. Actualizado: 07/11/2026.**
+**Archivo principal de seguimiento. Actualizado: 13/11/2026.**
 
 > **TP2 (desde el 07/11/2026):** el diseño del TP1 (`docs/tp1/`) es la fuente de verdad y manda sobre este archivo y sobre los documentos 00 a 25. La implementación sigue el plan por fases de [`changes/2026-11-tp2-fase-0/plan.md`](changes/2026-11-tp2-fase-0/plan.md) (brechas en `analisis-brechas.md`, decisiones en `dudas.md`): **Fase 1** cambios al prototipo (F1.1 a F1.6) → **Fase 2** vencimientos (F2.1 a F2.8) → **Fase 3** resto de la tanda 1 (F3.1 a F3.8). Los ítems de este archivo que el TP1 cambia figuran como **Reabierto (TP2 Fx.y)**.
 
@@ -20,7 +20,7 @@
 | F3.1 · tarea | La auditoría `person.contacts.updated` (`apps/api/src/people.ts`) guarda correo, teléfono y documento completos, antes y después: revisarla junto con la anonimización (CP-SEG-12, D-022). Detectado por `seguridad` en F1.6 | Pendiente (decisión de Agus, 10/11/2026) |
 | F3.1 a F3.8 | Clientes, etiquetas de preferencia, listas, producto–proveedor y etiquetas A4, exportación al contador, celular, migración, seguridad | Pendiente | Este plan reúne alcance, estado, dependencias y condiciones para empezar a trabajar en el local. Los documentos numerados conservan el detalle y la historia de cada decisión; si contienen preguntas antiguas, prevalecen las decisiones confirmadas aquí o una actualización posterior explícita.
 
-Objetivo de puesta en marcha: **1 de diciembre de 2026**, sujeto a las pruebas y conciliaciones de este plan. Una sucursal y un depósito en Morteros, Córdoba; ARS; tres personas concurrentes, computadora y celular; aplicación online. Presupuesto recurrente máximo: **tope mensual definido por la dueña**. Las 12 horas semanales de Agustín son una estimación flexible, no una capacidad fija ni garantía de fecha.
+Objetivo de puesta en marcha: ~~**1 de diciembre de 2026**~~ **sin fecha fija (D-027, 13/11/2026):** Indecia arranca cuando esté terminado, primero **en convivencia con Loguisoft** (Loguisoft sigue oficial; Indecia se carga con la importación diaria MIG-11) y el corte se hace después de una semana completa sin diferencias en caja y stock. Alcance para el corte: opción B del [cruce de alcance](changes/2026-11-cruce-alcance/cruce.md), sujeto a las pruebas y conciliaciones de este plan. Una sucursal y un depósito en Morteros, Córdoba; ARS; tres personas concurrentes, computadora y celular; aplicación online. Presupuesto recurrente máximo: **tope mensual definido por la dueña**. Las 12 horas semanales de Agustín son una estimación flexible, no una capacidad fija ni garantía de fecha.
 
 ## Cómo usar y actualizar este archivo
 
@@ -199,7 +199,7 @@ Depende de cuentas/cobros. Se prepara el mecanismo ahora; los pendientes reales 
 
 | ID | Trabajo | Prioridad | Estado |
 |---|---|---|---|
-| PAY-01 | Comisiones y plazos con vigencia por Payway: débito, crédito/cuotas y QR | P0 | Pendiente; no generalizar las dos muestras recibidas |
+| PAY-01 | Comisiones y plazos con vigencia por Payway: débito, crédito/cuotas y QR | P0 | Pendiente; no generalizar las dos muestras recibidas. **PAY-01 a 04: tanda 2 (D-027)** |
 | PAY-02 | Separar bruto, arancel, IVA/retenciones/otros conceptos y neto | P0 | Pendiente |
 | PAY-03 | Liquidaciones y acreditación en BICA que cancela pendiente, sin nueva venta/cobro | P0 | Pendiente |
 | PAY-04 | Importación/registro repetible y conciliación con detalle y extracto bancario | P0 | Pendiente |
@@ -244,17 +244,18 @@ La regla de trabajo se mantiene: analizar fuente → propuesta/mapeo → aprobac
 | MIG-01 | Maestros de personas/productos y correspondencias de origen | P0 | Terminado para archivos aprobados |
 | MIG-02 | Inventario de exportaciones de casi dos años, cobertura y formatos | P0 | Parcial; muestras no demuestran histórico completo |
 | MIG-03 | Resolver seis códigos vendidos ausentes del catálogo y referencias de perfiles descartados | P0 | Pendiente antes del histórico afectado |
-| MIG-04 | Mapear e importar ventas/cobros, compras/pagos y relaciones, sin doble contabilización | P0 | Pendiente |
-| MIG-05 | Google Sheets: analizar estructura, clasificar entradas/salidas y relacionar acreditaciones | P0 | Parcial: XLSX analizado; integración/importador y conciliación pendientes |
+| MIG-04 | Mapear e importar ventas/cobros, compras/pagos y relaciones, sin doble contabilización | P0 | Pendiente; **en diciembre** (D-027); si el corte cae en enero, ver D-79 de dudas. No duplicar lo que ya importó MIG-11 (D-78 de dudas) |
+| MIG-05 | Google Sheets: analizar estructura, clasificar entradas/salidas y relacionar acreditaciones | P0 | Parcial: XLSX analizado; integración/importador y conciliación pendientes; **en diciembre** (D-027) |
 | MIG-06 | Decidir conexión Google Sheets/Drive o exportación final; evitar copiar credenciales | P1 | Pendiente; herramientas de conexión no disponibles en las sesiones anteriores |
 | MIG-07 | Conciliar aperturas de clientes, proveedores, cuentas, stock y Payway por separado | P0 | Pendiente; no se migraron esos saldos todavía |
 | MIG-08 | Ensayar importación completa, repetición y reporte de rechazos/incidencias | P0 | Parcial: maestros repetibles; transacciones pendientes |
 | MIG-09 | Definir acceso/retención de Loguisoft tras baja y conservar originales recuperables | P0 | Pendiente |
-| MIG-10 | Corte, delta posterior y plan de vuelta sin pérdida/doble escritura | P0 | Pendiente |
+| MIG-10 | Corte, delta posterior y plan de vuelta sin pérdida/doble escritura | P0 | Pendiente; con la convivencia, el corte es dejar Loguisoft después de una semana sin diferencias (D-64 de dudas) |
+| MIG-11 | **Importación diaria desde Loguisoft durante la convivencia** (D-61 a D-63 de dudas): ventas del día con renglones y cobros, incluidos los cobros a cuenta; idempotente por origen y número de Loguisoft; por la misma lógica de dominio que una venta (stock, lotes, caja), sin inserciones directas; conserva el número de Loguisoft y no consume el punto 0002; dry-run con informe de rechazos; la corre Agus al final del día. Comparación semanal de caja y stock | P0 | Pendiente. Muestra ficticia en `changes/2026-11-importacion-diaria/`; **frenan D-70 a D-77 de dudas** (medio de pago, cobros a cuenta, cliente y vendedor por nombre, precio, otros comprobantes, turno, compras). Depende de F2.3 (lotes y FEFO) |
 
 Objetivo: conservar toda la información útil para operación e informes. El histórico puede cargarse en fases solo si se acuerda expresamente y se preservan cobertura y referencias. Las ventas históricas para reportes no vuelven a descontar stock ni generar cobros sobre aperturas.
 
-**Pendientes Payway:** fecha objetivo de exportación/importación real **30/11/2026**, el día anterior al inicio previsto. No pedir el archivo real ahora como condición para diseñar. Ensayar antes con datos de prueba y coordinar hora de corte; operaciones posteriores requieren delta. Si cambia la puesta en marcha, cambia esta fecha.
+**Pendientes Payway:** ~~fecha objetivo de exportación/importación real **30/11/2026**, el día anterior al inicio previsto.~~ **La apertura (PAY-05) se hace en el corte**, al dejar Loguisoft (D-64 de dudas); PAY-01 a 04 pasan a la tanda 2 (D-027). No pedir el archivo real ahora como condición para diseñar. Ensayar antes con datos de prueba y coordinar hora de corte; operaciones posteriores requieren delta.
 
 ## 12. Infraestructura, seguridad operativa y lanzamiento
 
@@ -315,8 +316,8 @@ No hay estimación validada de todas las horas restantes. El calendario es un or
 | H2: cuentas/turnos/venta/cobros | Prioridad inmediata de noviembre | Recorrido completo, permisos y pruebas del dinero/stock |
 | H3: compras/gastos/promociones/etiquetas/reportes | Después de H2, con tareas independientes en paralelo | Circuitos conciliables y decisiones restantes resueltas |
 | H4: ensayo de migración, producción y aceptación | Antes de la última semana/corte; ajustar según avance real | Datos de prueba conciliados, restauración y operación practicadas |
-| H5: corte final | Víspera del uso previsto,30/11/2026 | Hora de corte/delta definidos y saldos aprobados |
-| H6: uso en local | Objetivo 01/12/2026 | Cumplimiento de las condiciones siguientes |
+| H5: convivencia | Sin fecha fija (D-027); calendario por horas de Agus en el [cruce](changes/2026-11-cruce-alcance/cruce.md) | Apertura de stock aprobada por la dueña, jornada simulada el día anterior (a confirmar, D-65), instalación con respaldo y restauración probada |
+| H6: corte (dejar Loguisoft) | Después de una semana completa sin diferencias en caja y stock | Cumplimiento de las condiciones siguientes y apertura de Payway (PAY-05) |
 
 ### Condiciones obligatorias para empezar en el local
 
@@ -339,6 +340,7 @@ Si falta una condición P0, no declarar listo el reemplazo total. Agustín y la 
 |---|---|---|
 | 01/11/2026 | Consolidación de plan maestro y alcance completo | Base/acceso/maestros implementados; clasificación documentada; cuentas/turnos→venta/cobros es el bloque en curso |
 | 01/11/2026 | Reglas monetarias y caja confirmadas por el usuario | Total HALF_UP una vez; mayor descuento por renglón; caja compartida; diferencias con motivo de ambas; retiros a mayor solo administración; sin anticipos en primera versión; descuento por medio solo si todo el pago califica |
+| 13/11/2026 | Decisiones de puesta en marcha con Mati (D-027; D-60 a D-83 de dudas): convivencia con Loguisoft, MIG-11 nuevo, opción B sin fecha fija, MIG-04/05 en diciembre, PAY-01 a 04 en la tanda 2 | Docs; sin código |
 
 | 01/11/2026 | Primera versión integrada de cuentas, turnos, venta y cobros | 42 pruebas, typecheck/build, circuito MySQL y Chromium correctos. Saldos reales sin cargar; pendientes detallados por ID y en guía 23. |
 

@@ -1,6 +1,7 @@
 # 06 · Arquitectura y componentes
 
-> Estado: **v1.6 completo** · Responsable: Mati (D-011) · Versión: v1.6 (2026-11-10)
+> Estado: **v1.7 completo** · Responsable: Mati (D-011) · Versión: v1.7 (2026-11-13)
+> Cambios v1.6 → v1.7 (13/11/2026, TP2, editado por la IA de Agus con el ok de Agus; decidido con Mati, D-027): 2.2, el respaldo diario corre con una tarea programada de Windows, con recuperación al arrancar por la opción de ejecutar lo antes posible si se omitió el inicio, en lugar del programador dentro de Node; respondida la pregunta de si la PC servidor queda prendida de noche (sí). Quedan sin cambiar, para que los revise Mati: la tabla de 2 ("Usuarios de Tailscale: dueña, vendedora y Agus"; D-027 deja un solo usuario) y el presupuesto de 2.1 (3 usuarios).
 > Cambios v1.5 → v1.6 (10/11/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 suma el ticket por email solo a pedido (RF-CLI-10, F1.6), porque el envío a todo cliente con email era una decisión del prototipo que el TP1 cambió. `sendTicketEmail` opcional en `POST /sales` (no en la vista previa, fuera del `quoteHash`, dentro de la idempotencia); `ticketEmailEnabled` en `GET /commerce/options`, porque el envío está apagado hasta configurarlo (D-29 (dudas)); `emailHint` (correo enmascarado, nunca el correo) en `GET /commerce/customers` (D-022); estados del ticket por email (4.6); rutas `GET /sales/{id}/ticket` y `POST /sales/{id}/ticket/email` en la tabla 4.2. El consentimiento para mensajes va en F3.1.
 > Cambios v1.4 → v1.5 (10/11/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 describe el contrato implementado en la Fase 1 del TP2. Convenciones del prototipo: `idempotencyKey` en el cuerpo, 400/409 con `{code, message}`, `quoteHash` y 409 `QUOTE_CHANGED` (D-4 (dudas)); rutas de caja con conteo a ciegas y cierre en dos pasos (F1.2, D-27 (dudas)); anulación de una venta pagada en un paso (F1.5, D-6 y D-42 (dudas)); reversión de un cobro solo con cuenta corriente y sin descuento por medio (D-47, D-50 y D-51 (dudas)); reglas de descuento por medio y parámetros (F1.4, D-5, D-40, D-43 y D-49 (dudas)); medios de pago con `amount`, `tendered` y `change` (F1.3, D-37 a D-39 (dudas)); consulta de ventas (4.5: D-34, D-36, D-44 y D-52 (dudas)); compras de la tanda 1 (D-11 (dudas)); pool de conexiones y reintento (D-53 (dudas)); recepción de la vendedora y fecha obligatoria en F2.2 (D-12 (dudas)); corrección de un turno confirmado; rutas reales de recepciones, pagos y gastos; cuerpo de error según el tipo (revisión del `revisor`). "(dudas)" = `docs/changes/2026-11-tp2-fase-0/dudas.md`, para no mezclarlas con D-001 a D-026.
 > Cambios v1.3 → v1.4 (Día 10, auditoría C, sesión conjunta): el destino del respaldo pasa de "a definir en `08`" a **Google Drive** (D-023) en la tabla de contexto y en el diagrama de despliegue.
@@ -134,12 +135,23 @@ red local no habría el HTTPS de Tailscale) se resuelve con los controles obliga
   estados de los lotes no quedan viejos porque se calculan (`05`, sección 3).
 - **Agregado al modelo de datos (`05`, propio):** una tabla `EJECUCION_PROGRAMADA` (tarea, fecha, inicio, fin,
   resultado) para saber cuál fue la última revisión completa y mostrar en el inicio si falló.
-- Alternativa considerada: tarea programada del sistema operativo. Descartada como principal porque depende del
-  sistema operativo de la PC (S-ARQ-01) y no resuelve sola la recuperación al arrancar.
-- **El respaldo diario usa el mismo mecanismo** (`08`, H-SEG-02, propuesta de la IA aceptada por Mati): corre después
+- Alternativa considerada: tarea programada del sistema operativo. Descartada como principal **para la revisión
+  diaria** porque depende del sistema operativo de la PC (S-ARQ-01) y no resuelve sola la recuperación al arrancar.
+  Para el respaldo se eligió igual (D-027, abajo).
+- ~~**El respaldo diario usa el mismo mecanismo** (`08`, H-SEG-02, propuesta de la IA aceptada por Mati): corre después
   del cierre (`08`, 7.6) y, si la PC estaba apagada, **al arrancar** se compara la fecha del último respaldo completo
-  (en `EJECUCION_PROGRAMADA`) y, si tiene más de 24 h, se hace antes de la revisión diaria. **Pregunta a Agus:** ¿la PC
-  servidor queda prendida de noche o se apaga al cerrar?
+  (en `EJECUCION_PROGRAMADA`) y, si tiene más de 24 h, se hace antes de la revisión diaria.~~ **Reemplazado por D-027
+  (13/11/2026).**
+- **El respaldo diario corre con una tarea programada de Windows** (D-027; Mati lo confirma y cambia `08` H-SEG-02):
+  - corre después del cierre (`08`, 7.6), fuera del proceso de Node: un respaldo trabado no frena la aplicación;
+  - **recuperación al arrancar:** la tarea tiene marcada la opción "ejecutar la tarea lo antes posible si se omitió un
+    inicio programado"; si la PC estaba apagada a esa hora, el respaldo corre al prenderla;
+  - destino: Google Drive de la cuenta de Indecia, en una carpeta solo para el respaldo, con verificación en dos pasos
+    (D-023, D-027); el volcado se cifra antes de subirlo;
+  - la revisión diaria sigue en Node, como dice arriba.
+- **Respuesta de Agus (13/11/2026)** a "¿la PC servidor queda prendida de noche?": **sí, puede quedar prendida.**
+- **Pendiente para el plan del respaldo:** si la tarea también registra su resultado en `EJECUCION_PROGRAMADA`, para
+  que el inicio avise cuando falló. Se decide con el plan.
 
 ### 2.3 Conexiones a la base y reintento (TP2, D-53 (dudas))
 - El proceso usa un **pool de 5 conexiones** a MySQL (`database.ts` solo fija `connectionLimit: 5`); la espera
