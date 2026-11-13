@@ -1,7 +1,7 @@
 # Cruce de alcance y fechas · lo P0 que falta
 
 > **Actualizado el 13/11/2026 con las decisiones de H0** (Agus con Mati: D-027 de `docs/tp1/decisiones.md`, D-60 a
-> D-78 de `changes/2026-11-tp2-fase-0/dudas.md`). La sección 0 es el calendario vigente. Las secciones 1 a 7 son el
+> D-84 de `changes/2026-11-tp2-fase-0/dudas.md`, con las respuestas de Agus al PR #25). La sección 0 es el calendario vigente. Las secciones 1 a 7 son el
 > cruce del 12/11, que sirvió para decidir; sus estimaciones siguen valiendo, pero el corte del 30/11 ya no aplica.
 > No cambia código.
 
@@ -11,63 +11,81 @@
 - **Sin fecha fija.** Indecia arranca cuando esté terminado.
 - **Convivencia con Loguisoft.** Loguisoft sigue siendo el sistema oficial y la carga diaria la hace un script (MIG-11).
 - **Corte:** después de una semana completa sin diferencias en caja y stock, con la apertura de Payway (PAY-05).
-- **Alcance para el corte:** la opción B del §6 (D-025 modificada por D-027). MIG-04/05 van en diciembre y PAY-01 a 04
-  en la tanda 2.
+- **Alcance:** la opción B del §6 (D-025 modificada por D-027). PAY-01 a 04 van en la tanda 2.
 - **Respaldo:** con tarea programada de Windows. Ya no se suman las 8 a 16 h del respaldo en Node.
 - **Infraestructura:** dos PC, la servidor prendida de noche y un solo usuario de Tailscale.
 
-### 0.1 Horas
-| Bloque | Mis horas | Horas de Agus antes de la convivencia | Horas de Agus durante la convivencia |
+**Respuestas de Agus al PR #25 (D-79 a D-84 de dudas), que cambian el orden:**
+- **El historial (MIG-04/05) va antes del corte**, no antes de la convivencia (D-79). Si entra en diciembre, mejor.
+- **Antes de la primera importación:** disco cifrado, respaldo cifrado y F3.8 (D-80).
+- **Antes del corte, no antes de la convivencia:**
+  - la restauración probada (D-80);
+  - la jornada simulada, que va la semana anterior al corte (D-82).
+- **Antes de la convivencia** alcanza con una prueba del script con datos del día (D-82).
+- **El corte evita la semana de fiestas**, y preferentemente coincide con un cambio de mes (D-81).
+- **Las ~78 h de Agus son de construcción.** La operación de la convivencia, unas 3 h por semana, va aparte (D-83).
+
+### 0.1 Horas, por etapa
+| Bloque | Mis horas | Agus, antes de la convivencia | Agus, durante la convivencia (construcción) |
 |---|---|---|---|
 | F2 y F3 de la opción B (F2.1 a F2.4, F2.6, F3.1, F3.4 solo etiquetas A4, F3.6 solo impresión, F3.7, F3.8) | 31–44 | 9–14 | — |
-| MIG de la opción B (02, 03, 06, 07, 08, 09, 10) | 4–7 | 7–11 | — |
-| **MIG-11, importación diaria (nuevo)** | **8–14** | **2–4** (exportación real, confirmar D-70 a D-77, tablas de clientes y vendedores) | **~3 por semana** (correrlo cada día y comparar caja y stock los viernes) |
-| Instalación y operación (§3, respaldo con tarea de Windows) | 21–38 | 21–38 | — |
-| QA-03 (jornada simulada) e INV-01/02 (la dueña cuenta y aprueba la apertura) | 2–3 | 6–9 | — |
-| Ok de cada plan y lectura de resultados (~11 planes) | — | 5–8 | — |
-| **Total** | **66–106** | **50–84** | **~3 por semana, 1 o 2 semanas** |
+| MIG de la opción B: 02, 03, 06, 07 y 08 antes; 09 y 10 durante | 4–7 | 5–8 | 2–3 |
+| **MIG-11, importación diaria**, con la prueba con datos del día | 8–14 | 2–4 (exportación real, D-70 a D-77, tablas de clientes y vendedores) | — |
+| **MIG-04/05, historial** (antes del corte, D-79) | 9–15 | — | 5–8 |
+| Instalación: servicio, HTTPS, Tailscale, disco cifrado, respaldo cifrado, endurecimiento | 18–33 | 14–26 | — |
+| Restauración de prueba, manual, capacitación y guion del corte (QA-04, GO-01) | 3–5 | — | 7–12 |
+| INV-01/02 (la dueña cuenta y aprueba la apertura) y QA-03 (jornada simulada, la semana anterior al corte) | 2–3 | 4–6 | 2–3 |
+| Ok de cada plan y lectura de resultados | — | 4–6 | 1–2 |
+| **Total** | **75–121** | **38–64** | **17–28** |
 
-- **Las ~78 h de Agus alcanzan para el rango medio, no para el alto** (sin contar las ~3 h por semana de la convivencia; D-83 de dudas). El rango alto sale si la PC necesita trabajo (no
-  se puede cifrar, falta memoria) o si hay que repetir la restauración de prueba.
-- **MIG-11 depende de D-70 a D-77.** Si la exportación no trae el medio de pago, los cobros a cuenta ni las compras, el
-  script se complica o hace falta otra exportación. Las 8 a 14 h suponen que hay una exportación por cada cosa, todas
-  con un formato parecido al de la muestra.
+- **Construcción de Agus, en total: de 55 a 92 h.** Las ~78 h alcanzan para el rango medio.
+- **Operación de la convivencia, aparte (D-83):** unas 3 h por semana, para correr el script cada día y comparar caja y
+  stock una vez por semana.
+- **MIG-11 depende de D-70 a D-77.** Las 8 a 14 h suponen que hay una exportación por cada cosa (ventas, cobros,
+  compras), todas con un formato parecido al de la muestra.
 - **Mi ritmo:** de 25 a 30 h activas por semana, como en la Fase 1, siempre que las decisiones no frenen.
 
 ### 0.2 Calendario según las horas de Agus
-Desde el lunes 16/11. "Inicio de la convivencia" es cuando Indecia queda terminado, instalado, con la restauración
-probada, la apertura de stock aprobada y la jornada simulada hecha. El corte es una semana sin diferencias después;
-cuento 1 o 2 semanas, porque la primera semana suele mostrar diferencias de la importación.
+Desde el lunes 16/11. "Listo para el corte" quiere decir: construcción terminada, historial cargado, restauración
+probada, jornada simulada hecha y al menos una semana completa sin diferencias.
 
-| Agus por semana | Semanas hasta la convivencia | Inicio de la convivencia | Corte (dejar Loguisoft) |
+| Agus por semana | Inicio de la convivencia | Listo para el corte | Corte con cambio de mes (D-81) |
 |---|---|---|---|
-| **10 h** | 5 a 8,5 | 21/12 a mediados de enero | **Fines de diciembre a fines de enero** (en la práctica, enero, por las fiestas) |
-| **15 h** | 3,3 a 5,6 | 09/12 a 24/12 | **Mediados de diciembre a principios de enero** |
-| **20 h** | 2,5 a 4,2 (mi parte, de 2,2 a 4,2 semanas, va casi a la par) | 04/12 a 16/12 | **11/12 a fines de diciembre** |
+| **10 h** | 12/12 a 30/12 | 24/12 a 19/01 | **01/02** |
+| **15 h** | 03/12 a 15/12 | 11/12 a 28/12 | **01/02** (sin cambio de mes: de mediados de diciembre a principios de enero) |
+| **20 h** | 30/11 a 13/12 (a este ritmo mi parte va a la par) | 07/12 a 23/12 | **01/02** (sin cambio de mes: mediados de diciembre, o principios de enero si cae en fiestas) |
 
-- **Las fiestas pesan.** Con 10 y 15 h, la convivencia o el corte caen entre el 24/12 y el 01/01. **No haría el corte
-  esa semana** (mucho movimiento en el local y poca gente para resolver diferencias). Si cae ahí, conviene correrlo a la
-  primera semana de enero o adelantarlo con más horas. Lo deciden ustedes.
-- **El historial (MIG-04/05) va en diciembre** (si el corte cae en enero, D-79 de dudas) y no debe repetir lo que ya trajo MIG-11 (D-78).
-- **La convivencia ya maneja datos reales** (clientes, ventas, cuentas corrientes) **en la PC servidor.** Por eso, antes
-  de la primera importación tienen que estar: disco cifrado, respaldo diario, restauración de prueba (D-023, CA-SEG-02)
-  y el endurecimiento de F3.8. Así lo planifiqué; si para ustedes la convivencia no cuenta como producción, avisame,
-  porque cambia el orden.
+- **El 01/01 cae en la semana de fiestas**, así que el primer cambio de mes posible es el **01/02**.
+  - Con la preferencia del cambio de mes, **los tres ritmos llegan al 01/02**. A 10 h llega justo, en el peor caso.
+  - Más horas solo adelantan el corte si se acepta cortar sin cambio de mes: con 20 h, a mediados de diciembre (o a
+    principios de enero si cae en fiestas); con 15 h, de mediados de diciembre a principios de enero.
+  - Lo deciden ustedes.
+- **El historial entra en diciembre con 15 y 20 h.** Con 10 h, probablemente en enero, igual antes del corte.
+- **Un corte el 01/02 alarga la convivencia.** Con 10 h dura de 5 a 7 semanas; con 20 h, de 7 a 9. Son unas 3 h por
+  semana de operación de Agus, y Loguisoft sigue contratado mientras dure (D-60).
+- **Supuestos de este calendario, para confirmar (ver `review.md`):**
+  - MIG-09 y MIG-10, el manual, la capacitación y el guion del corte (QA-04, GO-01) van durante la convivencia;
+  - la semana sin diferencias corre en paralelo con lo que se construye durante la convivencia;
+  - las ~3 h por semana de operación no se descuentan de las 10, 15 o 20 h (si se descuentan, "listo" se corre).
 
 ### 0.3 Camino crítico
 ```
 D-9 (dueña) ─► F2.1 ─► F2.2 ─► F2.3 (lotes y FEFO) ─► F2.4, F2.6
 D-70 a D-77 + exportación real (Agus) ─┐
-F2.3 ──────────────────────────────────┴─► MIG-11 (el script descuenta stock por lote) ──────────┐
-F2.3 + F3.1 ─► F3.7 + INV-01/02 (la dueña cuenta) ─► apertura aprobada ───────────────────────────┤
-Servir la web desde la API (yo) ─┐                                                              │
-PC + MySQL + Tailscale (Agus) ───┴─► instalación ─► respaldo ─► restauración de prueba ─────────┤
-F3.8 (endurecimiento) ───────────────────────────────────────────────────────────────────────────┤
-                                                                                                 ▼
-          jornada simulada (día anterior) ─► convivencia (MIG-11 diario) ─► 1 semana sin diferencias ─► corte + PAY-05
+F2.3 ──────────────────────────────────┴─► MIG-11 + prueba con datos del día ───────────────────┐
+F2.3 + F3.1 ─► F3.7 + INV-01/02 (la dueña cuenta) ─► apertura aprobada ──────────────────────────┤
+Servir la web desde la API (yo) ─┐                                                             │
+PC + MySQL + Tailscale (Agus) ───┴─► instalación ─► disco cifrado + respaldo cifrado ──────────┤
+F3.8 (endurecimiento) ──────────────────────────────────────────────────────────────────────────┤
+                                                                                                ▼
+                                                                          convivencia (MIG-11 diario)
+                                                                                                │
+     MIG-04/05 (historial) ─┐                                                                   │
+     restauración probada ──┼─► jornada simulada (semana anterior) ─► 1 semana sin diferencias ─┴─► corte + PAY-05
+     manual y capacitación ─┘                                                   (cambio de mes, fuera de fiestas)
 ```
-- **El camino más largo es D-9 → F2.1 → F2.2 → F2.3 → MIG-11 → convivencia.** F2.3 sigue siendo el riesgo técnico más alto y
-  ahora además el script lo necesita.
+- **El camino más largo hasta la convivencia es D-9 → F2.1 → F2.2 → F2.3 → MIG-11.** F2.3 sigue siendo el riesgo
+  técnico más alto, y el script lo necesita.
 - **Lo que frena hoy, y es de Agus:**
   - **D-9**, con la dueña: sin eso no arranca F2.1;
   - **D-70 a D-77**, con la exportación real: sin eso no arranca MIG-11;
@@ -80,12 +98,14 @@ F3.8 (endurecimiento) ───────────────────�
 
   Cada uno con su plan y tu ok, como siempre.
 
-### 0.4 Riesgos nuevos de la convivencia
+### 0.4 Riesgos de la convivencia
 - **D-77 es el más serio.** Si solo se importan ventas y nadie carga a mano, el stock de Indecia solo baja y la
-  comparación semanal da diferencias desde el primer viernes. Hace falta importar compras o cargar las recepciones.
-- **Doble trabajo de Agus:** unos 3 h por semana mientras dure la convivencia. Si se estira (por ejemplo, diferencias
-  que no cierran), se suma.
-- **Dos sistemas con datos reales:** el respaldo y la restauración tienen que estar listos antes, no después.
+  comparación semanal da diferencias desde la primera semana. Hace falta importar compras o cargar las recepciones.
+- **Una convivencia larga cuesta.** Si el corte va el 01/02, son semanas de operación de Agus (unas 3 h cada una) y
+  de diferencias que hay que explicar.
+- **Datos reales sin restauración probada durante las primeras semanas:** se acepta porque Loguisoft es el oficial y el
+  script puede volver a importar (D-80). **Propuesta, para confirmar:** que MIG-11 pueda reimportar desde cero, para que
+  eso siga siendo cierto.
 
 > Base: `docs/PLAN_IMPLEMENTACION.md`, `docs/changes/2026-11-tp2-fase-0/plan.md` (F2 y F3), `docs/tp1/03` §9 (D-025),
 > decisiones D-019 y D-023, y el informe del agente `asesor-infra` para la instalación (`infra-asesor.md`).

@@ -244,8 +244,8 @@ La regla de trabajo se mantiene: analizar fuente → propuesta/mapeo → aprobac
 | MIG-01 | Maestros de personas/productos y correspondencias de origen | P0 | Terminado para archivos aprobados |
 | MIG-02 | Inventario de exportaciones de casi dos años, cobertura y formatos | P0 | Parcial; muestras no demuestran histórico completo |
 | MIG-03 | Resolver seis códigos vendidos ausentes del catálogo y referencias de perfiles descartados | P0 | Pendiente antes del histórico afectado |
-| MIG-04 | Mapear e importar ventas/cobros, compras/pagos y relaciones, sin doble contabilización | P0 | Pendiente; **en diciembre** (D-027); si el corte cae en enero, ver D-79 de dudas. No duplicar lo que ya importó MIG-11 (D-78 de dudas) |
-| MIG-05 | Google Sheets: analizar estructura, clasificar entradas/salidas y relacionar acreditaciones | P0 | Parcial: XLSX analizado; integración/importador y conciliación pendientes; **en diciembre** (D-027) |
+| MIG-04 | Mapear e importar ventas/cobros, compras/pagos y relaciones, sin doble contabilización | P0 | Pendiente; **antes del corte**, durante la convivencia, y si entra en diciembre, mejor (D-79 de dudas). No duplicar lo que ya importó MIG-11 (D-78 de dudas) |
+| MIG-05 | Google Sheets: analizar estructura, clasificar entradas/salidas y relacionar acreditaciones | P0 | Parcial: XLSX analizado; integración/importador y conciliación pendientes; **antes del corte**, si se puede en diciembre (D-79 de dudas) |
 | MIG-06 | Decidir conexión Google Sheets/Drive o exportación final; evitar copiar credenciales | P1 | Pendiente; herramientas de conexión no disponibles en las sesiones anteriores |
 | MIG-07 | Conciliar aperturas de clientes, proveedores, cuentas, stock y Payway por separado | P0 | Pendiente; no se migraron esos saldos todavía |
 | MIG-08 | Ensayar importación completa, repetición y reporte de rechazos/incidencias | P0 | Parcial: maestros repetibles; transacciones pendientes |
@@ -316,8 +316,8 @@ No hay estimación validada de todas las horas restantes. El calendario es un or
 | H2: cuentas/turnos/venta/cobros | Prioridad inmediata de noviembre | Recorrido completo, permisos y pruebas del dinero/stock |
 | H3: compras/gastos/promociones/etiquetas/reportes | Después de H2, con tareas independientes en paralelo | Circuitos conciliables y decisiones restantes resueltas |
 | H4: ensayo de migración, producción y aceptación | Antes de la última semana/corte; ajustar según avance real | Datos de prueba conciliados, restauración y operación practicadas |
-| H5: convivencia | Sin fecha fija (D-027); calendario por horas de Agus en el [cruce](changes/2026-11-cruce-alcance/cruce.md) | Apertura de stock aprobada por la dueña, jornada simulada el día anterior (a confirmar, D-65), instalación con respaldo y restauración probada |
-| H6: corte (dejar Loguisoft) | Después de una semana completa sin diferencias en caja y stock | Cumplimiento de las condiciones siguientes y apertura de Payway (PAY-05) |
+| H5: convivencia | Sin fecha fija (D-027); calendario por horas de Agus en el [cruce](changes/2026-11-cruce-alcance/cruce.md) | Apertura de stock aprobada por la dueña, prueba del script con datos del día (D-82), disco cifrado, respaldo cifrado y F3.8 (D-80) |
+| H6: corte (dejar Loguisoft) | Después de una semana completa sin diferencias en caja y stock; fuera de la semana de fiestas y preferentemente con un cambio de mes (D-81) | Historial cargado (D-79), restauración probada (D-80), jornada simulada la semana anterior (D-82), cumplimiento de las condiciones siguientes y apertura de Payway (PAY-05) |
 
 ### Condiciones obligatorias para empezar en el local
 
