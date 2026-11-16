@@ -75,9 +75,32 @@ try {
  await call('POST','/procurement/documents',actors.seller,docInput,403);
  assert.equal((await response('POST','/procurement/documents',actors.admin,docInput,{origin:'https://wrong.invalid'})).statusCode,403);
  assert.equal((await response('POST','/procurement/documents',actors.admin,docInput,{'x-csrf-token':'invalid'})).statusCode,403);
- const receiptInput=mutation({supplierId,reference:'PUR-RECEIPT-1',receivedOn:'2026-11-01',lines:[{skuId:String(unit.id),quantity:'5',unitCost:'12.345678',lotCode:'LOT-EXPLICIT',expiresOn:'2027-01-01'},{skuId:String(kg.id),quantity:'1.125',unitCost:'100'}]});
+ const receiptInput=mutation({supplierId,reference:'PUR-RECEIPT-1',receivedOn:'2026-11-01',lines:[{skuId:String(unit.id),quantity:'5',unitCost:'12.345678',lotCode:'LOT-EXPLICIT',expiresOn:'2027-01-01'},{skuId:String(kg.id),quantity:'1.125',unitCost:'100',expiresOn:'2027-01-01'}]});
  const r1=(await call('POST','/procurement/receipts',actors.admin,receiptInput,201)).receipt;
  assert.deepEqual(await call('POST','/procurement/receipts',actors.admin,receiptInput,201),{receipt:r1});
+ // F2.2 (RF-VTO-02, RF-COM-08, RN-COM-04, D-89 a D-93): fecha obligatoria, la vendedora recibe sin costo y A/S cargan el costo pendiente.
+ await call('POST','/procurement/receipts',actors.admin,mutation({supplierId,reference:'PUR-NO-EXPIRY',receivedOn:'2026-11-01',lines:[{skuId:String(kg.id),quantity:'1'}]}),400);
+ await call('POST','/procurement/receipts',actors.seller,mutation({supplierId,reference:'PUR-SELLER-COST',receivedOn:'2026-11-01',lines:[{skuId:String(unit.id),quantity:'1',unitCost:'5',expiresOn:'2027-01-01'}]}),400);
+ const sellerReceipt=(await call('POST','/procurement/receipts',actors.seller,mutation({supplierId,reference:null,noReference:true,receivedOn:'2026-11-01',lines:[{skuId:String(unit.id),quantity:'12',lotCode:'LOT-SELLER',expiresOn:'2027-01-01'},{skuId:String(kg.id),quantity:'0.5',expiresOn:'2027-02-01'}]}),201)).receipt;
+ assert.equal(JSON.stringify(sellerReceipt).includes('unitCost'),false,'La vendedora no recibe costos');assert.equal(sellerReceipt.reference,null);
+ assert(sellerReceipt.lines[1].internalLotCode.startsWith('INT-20261101-'),'Lote interno sin código de proveedor');
+ const sellerMine=await call('GET','/procurement/receipts/mine',actors.seller);assert.equal(JSON.stringify(sellerMine).includes('unitCost'),false);
+ assert(sellerMine.receipts.some(r=>r.id===sellerReceipt.id));
+ assert.deepEqual(Object.keys((await call('GET','/procurement/suppliers/options',actors.seller)).suppliers[0]).sort(),['id','name']);
+ await call('GET','/procurement/receipts?pendingCost=true',actors.seller,undefined,403);
+ assert((await call('GET','/procurement/receipts?pendingCost=true&pageSize=100',actors.admin)).receipts.some(r=>r.id===sellerReceipt.id&&r.pendingCost));
+ const pendingLine=sellerReceipt.lines[0].id;
+ await call('PATCH',`/procurement/receipts/${sellerReceipt.id}/lines/${pendingLine}/cost`,actors.seller,mutation({unitCost:'7'}),403);
+ const costInput=mutation({unitCost:'7.5'});
+ const costed=await call('PATCH',`/procurement/receipts/${sellerReceipt.id}/lines/${pendingLine}/cost`,actors.admin,costInput);
+ assert.deepEqual(await call('PATCH',`/procurement/receipts/${sellerReceipt.id}/lines/${pendingLine}/cost`,actors.admin,costInput),costed);
+ await call('PATCH',`/procurement/receipts/${sellerReceipt.id}/lines/${pendingLine}/cost`,actors.admin,mutation({unitCost:'8'}),409);
+ assert.equal((await db.receiptLine.findUniqueOrThrow({where:{id:BigInt(pendingLine)}})).unitCost.toString(),'7.5');
+ assert.equal(await db.stockMovement.count({where:{receiptLine:{receiptId:BigInt(sellerReceipt.id)}}}),2,'Cargar el costo no mueve stock');
+ // Se anula (A/S) para que los saldos de stock de abajo sigan midiendo solo r1; la anulación compensa y conserva el costo cargado.
+ await call('POST',`/procurement/receipts/${sellerReceipt.id}/cancel`,actors.seller,mutation(),403);
+ await call('POST',`/procurement/receipts/${sellerReceipt.id}/cancel`,actors.admin,mutation());
+ await call('PATCH',`/procurement/receipts/${sellerReceipt.id}/lines/${sellerReceipt.lines[1].id}/cost`,actors.admin,mutation({unitCost:'1'}),409);
  assert.equal(await db.purchaseDocument.count(),2,'Receiving goods creates no supplier debt');
  assert.equal(await db.accountMovement.count(),beforeMoney,'Receiving goods creates no payment');
  assert.equal(await stockSum(unit.id),'5');assert.equal(await stockSum(kg.id),'1.125');
@@ -85,7 +108,9 @@ try {
  const originalLines=await db.receiptLine.findMany({where:{receiptId:BigInt(r1.id)},orderBy:{position:'asc'}});
  assert.equal(originalLines[0].unitCost.toString(),'12.345678');
  const lotRows=await db.lot.findMany({where:{skuId:{in:[unit.id,kg.id]}},orderBy:{id:'asc'}});
- assert(lotRows.some(l=>l.skuId===kg.id&&l.expiresOn===null),'Unknown expiration remains unknown');
+ // F2.2 (RF-VTO-02): sin código de proveedor, el lote lleva un código interno y la fecha de recepción; con código, no.
+ assert(lotRows.some(l=>l.skuId===kg.id&&l.supplierCode===null&&/^INT-20261101-\d{6,}$/.test(l.internalCode??'')&&l.receivedOn!==null),'Lote interno con fecha de recepción');
+ assert(lotRows.some(l=>l.skuId===unit.id&&l.supplierCode==='LOT-EXPLICIT'&&l.internalCode===null),'Con código de proveedor no se genera lote interno');
  await call('POST','/procurement/receipts',actors.admin,{...receiptInput,idempotencyKey:key()},409);
  await call('POST','/procurement/receipts',actors.admin,{...receiptInput,reference:'BAD-QUANTITY',idempotencyKey:key(),lines:[{skuId:String(unit.id),quantity:'0.5',unitCost:'1'}]},400);
  await call('POST','/procurement/receipts',actors.admin,{...receiptInput,reference:'BAD-PRECISION',idempotencyKey:key(),lines:[{skuId:String(kg.id),quantity:'0.0001',unitCost:'1'}]},400);
@@ -167,7 +192,7 @@ try {
  await call('POST','/expenses',actors.admin,{...expenseInput,reference:'EXP-INACTIVE',idempotencyKey:key()},409);
  // Retiring a supplier must not strand an already-existing payable.
  const historic=await document(supplier2Id,'PUR-HISTORY','10');const historicDebt=await db.payable.findUniqueOrThrow({where:{purchaseDocumentId:BigInt(historic.id)}});
- const historicReceipt=(await call('POST','/procurement/receipts',actors.admin,mutation({supplierId:supplier2Id,purchaseDocumentId:historic.id,reference:'PUR-HISTORIC-RECEIPT',receivedOn:'2026-11-01',lines:[{skuId:String(unit.id),quantity:'1',unitCost:'1'}]}),201)).receipt;
+ const historicReceipt=(await call('POST','/procurement/receipts',actors.admin,mutation({supplierId:supplier2Id,purchaseDocumentId:historic.id,reference:'PUR-HISTORIC-RECEIPT',receivedOn:'2026-11-01',lines:[{skuId:String(unit.id),quantity:'1',unitCost:'1',expiresOn:'2027-01-01'}]}),201)).receipt;
  await call('DELETE',`/people/${person2.id}`,actors.admin,{reason},204);
  await call('PATCH',`/procurement/receipts/${historicReceipt.id}/document`,actors.admin,mutation({purchaseDocumentId:null}));
  assert.equal((await db.receipt.findUniqueOrThrow({where:{id:BigInt(historicReceipt.id)}})).purchaseDocumentId,null,'Retired suppliers still permit audited unlink corrections');

@@ -15,6 +15,9 @@ const DETAIL_PATTERNS: Record<string, RegExp> = {
   MANUAL_DISCOUNT_ABOVE_LIMIT: /tope de descuento manual es (\d{1,3}(?:\.\d{1,6})?) %/,
   PAYMENT_SHARED_WITH_OTHER_SALES: /El cobro (\d{1,20}) /,
   SALE_MONTH_EXPORTED: /Las ventas de (\d{2}\/\d{4}) /,
+  // F2.2: solo el número de renglón de la recepción ("Renglón 2 (Yogur …): falta la fecha…"); el nombre no se toma.
+  EXPIRY_REQUIRED: /^Renglón (\d{1,3}) \(/,
+  EXPIRY_PAST: /^Renglón (\d{1,3}) \(/,
 };
 export function errorDetail(code: string | undefined, message: unknown): string | undefined {
   const pattern = code ? DETAIL_PATTERNS[code] : undefined;
@@ -71,7 +74,7 @@ export function errorMessage(error: unknown, login = false): string {
     SUPPLIER_MISMATCH: 'Las obligaciones seleccionadas deben pertenecer al mismo proveedor.',
     PAYABLE_UNAVAILABLE: 'Una obligación fue anulada o cambió. Actualizá los pendientes antes de pagar.',
     OUTGOING_ALREADY_REVERSED: 'Este pago ya está revertido. Actualizá el historial.',
-    RECEIPT_REFERENCE_USED: 'Ya existe una recepción con esa referencia para el proveedor.',
+    RECEIPT_REFERENCE_USED: 'Ese remito ya está registrado para el proveedor. Fijate en lo que registraste hoy antes de volver a cargarlo.',
     RECEIPT_CHANGED: 'Cambió el vínculo de la recepción. Actualizá antes de volver a corregirlo.',
     INVALID_DUE_DATE: 'El vencimiento no puede ser anterior a la fecha del documento o gasto.',
     FUTURE_RECEIPT: 'La recepción física no puede tener fecha futura.',
@@ -137,12 +140,27 @@ export function errorMessage(error: unknown, login = false): string {
     EXPIRY_TYPE_REQUIRED: 'El rubro necesita un tipo de vencimiento: elegí corto, normal o no vence.',
     CATEGORY_NOT_FOUND: 'Ese rubro o subrubro ya no existe. Actualizá la pantalla.',
     PRODUCT_NOT_FOUND: 'Ese producto ya no existe. Actualizá la lista.',
+    EXPIRY_REQUIRED: 'Falta la fecha de vencimiento de un producto que vence. Completala para confirmar.',
+    EXPIRY_PAST: 'Una fecha de vencimiento ya pasó. Revisala: no se puede recibir mercadería vencida.',
+    COST_NOT_ALLOWED: 'El costo lo carga la administración. Recargá la pantalla y volvé a confirmar.',
+    DOCUMENT_NOT_ALLOWED: 'El vínculo con la factura lo hace la administración. Recargá la pantalla y volvé a confirmar.',
+    REFERENCE_CONFLICT: 'Si vino sin remito, dejá vacío el número de remito.',
+    INVALID_RECEIPT: 'Ingresá el remito (o marcá "Vino sin remito") y entre uno y cien productos.',
+    INVALID_LOT: 'Revisá el código de lote.',
+    PRODUCT_UNAVAILABLE: 'Uno de los productos no se puede recibir (deshabilitado o sin control de stock). Quitalo y avisale a la administración.',
+    SUPPLIER_NOT_FOUND: 'Ese proveedor ya no existe. Actualizá la lista de proveedores.',
+    COST_ALREADY_SET: 'Ese renglón ya tiene costo. Actualizá el listado.',
+    RECEIPT_UNAVAILABLE: 'La recepción está anulada: ya no se le puede cargar el costo.',
+    RECEIPT_LINE_NOT_FOUND: 'Ese renglón ya no está en la recepción. Actualizá el listado.',
+    RECEIPT_NOT_FOUND: 'Esa recepción ya no existe. Actualizá el listado.',
     SURCHARGE_NOT_CONFIGURED: 'Esta lista tiene un recargo que aún necesita configuración. Revisalo con administración.',
   };
   if (error instanceof ApiError && error.detail) {
     if (error.code === 'MANUAL_DISCOUNT_ABOVE_LIMIT') return `Tu tope de descuento manual es ${error.detail.replace('.', ',')} %. Para un descuento mayor, pedíselo a administración.`;
     if (error.code === 'PAYMENT_SHARED_WITH_OTHER_SALES') return `El cobro ${error.detail} también pagó otras ventas o saldos iniciales. Revertilo desde Cobros y después anulá esta venta.`;
     if (error.code === 'SALE_MONTH_EXPORTED') return `Las ventas de ${error.detail} ya se pasaron al contador: elegí otra fecha.`;
+    if (error.code === 'EXPIRY_REQUIRED') return `Renglón ${error.detail}: falta la fecha de vencimiento. Completala para confirmar.`;
+    if (error.code === 'EXPIRY_PAST') return `Renglón ${error.detail}: la fecha de vencimiento ya pasó. Revisala: no se puede recibir mercadería vencida.`;
   }
   if (error instanceof ApiError && error.code && messages[error.code]) return messages[error.code]!;
   if (status === 401) return login ? 'El usuario o la contraseña no son correctos.' : 'Tu sesión terminó. Volvé a ingresar.';
