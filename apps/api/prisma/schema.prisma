@@ -246,11 +246,16 @@ model Lot {
   receivedOn DateTime? @db.Date
   /// F2.2 (RF-VTO-02, RT-26): lote interno `INT-AAAAMMDD-NNNNNN` cuando el envase no trae código.
   internalCode String? @unique @db.VarChar(40)
+  /// F2.3 (`05` LOTE.estado_accion, D-104): ACTIVE, EXHAUSTED o WRITTEN_OFF (texto con CHECK). Se actualiza en la misma
+  /// transacción que el movimiento que lo provoca. Consistencia: EXHAUSTED ⇒ saldo 0; ACTIVE ⇒ saldo > 0.
+  actionState String @default("ACTIVE") @db.VarChar(20)
   skuId BigInt @db.UnsignedBigInt
   sku Sku @relation("Lot_sku", fields: [skuId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([skuId])
+  @@index([skuId, actionState])
   receiptLine_lot ReceiptLine[] @relation("ReceiptLine_lot")
   stockMovement_lot StockMovement[] @relation("StockMovement_lot")
+  stockMovement_sourceLot StockMovement[] @relation("StockMovement_sourceLot")
 }
 
 model Account {
@@ -515,6 +520,13 @@ model StockMovement {
   lotId BigInt? @db.UnsignedBigInt
   lot Lot? @relation("StockMovement_lot", fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([lotId])
+  /// F2.3 (RF-VTO-09, RF-VEN-05, D-105): NEAR, EXPIRED, NO_STOCK o RETURNED_TO_WRITTEN_OFF (texto con CHECK).
+  warning String? @db.VarChar(30)
+  /// F2.3 (D-105, D-106): el lote de origen de una compensación que no puede volver a él (lote dado de baja o de una
+  /// recepción anulada) o del resto sin lote de una recepción anulada.
+  sourceLotId BigInt? @db.UnsignedBigInt
+  sourceLot Lot? @relation("StockMovement_sourceLot", fields: [sourceLotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([sourceLotId])
   saleLineId BigInt? @db.UnsignedBigInt
   saleLine SaleLine? @relation("StockMovement_saleLine", fields: [saleLineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([saleLineId])

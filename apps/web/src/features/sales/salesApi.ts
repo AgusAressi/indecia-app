@@ -1,9 +1,10 @@
 import { ApiError, request } from '../../api';
+import type { SaleLineLot } from '../lots/lots';
 
 export type SalesSource = 'system' | 'archive';
 export type SalesFilters = { source: SalesSource; from: string; to: string; state: 'all' | 'active' | 'cancelled'; customer: string; seller: string; number: string };
 export type SalesQuery = SalesFilters & { page: number; pageSize: number };
-export type SaleLine = { skuId: string; name: string; unit: 'UNIT' | 'KG'; quantity: string; unitPrice: string; netAmount: string; discountAmount: string };
+export type SaleLine = { skuId: string; name: string; unit: 'UNIT' | 'KG'; quantity: string; unitPrice: string; netAmount: string; discountAmount: string; /** F2.3: de qué lote salió cada parte (ventas del sistema). */ lots?: SaleLineLot[] };
 export type SaleRow = {
   id: string; source: SalesSource; number: string; businessDate: string; createdAt?: string;
   customerName: string; sellerName: string; total: string; pending: string;

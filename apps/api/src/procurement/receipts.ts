@@ -4,6 +4,7 @@ import { requireId, validReason } from '../treasury/money.js';
 import { businessDate } from '../commerce/calculation.js';
 import { dateOnly, day, fail } from './common.js';
 import { resolveExpiry, type ExpiryType } from '../inventory/expiry.js';
+import { lotBalance, syncLotState } from '../inventory/stock.js';
 import { categoryLevels } from '../inventory/expiry-store.js';
 import type { Actor, ReceiptInput, LinkReceiptInput, MutationInput, PageQuery, LineCostInput } from './types.js';
 type Tx = Prisma.TransactionClient;
@@ -214,7 +215,17 @@ export async function cancelReceipt(db: PrismaClient, value: string, input: Muta
     if (before.cancelledAt || !before.confirmed) fail(409, 'RECEIPT_ALREADY_CANCELLED', 'La recepción ya está anulada o no está confirmada.');
     if (before.purchaseDocumentId !== hint!.purchaseDocumentId) fail(409, 'RECEIPT_CHANGED', 'Cambió el vínculo de la recepción. Actualizá y volvé a revisar.');
     const movements = await tx.stockMovement.findMany({ where: { receiptLine: { receiptId } } });
-    for (const movement of movements) await tx.stockMovement.create({ data: { skuId: movement.skuId, warehouseId: movement.warehouseId, lotId: movement.lotId, receiptLineId: movement.receiptLineId, quantity: movement.quantity.negated(), postedAt: new Date(), originKey: `receipt-cancel:${receiptId}:movement:${movement.id}` } });
+    // F2.3 (D-106): si el lote ya se vendió en parte, se compensa del lote solo hasta su saldo (ningún lote queda
+    // negativo) y el resto sale sin lote, con NO_STOCK y el lote de origen, para el control de stock (F2.6). El total
+    // del SKU queda igual que con la compensación completa.
+    for (const movement of movements) {
+      const postedAt = new Date(), base = `receipt-cancel:${receiptId}:movement:${movement.id}`;
+      const available = movement.lotId === null ? new Prisma.Decimal(0) : Prisma.Decimal.max(await lotBalance(tx, movement.lotId), 0);
+      const fromLot = Prisma.Decimal.min(available, movement.quantity), rest = movement.quantity.minus(fromLot);
+      if (fromLot.gt(0)) await tx.stockMovement.create({ data: { skuId: movement.skuId, warehouseId: movement.warehouseId, lotId: movement.lotId, receiptLineId: movement.receiptLineId, quantity: fromLot.negated(), postedAt, originKey: base } });
+      if (rest.gt(0)) await tx.stockMovement.create({ data: { skuId: movement.skuId, warehouseId: movement.warehouseId, lotId: null, sourceLotId: movement.lotId, warning: 'NO_STOCK', receiptLineId: movement.receiptLineId, quantity: rest.negated(), postedAt, originKey: `${base}:nolot` } });
+      if (movement.lotId !== null) await syncLotState(tx, movement.lotId);
+    }
     await tx.receipt.update({ where: { id: receiptId }, data: { cancelledAt: new Date() } });
     await tx.auditEvent.create({ data: { actorId: ctx.actor.id, action: 'receipt.cancelled', entity: 'Receipt', entityId: value, reason, changes: { originalReference: before.reference, stockCompensations: movements.map(movement => String(movement.id)), debtUnchanged: true } } });
     return { receipt: dto(await tx.receipt.findUniqueOrThrow({ where: { id: receiptId }, include: receiptInclude })) };

@@ -1,3 +1,4 @@
+import { compensateMovements } from '../inventory/stock.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { runOperation, lockAccounts, accountBalance, cashShiftOf, assertCashMovementAllowed } from '../treasury/operation.js';
 import { CommerceError, cents, id } from './calculation.js';
@@ -82,7 +83,8 @@ export async function cancelSale(db:PrismaClient,value:string,input:CorrectionIn
   }
   const reversedPayments=await reverseLockedReceipts(tx,receipts,shift,reason,ctx.actor.id,{viaSaleCancel:value});
   const movements=await tx.stockMovement.findMany({where:{saleLine:{saleId}}});
-  for(const m of movements)await tx.stockMovement.create({data:{skuId:m.skuId,warehouseId:m.warehouseId,lotId:m.lotId,saleLineId:m.saleLineId,quantity:m.quantity.negated(),postedAt:new Date(),originKey:`sale-cancel:${saleId}:movement:${m.id}`}});
+  // F2.3: cada unidad vuelve a su lote (y lo reactiva si estaba agotado); a un lote dado de baja no vuelve (D-105).
+  await compensateMovements(tx,movements,`sale-cancel:${saleId}`,new Date());
   const cancelledAt=new Date();await tx.sale.update({where:{id:saleId},data:{cancelledAt}});
   await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'sale.cancelled',entity:'Sale',entityId:value,reason,changes:{originalTotal:sale.total.toFixed(2),stockCompensations:movements.map(m=>String(m.id)),reversedPayments:reversedPayments.map(p=>p.id)}}});
   return{sale:{id:value,cancelledAt:cancelledAt.toISOString()},reversedPayments};

@@ -28,7 +28,7 @@ test('venta fechada en el pasado (administración, con motivo) cobra al consumid
     saleSequence: { update: async () => ({ lastValue: ++sequence }) },
     saleTicket: { create: async ({data}:any) => { tickets.push(data); return data; } },
     sku: { findMany: async () => [sku], findUniqueOrThrow: async () => ({ tracksStock: true }) },
-    commercePolicy: { findUnique: async () => null }, stockOpening: { findMany: async () => [] },
+    commercePolicy: { findUnique: async () => null }, stockOpening: { findMany: async () => [], findFirst: async () => null }, lot: { findMany: async () => [] }, // F2.3: todavía sin apertura ni lotes
     accountantExport: { findUnique: async () => null }, paymentMethodDiscountRule: { findMany: async () => [] }, parameter: { findUnique: async () => null },
     stockMovement: { groupBy: async () => [], create: async ({ data }: any) => { stock.push(data); return data; } },
     sale: {

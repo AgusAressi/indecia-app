@@ -11,6 +11,8 @@ const token = 'a'.repeat(64); const csrf = 'b'.repeat(64);
 const digest = createHash('sha256').update(token).digest('hex');
 // F2.1: el listado y las escrituras leen el umbral general de vencimiento (`Parameter`); sin fila, vale 30.
 const noParameter = { findUnique: async () => null };
+// F2.3: el stock sale de stockOf, que mira si ya hay una apertura (`StockOpening`); en estos dobles, todavía no.
+const noOpening = { findFirst: async () => null };
 function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
   const actor: ProductsActor = { id: 8n, role: { code: role } };
   const user: AuthUser = { ...actor, login: 'product-fixture', passwordHash: 'private', active: true, mustChangePassword: false };
@@ -32,6 +34,11 @@ function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
     async list(query) {
       const selected = rows.filter(r => (!query.q || [r.name, r.code, ...r.barcodes].some(v => v.includes(query.q!))) && (!query.barcode || r.barcodes.includes(query.barcode)));
       return { products: selected.slice((query.page - 1) * query.pageSize, query.page * query.pageSize), total: selected.length };
+    },
+    async lots(id) {
+      if (id !== 1n) return null;
+      const lot = { id: '7', code: 'L-1', internal: false, origin: 'RECEIPT', expiresOn: '2026-12-01', receivedOn: '2026-11-01', balance: '3', state: 'ACTIVE', dateStatus: 'VALID' as const };
+      return { lots: [Object.assign(lot, { unitCost: '850', sourceCost: 'private' })] };
     },
     async replaceBarcode(id, barcode) {
       const row = rows.find(r => r.id === String(id)); if (!row) return { kind: 'not-found' };
@@ -105,7 +112,7 @@ test('seller ORM selection excludes sourceCost instead of merely hiding it in JS
       findMany: async (options: { select: Record<string, unknown> }) => { selects.push(options.select); return []; },
       count: async () => 0,
     },
-    parameter: noParameter, $transaction: (promises: Promise<unknown>[]) => Promise.all(promises),
+    parameter: noParameter, stockOpening: noOpening, $transaction: (promises: Promise<unknown>[]) => Promise.all(promises),
   } as unknown as PrismaClient;
   const store = prismaProductsStore(database);
   await store.list({ page: 1, pageSize: 25 }, { id: 1n, role: { code: 'SELLER' } });
@@ -129,7 +136,7 @@ test('barcode lookup is exact, authenticated and never exposes seller cost', asy
 
 test('exact barcode adds an equality predicate while keeping seller activity and deletion guards', async () => {
   let selection: Record<string, any> = {};
-  const db = { sku: { findMany: async (options: Record<string, any>) => { selection = options; return []; }, count: async () => 0 }, parameter: noParameter, $transaction: (promises: Promise<unknown>[]) => Promise.all(promises) } as unknown as PrismaClient;
+  const db = { sku: { findMany: async (options: Record<string, any>) => { selection = options; return []; }, count: async () => 0 }, parameter: noParameter, stockOpening: noOpening, $transaction: (promises: Promise<unknown>[]) => Promise.all(promises) } as unknown as PrismaClient;
   await prismaProductsStore(db).list({ page: 1, pageSize: 2, barcode: '00123' }, { id: 1n, role: { code: 'SELLER' } });
   assert.deepEqual(selection.where.barcode_sku, { some: { code: '00123' } });
   assert.equal(selection.where.deletedAt, null);
@@ -143,7 +150,7 @@ test('current inventory adds operational movements without changing precise impo
   const database = {
     sku: { findMany: async () => [row], count: async () => 1 },
     stockMovement: { groupBy: async () => [{ skuId: 1n, _sum: { quantity: { toString: () => '-0.125' } } }] },
-    parameter: noParameter, $transaction: (promises: Promise<unknown>[]) => Promise.all(promises),
+    parameter: noParameter, stockOpening: noOpening, $transaction: (promises: Promise<unknown>[]) => Promise.all(promises),
   } as unknown as PrismaClient;
   const result = await prismaProductsStore(database).list({ page: 1, pageSize: 25 }, { id: 1n, role: { code: 'SELLER' } });
   assert.equal(result.products[0]?.sourceStock, '10.0005');
@@ -201,4 +208,18 @@ test('unit changes with operational history are rejected before touching the pro
   const db = { $transaction: async (work: (tx: unknown) => unknown) => work(tx) } as unknown as PrismaClient;
   const result = await prismaProductsStore(db).write!(1n, { unit: 'UNIT', reason: 'Reclasificar' }, { id: 9n, role: { code: 'SUPERADMIN' } });
   assert.equal(result.kind, 'conflict'); assert.equal(writes, 0); assert.equal(before.unit, 'KG');
+});
+
+test('F2.3: GET /products/:id/lots pide sesión, valida el id, da 404 si no existe y nunca devuelve costos (RN-COM-04)', async () => {
+  const { app, headers } = fixture('SELLER');
+  try {
+    assert.equal((await app.inject('/products/1/lots')).statusCode, 401);
+    const response = await app.inject({ url: '/products/1/lots', headers });
+    assert.equal(response.statusCode, 200); assert.equal(response.headers['cache-control'], 'no-store');
+    assert.equal(response.json().lots[0].code, 'L-1');
+    for (const forbidden of ['unitCost', 'sourceCost', 'cost', '850', 'private']) assert.equal(response.body.includes(forbidden), false, forbidden);
+    assert.equal((await app.inject({ url: '/products/2/lots', headers })).statusCode, 404);
+    assert.equal((await app.inject({ url: '/products/99999999999999999999/lots', headers })).statusCode, 400);
+    assert.equal((await app.inject({ url: '/products/abc/lots', headers })).statusCode, 400);
+  } finally { await app.close(); }
 });

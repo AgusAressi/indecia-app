@@ -28,9 +28,10 @@ function fixture() {
       async findUnique({ where }: any) { return read(where.id); }, async findUniqueOrThrow({ where }: any) { const row = read(where.id); assert(row); return row; },
       async update({ where, data }: any) { const row = receipts.find(r => r.id === where.id); Object.assign(row, data); return row; },
     },
-    receiptLine: { async create({ data }: any) { const row = { id: BigInt(lines.length + 1), ...data }; lines.push(row); return row; } }, lot: { async create({ data }: any) { const row = { id: BigInt(lots.length + 1), ...data }; lots.push(row); return row; }, async update({ where, data }: any) { const row = lots.find(lot => lot.id === where.id); Object.assign(row, data); return row; } },
+    receiptLine: { async create({ data }: any) { const row = { id: BigInt(lines.length + 1), ...data }; lines.push(row); return row; } }, lot: { async create({ data }: any) { const row = { id: BigInt(lots.length + 1), ...data }; lots.push(row); return row; }, async update({ where, data }: any) { const row = lots.find(lot => lot.id === where.id); Object.assign(row, data); return row; }, async findUniqueOrThrow({ where }: any) { const row = lots.find(lot => lot.id === where.id); assert(row); return { actionState: 'ACTIVE', ...row }; } },
     warehouse: { async findUniqueOrThrow() { return { id: 40n }; } },
-    stockMovement: { async create({ data }: any) { const row = { id: BigInt(movements.length + 1), ...data }; movements.push(row); return row; }, async findMany({ where }: any) { return movements.filter(m => lines.some(line => line.id === m.receiptLineId && line.receiptId === where.receiptLine.receiptId)); } },
+    // F2.3: la anulación mira el saldo del lote (aggregate) y deja su estado al día (lot.findUniqueOrThrow / update).
+    stockMovement: { async aggregate({ where }: any) { return { _sum: { quantity: movements.filter(m => m.lotId === where.lotId).reduce((sum, m) => sum.plus(m.quantity), decimal('0')) } }; }, async create({ data }: any) { const row = { id: BigInt(movements.length + 1), ...data }; movements.push(row); return row; }, async findMany({ where }: any) { return movements.filter(m => lines.some(line => line.id === m.receiptLineId && line.receiptId === where.receiptLine.receiptId)); } },
     auditEvent: { async create({ data }: any) { audits.push(data); } },
   };
   const db = { async $transaction<T>(work: (tx: typeof tx) => Promise<T>) { return work(tx); } } as unknown as PrismaClient;

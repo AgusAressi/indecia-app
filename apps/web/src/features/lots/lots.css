@@ -1,0 +1,30 @@
+@layer components {
+  /* F2.3 · Stock por lote (modal de Productos), lotes descontados en el detalle de la venta y avisos del FEFO en la venta.
+     Tokens de theme.css; solo tema claro. */
+  .lots-help { margin:0 0 12px; font-size:12.5px; line-height:1.6; color:var(--color-gray-11); }
+  .lots-toolbar { margin:0 0 12px; }
+  /* Objetivo táctil de 44 px para el interruptor (DESIGN.md §8). */
+  .lots-toolbar .ui-checkbox-label { min-height:44px; }
+  .lots-state { display:flex; align-items:center; gap:8px; margin:16px 0; color:var(--color-gray-11); }
+  .lots-empty { padding:16px; border:1px dashed var(--color-gray-5); border-radius:var(--radius-md, 8px); }
+  .lots-empty svg { flex-shrink:0; }
+  .lots-scroll:focus-visible { outline:2px solid var(--color-accent); outline-offset:2px; }
+  .lots-table { min-width:640px; }
+  .lots-table td { vertical-align:middle; }
+  .lots-code { font-family:"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12.5px; white-space:nowrap; }
+  .lots-code-muted { font-family:var(--font-inter); font-weight:400; color:var(--color-gray-11); }
+  .lots-nowrap { white-space:nowrap; }
+  .lots-number { white-space:nowrap; font-variant-numeric:tabular-nums; text-align:right; }
+  .lots-table th:nth-child(4) { text-align:right; }
+  .lots-tag { display:inline-flex; align-items:center; gap:4px; }
+  .lots-tag svg { flex-shrink:0; }
+  .lots-cap { margin:8px 0 0; font-size:12px; color:var(--color-gray-11); }
+
+  /* Detalle de la venta: debajo del producto, la lista de lotes de los que salió. */
+  .sale-lots { list-style:none; margin:6px 0 0; padding:0; display:flex; flex-direction:column; gap:4px; font-weight:400; }
+  .sale-lots li { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:12.5px; line-height:1.5; color:var(--color-gray-11); }
+
+  /* Vista previa de la venta: aviso por renglón con ícono y texto; no bloquea. */
+  .lot-note { display:flex; align-items:flex-start; gap:6px; font-weight:400; }
+  .lot-note svg { flex-shrink:0; margin-top:3px; }
+}
