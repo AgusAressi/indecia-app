@@ -383,7 +383,7 @@ test('F1.4: el store controla fecha y tope con el rol de la base, y el mes pasad
  let role='SELLER',exported:any=null;const writes:string[]=[];
  const tx:any={user:{findUnique:async()=>({id:1n,active:true,mustChangePassword:false,role:{code:role}})},accountantExport:{findUnique:async()=>exported},
   commercePolicy:{findUnique:async()=>null},sku:{findMany:async()=>[{id:7n,unit:'UNIT',sourceStock:new Prisma.Decimal(5),tracksStock:true,product:{name:'Producto ficticio'},basePrice_sku:[{amount:new Prisma.Decimal(1000)}]}]},
-  stockMovement:{groupBy:async()=>[]},stockOpening:{findMany:async()=>[]},paymentMethodDiscountRule:{findMany:async()=>[]},parameter:{findUnique:async()=>({value:'15'})},
+  stockMovement:{groupBy:async()=>[]},stockOpening:{findMany:async()=>[],findFirst:async()=>null},lot:{findMany:async()=>[]},paymentMethodDiscountRule:{findMany:async()=>[]},parameter:{findUnique:async()=>({value:'15'})},
   auditEvent:{create:async()=>{writes.push('audit');}}};
  const store=prismaCommerceStore({$transaction:async(fn:any)=>fn(tx)} as unknown as PrismaClient);
  const daysAgo=(n:number)=>new Date(Date.parse(`${businessDate()}T00:00:00Z`)-n*86400000).toISOString().slice(0,10);

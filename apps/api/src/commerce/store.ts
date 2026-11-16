@@ -6,6 +6,7 @@ import { cancelSale, reversePayment } from './corrections.js';
 import { runOperation, lockAccounts, assertInitializedAccount } from '../treasury/operation.js';
 import { CommerceError, amount, bad, businessDate, resolvePayments, saleBusinessDate, saleDateRule, registeredToday, calculateQuote, cents, id, percent, exactProduct, type PricedSku } from './calculation.js';
 import { discountConfig, SELLER_MAX_DISCOUNT } from './discount-config.js';
+import { activeLots, allocateFefo, fefoCompare, nearDaysBySku, planFefo, stockBase, stockOf } from '../inventory/stock.js';
 import { isRole, type RoleCode } from '../auth/policy.js';
 import type { Actor, CommerceStore, SaleInput, ComponentInput, Quote, PaymentInput } from './types.js';
 type Tx=Prisma.TransactionClient;
@@ -28,16 +29,30 @@ async function quoteData(tx:Tx,input:SaleInput,role:RoleCode,dateRule=saleDateRu
  const policy=await tx.commercePolicy.findUnique({where:{id:'MAIN'}});
  const now=new Date();
  const skus=await tx.sku.findMany({where:{id:{in:input.lines.map(l=>id(l.skuId))},active:true,product:{active:true}},include:{product:true,basePrice_sku:{where:{validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},orderBy:[{validFrom:'desc'},{id:'desc'}],take:1}}});
- const movements=await tx.stockMovement.groupBy({by:['skuId'],where:{skuId:{in:skus.map(s=>s.id)}},_sum:{quantity:true}});const moved=new Map(movements.map(m=>[String(m.skuId),m._sum.quantity??new Prisma.Decimal(0)]));
- const openings = await tx.stockOpening.findMany({ where: { skuId: { in: skus.filter(s=>s.tracksStock&&s.sourceStock===null).map(s=>s.id) } }, select: { skuId: true } });
+ // F2.3 (D-103): el stock sale de stockOf. Antes de la apertura, sourceStock + movimientos; desde la apertura, solo
+ // movimientos y un SKU no contado arranca en 0 (se puede vender: el faltante queda sin lote).
+ const base=await stockBase(tx);
+ if(base==='SOURCE_STOCK'){const openings = await tx.stockOpening.findMany({ where: { skuId: { in: skus.filter(s=>s.tracksStock&&s.sourceStock===null).map(s=>s.id) } }, select: { skuId: true } });
  const initialized = new Set(openings.map(row=>String(row.skuId)));
- if(skus.some(s=>s.tracksStock&&s.sourceStock===null&&!initialized.has(String(s.id)))) fail(409,'STOCK_NOT_INITIALIZED','Primero registrá o conciliá el stock inicial del producto.');
- const prices:PricedSku[]=skus.map(s=>({id:String(s.id),name:s.product.name,unit:s.unit,price:s.basePrice_sku[0]?.amount.toString()??'0',stock:(s.sourceStock??new Prisma.Decimal(0)).plus(moved.get(String(s.id))??0).toString()}));
+ if(skus.some(s=>s.tracksStock&&s.sourceStock===null&&!initialized.has(String(s.id)))) fail(409,'STOCK_NOT_INITIALIZED','Primero registrá o conciliá el stock inicial del producto.');}
+ const stock=await stockOf(tx,skus);
+ const prices:PricedSku[]=skus.map(s=>({id:String(s.id),name:s.product.name,unit:s.unit,price:s.basePrice_sku[0]?.amount.toString()??'0',stock:(stock.get(String(s.id))??new Prisma.Decimal(0)).toString()}));
  // F1.4: reglas por medio activas (D-5, D-41) y tope de la vendedora (D-40). Sin el parámetro, la vendedora no tiene descuento manual.
  const rules=(await tx.paymentMethodDiscountRule.findMany({where:{active:true},orderBy:{id:'asc'}})).map(r=>({id:String(r.id),weekdayMask:r.weekdayMask,percent:r.percent.toString(),minGross:r.minGross.toString()}));
  let manualCap:string|null=null;
  if(role==='SELLER'){const raw=(await tx.parameter.findUnique({where:{key:SELLER_MAX_DISCOUNT}}))?.value??'0';try{manualCap=percent(raw).toString();}catch{fail(503,'CONFIG_INVALID','El tope de descuento está mal configurado. Avisale a administración.');}}
- return calculateQuote(input,prices,list,rules,{changeWarningMultiple:policy?.changeWarningMultiple.toString()??'5',manualCap});
+ const quote=calculateQuote(input,prices,list,rules,{changeWarningMultiple:policy?.changeWarningMultiple.toString()??'5',manualCap});
+ // F2.3 (RF-VTO-09): vista previa de las advertencias del FEFO. Es informativa (fuera del quoteHash): la confirmación
+ // recalcula con el SKU bloqueado.
+ const tracked=new Set(skus.filter(s=>s.tracksStock).map(s=>String(s.id)));const nearDays=await nearDaysBySku(tx,skus.filter(s=>s.tracksStock).map(s=>s.id));
+ const pending=new Map<string,Prisma.Decimal>();
+ const lines=[];for(const line of quote.lines){if(!tracked.has(line.skuId)){lines.push({...line,lotWarnings:[] as string[]});continue;}
+  const before=pending.get(line.skuId)??new Prisma.Decimal(0);const lots=(await activeLots(tx,id(line.skuId))).map(l=>({...l}));
+  // Varios renglones del mismo producto: se descuenta lo ya asignado a los anteriores, en orden FEFO.
+  let used=before;for(const lot of [...lots].sort(fefoCompare)){const take=Prisma.Decimal.min(lot.balance,used);lot.balance=lot.balance.minus(take);used=used.minus(take);}
+  const plan=planFefo(lots,new Prisma.Decimal(line.quantity),date,nearDays.get(line.skuId)??null);pending.set(line.skuId,before.plus(line.quantity));
+  lines.push({...line,lotWarnings:[...new Set(plan.map(take=>take.warning).filter((w):w is NonNullable<typeof w>=>w!==null))]});}
+ return {...quote,lines};
 }
 // F1.2 (RF-CAJ-04, M-14): el turno es de la caja; cualquier usuario vende y cobra en el turno abierto o en cierre.
 // Quién cobró queda en el autor de la venta, del cobro y de cada movimiento de cuenta, no en el dueño del turno.
@@ -107,7 +122,10 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
   const sale=await tx.sale.create({data:{number:ticketNumber(sequence.lastValue),businessDate:dateValue(saleBusinessDate(input.businessDate)),status:'CONFIRMED',currency:'ARS',subtotal:new Prisma.Decimal(quote.subtotal),roundingAdjustment:new Prisma.Decimal(quote.roundingAdjustment),total:new Prisma.Decimal(quote.total),idempotencyKey:ctx.operationKey,requestHash:input.quoteHash,customerId:input.customerId?id(input.customerId):null,sellerId:ctx.actor.id,shiftId:shift.id}});
   await tx.$executeRaw`INSERT INTO Warehouse (name) VALUES ('Depósito principal') ON DUPLICATE KEY UPDATE id=id`;
   const warehouse=await tx.warehouse.findUniqueOrThrow({where:{name:'Depósito principal'}});
-  for(let position=0;position<quote.lines.length;position++){const l=quote.lines[position]!;const line=await tx.saleLine.create({data:{saleId:sale.id,position,skuId:id(l.skuId),nameSnapshot:l.name,unitSnapshot:l.unit,quantity:new Prisma.Decimal(l.quantity),unitPrice:new Prisma.Decimal(l.unitPrice),netAmount:new Prisma.Decimal(l.netAmount)}});if(new Prisma.Decimal(l.discountPercent).gt(0))await tx.priceAdjustment.create({data:{lineId:line.id,authorId:ctx.actor.id,kind:'DISCOUNT',percent:new Prisma.Decimal(l.discountPercent),baseAmount:exactProduct(l.quantity,l.unitPrice),amount:new Prisma.Decimal(l.discountAmount),ruleSnapshot:{source:l.discountSource,percent:l.discountPercent,...(l.discountSource==='CASH_POLICY'&&quote.paymentMethodRule?{ruleId:quote.paymentMethodRule.ruleId}:{})},reason:adjustmentReason(l.discountSource,input)}});const sku=await tx.sku.findUniqueOrThrow({where:{id:id(l.skuId)},select:{tracksStock:true}});if(sku.tracksStock)await tx.stockMovement.create({data:{skuId:id(l.skuId),warehouseId:warehouse.id,quantity:new Prisma.Decimal(l.quantity).negated(),postedAt:new Date(),originKey:`sale:${sale.id}:line:${line.id}`,saleLineId:line.id}});}
+  const fefoNearDays=await nearDaysBySku(tx,skuIds);
+  for(let position=0;position<quote.lines.length;position++){const l=quote.lines[position]!;const line=await tx.saleLine.create({data:{saleId:sale.id,position,skuId:id(l.skuId),nameSnapshot:l.name,unitSnapshot:l.unit,quantity:new Prisma.Decimal(l.quantity),unitPrice:new Prisma.Decimal(l.unitPrice),netAmount:new Prisma.Decimal(l.netAmount)}});if(new Prisma.Decimal(l.discountPercent).gt(0))await tx.priceAdjustment.create({data:{lineId:line.id,authorId:ctx.actor.id,kind:'DISCOUNT',percent:new Prisma.Decimal(l.discountPercent),baseAmount:exactProduct(l.quantity,l.unitPrice),amount:new Prisma.Decimal(l.discountAmount),ruleSnapshot:{source:l.discountSource,percent:l.discountPercent,...(l.discountSource==='CASH_POLICY'&&quote.paymentMethodRule?{ruleId:quote.paymentMethodRule.ruleId}:{})},reason:adjustmentReason(l.discountSource,input)}});const sku=await tx.sku.findUniqueOrThrow({where:{id:id(l.skuId)},select:{tracksStock:true}});
+  // F2.3 (RF-VTO-08/09, M-03): FEFO por lote, con el SKU ya bloqueado (orden de bloqueo en inventory/stock.ts).
+  if(sku.tracksStock)await allocateFefo(tx,{skuId:id(l.skuId),warehouseId:warehouse.id,quantity:new Prisma.Decimal(l.quantity),saleDate:dateRule.date,nearDays:fefoNearDays.get(l.skuId)??null,originKey:`sale:${sale.id}:line:${line.id}`,saleLineId:line.id,postedAt:new Date()});}
   const collectible=await tx.collectible.create({data:{saleId:sale.id,customerId:input.customerId?id(input.customerId):null,amount:new Prisma.Decimal(quote.total),currency:'ARS'}});
   const payment=input.payments.length?await postPayment(tx,{customerId:input.customerId,shiftId:input.shiftId,components:payments,allocations:[{collectibleId:String(collectible.id),amount:quote.paid}]},ctx.actor,`${ctx.operationKey}:payment`):null;
   await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'sale.confirmed',entity:'Sale',entityId:String(sale.id),changes:{businessDate:sale.businessDate.toISOString().slice(0,10),registeredAt:sale.createdAt.toISOString(),saleDiscountPercent:input.saleDiscountPercent??'0',total:quote.total,negativeStock:quote.lines.some(l=>l.negativeStock),...(input.sendTicketEmail===true?{ticketEmailRequested:true}:{}),...(dateRule.backdated?{businessDateReason:input.businessDateReason!.trim()}:{}),...(input.discountReason!==undefined&&(Number(input.saleDiscountPercent??'0')>0||input.lines.some(l=>Number(l.manualDiscountPercent??'0')>0))?{discountReason:input.discountReason.trim(),manualDiscountRequested:{sale:input.saleDiscountPercent??'0',lines:input.lines.map(l=>l.manualDiscountPercent??'0')}}:{}),...(quote.paymentMethodRule&&quote.cashDiscountEligible?{paymentMethodRule:{id:quote.paymentMethodRule.ruleId,percent:quote.paymentMethodRule.percent}}:{})}}});

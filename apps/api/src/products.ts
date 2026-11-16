@@ -3,6 +3,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isRole, type RoleCode } from './auth/policy.js';
 import { resolveExpiry, type ExpiryType, type ResolvedExpiry } from './inventory/expiry.js';
 import { categoryLevels, generalNearDays } from './inventory/expiry-store.js';
+import { nearDaysBySku, stockBase, stockOf } from './inventory/stock.js';
+import { dateStatus } from './inventory/expiry.js';
+import { businessDate } from './commerce/calculation.js';
 
 export interface ProductsActor { id: bigint; role: { code: RoleCode }; }
 export interface ProductSummary {
@@ -19,7 +22,9 @@ export interface ProductsStore {
   write?(id: bigint | null, changes: ProductWrite, actor: ProductsActor, remove?: boolean): Promise<BarcodeResult>;
   list(query: ProductsQuery, actor: ProductsActor): Promise<{ products: ProductSummary[]; total: number }>;
   replaceBarcode(id: bigint, barcode: string | null, actor: ProductsActor): Promise<BarcodeResult>;
+  lots?(id: bigint, actor: ProductsActor): Promise<{ lots: ProductLot[] } | null>;
 }
+export interface ProductLot { id: string; code: string | null; internal: boolean; origin: string; expiresOn: string | null; receivedOn: string | null; balance: string; state: string; dateStatus: 'UNKNOWN' | 'VALID' | 'NEAR' | 'EXPIRED' }
 const baseSelection = {
   id: true, code: true, unit: true, sourceStock: true, active: true,
   product: { select: { name: true, brandName: true, expiryType: true, nearExpiryDays: true, category: { select: { name: true, expiryType: true, nearExpiryDays: true, parent: { select: { name: true, expiryType: true, nearExpiryDays: true } } } } } },
@@ -68,11 +73,13 @@ export function prismaProductsStore(db: PrismaClient): ProductsStore {
           orderBy: [{ product: { name: 'asc' } }, { id: 'asc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
         db.sku.count({ where }),
       ]);
-      const totals = rows.length ? await db.stockMovement.groupBy({ by: ['skuId'], where: { skuId: { in: rows.map(row => row.id) } }, _sum: { quantity: true } }) : [];
-      const movements = new Map(totals.map(row => [String(row.skuId), row._sum.quantity]));
-      const Exact = Prisma.Decimal.clone({ precision: 50 });
+      // F2.3 (D-103): la misma base que la venta (stockOf). Antes de la apertura, sin sourceStock no hay dato.
+      // Solo lectura para mostrar: no hace falta una transacción (la venta recalcula con el SKU bloqueado).
+      const reader = db as unknown as Prisma.TransactionClient;
+      const base = await stockBase(reader);
+      const stock = rows.length ? await stockOf(reader, rows.map(row => ({ id: row.id, sourceStock: row.sourceStock === null ? null : new Prisma.Decimal(row.sourceStock.toString()) }))) : new Map<string, Prisma.Decimal>();
       const general = await generalNearDays(db);
-      return { products: rows.map(row => ({ ...summary(row, actor, general), stockAvailable: row.sourceStock === null ? null : new Exact(row.sourceStock.toString()).plus(movements.get(String(row.id))?.toString() ?? '0').toString() })), total };
+      return { products: rows.map(row => ({ ...summary(row, actor, general), stockAvailable: base === 'SOURCE_STOCK' && row.sourceStock === null ? null : (stock.get(String(row.id)) ?? new Prisma.Decimal(0)).toString() })), total };
     },
     async write(id, changes, actor, remove = false) {
       try {
@@ -113,6 +120,17 @@ export function prismaProductsStore(db: PrismaClient): ProductsStore {
         if ((error as { code?: string }).code === 'P2002') return { kind: 'conflict' };
         throw error;
       }
+    },
+    async lots(id, actor) {
+      // Mismo alcance que el listado: la vendedora no ve SKU ni productos deshabilitados (`seguridad` B-1).
+      const sku = await db.sku.findFirst({ where: { id, deletedAt: null, ...(actor.role.code === 'SELLER' ? { active: true, product: { active: true } } : {}) }, select: { id: true } });
+      if (!sku) return null;
+      const rows = await db.lot.findMany({ where: { skuId: id }, orderBy: [{ id: 'desc' }], take: 200, select: { id: true, supplierCode: true, internalCode: true, origin: true, expiresOn: true, receivedOn: true, actionState: true } });
+      const sums = rows.length ? await db.stockMovement.groupBy({ by: ['lotId'], where: { lotId: { in: rows.map(row => row.id) } }, _sum: { quantity: true } }) : [];
+      const balance = new Map(sums.map(row => [String(row.lotId), (row._sum.quantity ?? 0).toString()]));
+      const nearDays = (await nearDaysBySku(db as unknown as Prisma.TransactionClient, [id])).get(String(id)) ?? null, today = businessDate();
+      return { lots: rows.map(row => { const expiresOn = row.expiresOn?.toISOString().slice(0, 10) ?? null; return { id: String(row.id), code: row.supplierCode ?? row.internalCode, internal: row.supplierCode === null && row.internalCode !== null, origin: row.origin,
+        expiresOn, receivedOn: row.receivedOn?.toISOString().slice(0, 10) ?? null, balance: balance.get(String(row.id)) ?? '0', state: row.actionState, dateStatus: dateStatus(expiresOn, today, nearDays) }; }) };
     },
     async replaceBarcode(id, barcode, actor) {
       try {
@@ -193,6 +211,18 @@ export function registerProducts(app: FastifyInstance, { store, currentUser }: P
   app.post('/products', { config: { permission: 'inventory.manage' }, preValidation: validate, schema: { body: { type: 'object', additionalProperties: false, required: ['code','name','unit','price','reason'], properties: writeFields } } }, (request,reply) => write(request,reply,true));
   app.patch('/products/:id/details', { config: { permission: 'inventory.manage' }, preValidation: validate, schema: { params, body: { type: 'object', additionalProperties: false, required: ['reason'], minProperties: 2, properties: writeFields } } }, (request,reply) => write(request,reply));
   app.delete('/products/:id', { config: { permission: 'inventory.manage' }, preValidation: validate, schema: { params, body: { type: 'object', additionalProperties: false, required: ['reason'], properties: { reason: writeFields.reason } } } }, (request,reply) => write(request,reply,false,true));
+  // F2.3: stock por lote de un producto (todos los roles; sin costos). Lote, vencimiento, saldo, estado y estado por fecha.
+  app.get<{ Params: { id: string } }>('/products/:id/lots', { config: { permission: 'inventory.read' }, schema: { params } }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const actor = actorFor(request, reply, currentUser); if (!actor) return;
+    if (!store.lots) return reply.code(503).send({ message: 'Consulta de lotes no disponible.' });
+    const id = BigInt(request.params.id);
+    if (id > 18446744073709551615n) return reply.code(400).send({ message: 'Producto no válido.' });
+    const result = await store.lots(id, actor);
+    if (!result) return reply.code(404).send({ message: 'Producto no encontrado.' });
+    // Lista blanca también acá, como productDto: aunque el store devolviera algo de más, no sale (RN-COM-04).
+    return { lots: result.lots.map(lot => ({ id: lot.id, code: lot.code, internal: lot.internal, origin: lot.origin, expiresOn: lot.expiresOn, receivedOn: lot.receivedOn, balance: lot.balance, state: lot.state, dateStatus: lot.dateStatus })) };
+  });
   app.patch<{ Params: { id: string }; Body: { barcode: string | null } }>('/products/:id', {
     config: { permission: 'inventory.manage' },
     preValidation: async (request, reply) => {

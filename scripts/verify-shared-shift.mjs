@@ -1,6 +1,7 @@
 // F1.2 · Turno compartido de la caja menor (RF-CAJ-04/05, M-14, RT-29). Prueba integrada contra MySQL.
 // Solo para una base local NUEVA y descartable `indecia_flow_<id>_dev`, ya migrada. Datos ficticios; nunca la base habitual.
 import assert from 'node:assert/strict';
+import { Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { createDatabase } from '../apps/api/src/database.ts';
 import { buildApp } from '../apps/api/src/app.ts';
@@ -9,6 +10,7 @@ import { prismaAuthStore } from '../apps/api/src/auth/store.ts';
 import { prismaTreasuryStore } from '../apps/api/src/treasury/routes.ts';
 import { prismaCommerceStore } from '../apps/api/src/commerce/index.ts';
 import { prismaProductsStore } from '../apps/api/src/products.ts';
+import { assertLotConsistency } from './lot-consistency.mjs';
 
 const url = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1'].includes(url.hostname) || !/^indecia_flow_[a-z0-9]+_dev$/.test(url.pathname.slice(1))) throw new Error('Usá una base local nueva y descartable indecia_flow_<id>_dev.');
@@ -117,6 +119,17 @@ try {
       retries++;
     }
   }
+  // F2.3 (plan, sección 5): dos lotes del mismo SKU antes de las 20 ventas simultáneas: uno sin fecha (5) y uno que vence
+  // en 30 días (30). Se arman como ajuste porque cada movimiento necesita un origen (stock_origin_exactly_one).
+  const warehouse = await db.warehouse.findUniqueOrThrow({ where: { name: 'Depósito principal' } });
+  const author = await db.user.findFirstOrThrow({ orderBy: { id: 'asc' } });
+  const lotFixture = async (quantity, expiresOn) => {
+    const adjustment = await db.stockAdjustment.create({ data: { skuId: sku.id, quantity, reason: 'Lote ficticio de concurrencia', authorId: author.id } });
+    const lot = await db.lot.create({ data: { skuId: sku.id, origin: 'RECEIPT', expiresOn, receivedOn: new Date('2026-11-01T00:00:00Z') } });
+    await db.stockMovement.create({ data: { skuId: sku.id, warehouseId: warehouse.id, lotId: lot.id, adjustmentId: adjustment.id, quantity, postedAt: new Date(), originKey: `verify-shared-lot:${lot.id}` } });
+    return lot;
+  };
+  const undated = await lotFixture('5', null), dated = await lotFixture('30', new Date(Date.now() + 30 * 86_400_000));
   const quotes = await Promise.all(Array.from({ length: 20 }, () => call('POST', '/sales/quote', actors.seller, cashBody())));
   const concurrentKeys = quotes.map(() => key());
   const salesBefore = await db.sale.count();
@@ -127,6 +140,16 @@ try {
   assert.equal(await db.sale.count() - salesBefore, 20, 'Exactamente 20 ventas nuevas');
   assert.equal(await db.operationRequest.count({ where: { action: 'sale.confirm', requestKey: { in: concurrentKeys } } }), 20, 'Una operación por clave');
   assert.equal(new Set(concurrent.map(result => result.value.sale.id)).size, 20, '20 ventas distintas');
+  // F2.3: el SKU bloqueado serializa el FEFO. Se descontaron 20 de los lotes (primero los 5 sin fecha), ningún lote
+  // quedó negativo y no hubo faltantes.
+  const lotSum = async lotId => String((await db.stockMovement.aggregate({ where: { lotId }, _sum: { quantity: true } }))._sum.quantity ?? '0');
+  assert.equal(await lotSum(undated.id), '0', 'El lote sin fecha se agota primero');
+  assert.equal(await lotSum(dated.id), '15', 'Del lote con fecha salen las 15 restantes');
+  assert.equal((await db.lot.findUniqueOrThrow({ where: { id: undated.id } })).actionState, 'EXHAUSTED');
+  const concurrentMoves = await db.stockMovement.findMany({ where: { saleLine: { saleId: { in: concurrent.map(result => BigInt(result.value.sale.id)) } } } });
+  assert.equal(concurrentMoves.reduce((sum, move) => sum.plus(move.quantity), new Prisma.Decimal(0)).toString(), '-20', 'Lo descontado es igual a lo vendido');
+  assert.equal(concurrentMoves.filter(move => move.lotId === null).length, 0, 'Sin faltantes: alcanzaba el stock de los lotes');
+  await assertLotConsistency(db, 'verify-shared-shift');
   assert.equal((await currentShift()).expectedCash, '51900.00');
   assert.equal(await db.accountMovement.count({ where: { shiftId: BigInt(opened.id), authorId: actors.admin.id } }), 11);
   assert.equal(await db.accountMovement.count({ where: { shiftId: BigInt(opened.id), authorId: actors.seller.id } }), 10);

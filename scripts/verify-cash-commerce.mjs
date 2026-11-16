@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { createDatabase } from '../apps/api/src/database.ts';
+import { assertLotConsistency } from './lot-consistency.mjs';
 import { buildApp } from '../apps/api/src/app.ts';
 import { hashPassword } from '../apps/api/src/auth/routes.ts';
 import { prismaAuthStore } from '../apps/api/src/auth/store.ts';
@@ -297,6 +298,7 @@ try {
  await call('POST',`/cash/shifts/${adminShift.id}/closing`,actors.admin,{idempotencyKey:key()});
  await call('POST',`/cash/shifts/${adminShift.id}/close`,actors.admin,{countedCash:counted,retainedCash:'100',transferToAccountId:accounts.FLOW_MAIN.id,reason:'Explicit synthetic withdrawal',idempotencyKey:key()});
  const accountAfter=(await call('GET','/accounts',actors.admin)).accounts;assert.equal(accountAfter.find(a=>a.id===accounts.FLOW_PETTY.id).balance,'100.00');assert.equal(await db.transfer.count(),1);assert.equal(await db.accountMovement.count({where:{transferId:{not:null}}}),2);
+ await assertLotConsistency(db, 'verify-cash-commerce.mjs');
  console.log('PASS: fresh MySQL financial flow, exact rounding, mixed/partial/multi-invoice collections, race, idempotence, stock, Payway pending, shared cash, differences and explicit withdrawal.');
  // Optional actual-browser flow uses already-built files; no external dependencies needed unless enabled.
  if(process.env.FINANCIAL_BROWSER_MODULE){

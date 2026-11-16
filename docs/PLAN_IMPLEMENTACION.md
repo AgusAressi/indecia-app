@@ -18,7 +18,8 @@
 | UI-C | Los tres contrastes pendientes de DESIGN.md: "Sin dato", "Sin código" y el texto de ejemplo de los campos | Terminado (11/11/2026): los tres en `text-3` (mínimo 5,09:1); el texto de ejemplo en cursiva con `opacity: 1`; DESIGN.md v1.3; medición y capturas en `docs/changes/2026-11-ui-contrastes/` |
 | F2.1 | Tipo de vencimiento y umbrales (RF-VTO-01, RF-VTO-03, RN-VTO-02, CA-VTO-03) | Terminado (13/11/2026), sin desplegar: tipo obligatorio en el rubro y el subrubro hereda (D-85), umbral general 30 días editable (D-86), "no vence" ignora el umbral (D-87); pantalla "Vencimientos por categoría" (A S). D-9 la carga Agus en la pantalla antes de la convivencia. `changes/2026-11-vencimientos-tipos/` |
 | F2.2 | Recepción según el TP1, también para la vendedora (RF-VTO-02, RF-COM-08, RN-COM-04, CA-VTO-02, CA-COM-08) | Terminado (16/11/2026), sin instalar: fecha obligatoria salvo "no vence" y nunca pasada; lote interno `INT-…`; la vendedora recibe sin costo y ve solo lo suyo de hoy; costo opcional para A y S y "Cargar costo" pendiente (D-14, D-89 a D-93). Pendiente D-92 (corregir un costo cargado) antes de la tanda 2. `changes/2026-11-recepcion-vencimientos/` |
-| F2.3 a F2.8 | Vencimientos: stock por lote y FEFO, tareas y revisión diaria, ABM y calendario, bajas y ajustes, recorrida, promociones | Pendiente |
+| F2.3 | Stock por lote y FEFO (RF-VTO-08/09, RN-VTO-01/03, RF-VEN-05, CA-VTO-08) | Terminado (16/11/2026), sin instalar: FEFO con sin fecha primero, faltante sin lote, advertencias, anulación al mismo lote (no reactiva un lote dado de baja), apertura desde el conteo (`openStock`, la usa F3.7), control de consistencia en los verify (D-102 a D-106; D-106 pendiente de ok). `changes/2026-11-stock-lotes-fefo/` |
+| F2.4 a F2.8 | Vencimientos: tareas y revisión diaria, ABM y calendario, bajas y ajustes, recorrida, promociones | Pendiente |
 | F3.1 · tarea | La auditoría `person.contacts.updated` (`apps/api/src/people.ts`) guarda correo, teléfono y documento completos, antes y después: revisarla junto con la anonimización (CP-SEG-12, D-022). Detectado por `seguridad` en F1.6 | Pendiente (decisión de Agus, 10/11/2026) |
 | F3.1 a F3.8 | Clientes, etiquetas de preferencia, listas, producto–proveedor y etiquetas A4, exportación al contador, celular, migración, seguridad | Pendiente | Este plan reúne alcance, estado, dependencias y condiciones para empezar a trabajar en el local. Los documentos numerados conservan el detalle y la historia de cada decisión; si contienen preguntas antiguas, prevalecen las decisiones confirmadas aquí o una actualización posterior explícita.
 
@@ -109,13 +110,13 @@ Depende de maestros. Cierre: el stock operativo puede explicarse desde apertura 
 | PROD-04 | Crear/editar producto, variantes, rubros/subrubros, marca, precios y estado | P1 | Parcial; ABM de código/nombre/marca/modalidad/precio/estado listo; variantes y gestión de rubros pendientes |
 | PROD-05 | Generar códigos internos con control de colisión y probar lector | P1 | Pendiente; no presentarlos como certificación GS1 |
 | INV-01 | Conciliar saldos heredados: negativos, unidades fraccionadas y precisión de kg | P0 | Pendiente; no redondear ni convertir sin regla aprobada |
-| INV-02 | Definir y crear apertura de inventario operativo con fecha/corte y aprobación | P0 | Pendiente; se usa saldo de origen provisional; apertura conciliada deberá reemplazar esa base, nunca sumarla dos veces |
+| INV-02 | Definir y crear apertura de inventario operativo con fecha/corte y aprobación | P0 | Mecanismo listo en TP2 F2.3 (`openStock`: desde el conteo de la dueña, idempotente; desde la apertura `sourceStock` deja de sumarse, D-102/D-103). Carga real en F3.7 |
 | INV-03 | Movimientos por venta, recepción y ajuste, con idempotencia y concurrencia | P0 | Parcial; venta y recepción idempotentes, correcciones compensatorias; ajustes generales/apertura conciliada pendientes |
 | INV-04 | Mantener política inicial que permite stock negativo; activar bloqueo cuando se concilie | P0 | Confirmado en negocio; implementación pendiente |
 | INV-05 | Lotes, fecha de vencimiento y cantidad por lote en recepciones | P1 | Reabierto (TP2 F2.2): fecha obligatoria salvo *no vence*, no pasada; lote opcional con lote interno (RF-VTO-02) |
 | INV-06 | Existencias actuales sin vencimiento: estado desconocido y carga manual progresiva | P1 | Pendiente; no fabricar fechas |
 | INV-07 | Consulta/alertas de próximos vencimientos y base para promociones | P1 | Pendiente |
-| INV-08 | Definir selección física de lote, propuesta FEFO y reglas de vencido/desconocido | P1 | Definido en el TP1 (RF-VTO-08, M-03: FEFO automático, sin fecha primero); implementación en TP2 F2.3 |
+| INV-08 | Definir selección física de lote, propuesta FEFO y reglas de vencido/desconocido | P1 | Terminado en TP2 F2.3 (16/11/2026): FEFO automático, sin fecha primero, vencidos con advertencia |
 | ETQ-01 | Obtener/revisar artefacto actual de etiquetas A4 y formatos de hoja | P1 | Pendiente |
 | ETQ-02 | Impresión A4, barras, precio por 100 g para granel y pruebas de tamaño/lector | P1 | Pendiente; precio del sistema por kg |
 
@@ -342,6 +343,7 @@ Si falta una condición P0, no declarar listo el reemplazo total. Agustín y la 
 |---|---|---|
 | 01/11/2026 | Consolidación de plan maestro y alcance completo | Base/acceso/maestros implementados; clasificación documentada; cuentas/turnos→venta/cobros es el bloque en curso |
 | 01/11/2026 | Reglas monetarias y caja confirmadas por el usuario | Total HALF_UP una vez; mayor descuento por renglón; caja compartida; diferencias con motivo de ambas; retiros a mayor solo administración; sin anticipos en primera versión; descuento por medio solo si todo el pago califica |
+| 16/11/2026 | TP2 F2.3: stock por lote y FEFO (RF-VTO-08/09, RN-VTO-01/03, RF-VEN-05; D-102 a D-106) | typecheck, `npm test`, build, 5 `verify-*.mjs` con consistencia y concurrencia de lotes, tests de MySQL, ensayo de migración y navegador; `changes/2026-11-stock-lotes-fefo/review.md` |
 | 16/11/2026 | TP2 F2.2: recepción según el TP1, también para la vendedora (RF-VTO-02, RF-COM-08, RN-COM-04; D-89 a D-94) | typecheck, `npm test`, build, 5 `verify-*.mjs`, tests de MySQL y navegador con datos ficticios; `changes/2026-11-recepcion-vencimientos/review.md` |
 | 13/11/2026 | TP2 F2.1: tipo de vencimiento y umbrales (RF-VTO-01/03, RN-VTO-02; D-85 a D-87) | typecheck, `npm test`, build, 5 `verify-*.mjs`, `expiry-db.test` y navegador con datos ficticios; `changes/2026-11-vencimientos-tipos/review.md` |
 | 13/11/2026 | Decisiones de puesta en marcha con Mati (D-027; D-60 a D-83 de dudas): convivencia con Loguisoft, MIG-11 nuevo, opción B sin fecha fija, MIG-04/05 en diciembre, PAY-01 a 04 en la tanda 2 | Docs; sin código |

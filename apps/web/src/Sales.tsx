@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, CalendarDays, Eye, Hash, Info, Plus, RefreshCw, Search, UserRound, XCircle } from 'lucide-react';
+import { ArrowLeft, CalendarDays, CircleX, Clock, Eye, Hash, Info, Plus, RefreshCw, Search, TriangleAlert, UserRound, XCircle, type LucideIcon } from 'lucide-react';
 import type { Session } from './api';
 import { Sales as SaleEditor } from './Commerce';
 import { Badge, Button, Modal, ModuleHeader, RecordTable, type ColumnDef } from './ui';
@@ -11,6 +11,8 @@ import './sales.css';
 import { SaleTicketScreen } from './features/sales/SaleTicket';
 import { OtherUserPendingNotice, PendingRecoveryNotice, usePendingRecovery } from './features/pending/PendingRecovery';
 import { classifyPending, clearPending, readPending, resumesOnMount } from './pendingOperation';
+import { LOT_WARNING_LABEL, saleLotLines, type LotWarning, type SaleLineLot } from './features/lots/lots';
+import './features/lots/lots.css';
 
 type Props = { session: Session; onExpired: (error: unknown) => void; onPendingChange?: (pending: boolean) => void };
 
@@ -143,8 +145,20 @@ function SaleDetail({ sale, mayCancel, onCancel }: { sale: SaleRow; mayCancel: b
   const shown = sale.lines?.length ? displayTotals(sale.lines, sale.total) : null;
   return <div className="sales-detail">
     <dl className="sales-detail-fields"><div><dt>Fecha</dt><dd>{salesDate(sale.businessDate)}</dd></div>{sale.createdAt && <div><dt>Fecha real de registro</dt><dd>{new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Cordoba' }).format(new Date(sale.createdAt))}</dd></div>}<div><dt>Estado</dt><dd><Badge color={sale.cancelled ? 'red' : 'green'}>{sale.cancelled ? 'Anulada' : 'Finalizada'}</Badge></dd></div><div><dt>Cliente</dt><dd>{sale.customerName}</dd></div><div><dt>Vendedor</dt><dd>{sale.sellerName}</dd></div>{sale.paymentCondition && <div><dt>Condición de origen</dt><dd>{sale.paymentCondition}</dd></div>}<div><dt>Origen</dt><dd>{sale.source === 'archive' ? 'Histórico Loguisoft · Solo consulta' : 'Indecia'}</dd></div></dl>
-    {sale.source === 'archive' ? <p className="sales-archive-note">Esta exportación no contiene el detalle de productos. No se reconstruyen cantidades, precios por unidad, medios de pago ni movimientos. Identificador original: {sale.sourceId}.</p> : <div className="table-scroll"><table><caption className="sr-only">Productos del comprobante</caption><thead><tr><th scope="col">Producto</th><th scope="col">Cantidad</th><th scope="col">Precio unitario</th><th scope="col">Importe</th></tr></thead><tbody>{sale.lines?.map((line, i) => <tr key={`${line.skuId}-${i}`}><td>{line.name}</td><td>{line.quantity} {line.unit === 'KG' ? 'kg' : 'un.'}</td><td>{salesMoney(line.unitPrice)}</td><td>{salesMoney(shown?.lines[i] ?? line.netAmount)}</td></tr>)}</tbody></table></div>}
+    {sale.source === 'archive' ? <p className="sales-archive-note">Esta exportación no contiene el detalle de productos. No se reconstruyen cantidades, precios por unidad, medios de pago ni movimientos. Identificador original: {sale.sourceId}.</p> : <div className="table-scroll"><table><caption className="sr-only">Productos del comprobante</caption><thead><tr><th scope="col">Producto</th><th scope="col">Cantidad</th><th scope="col">Precio unitario</th><th scope="col">Importe</th></tr></thead><tbody>{sale.lines?.map((line, i) => <tr key={`${line.skuId}-${i}`}><td>{line.name}<SaleLineLots lots={line.lots} unit={line.unit} /></td><td>{line.quantity} {line.unit === 'KG' ? 'kg' : 'un.'}</td><td>{salesMoney(line.unitPrice)}</td><td>{salesMoney(shown?.lines[i] ?? line.netAmount)}</td></tr>)}</tbody></table></div>}
     <dl className="sales-detail-totals">{shown && shown.discounts !== '0.00' && <><div><dt>Total sin descuentos</dt><dd>{salesMoney(shown.gross)}</dd></div><div><dt>Descuentos</dt><dd>{salesMoney(shown.discounts)}</dd></div></>}{shown && <div><dt>Subtotal con descuentos</dt><dd>{salesMoney(shown.subtotal)}</dd></div>}{shown && showRounding(shown.rounding) && <div><dt>Redondeo</dt><dd>{salesMoney(shown.rounding)}</dd></div>}<div><dt>Total del comprobante</dt><dd>{salesMoney(sale.total)}</dd></div>{sale.paid !== undefined && <div><dt>Cobrado vigente</dt><dd>{salesMoney(sale.paid)}</dd></div>}<div><dt>{sale.source === 'archive' ? 'Pendiente informado' : 'Saldo pendiente'}</dt><dd>{salesMoney(sale.pending)}</dd></div></dl>
     {mayCancel && sale.source === 'system' && !sale.readOnly && !sale.cancelled && <Button variant="danger" onClick={onCancel}><XCircle size={16} aria-hidden="true" />Anular venta</Button>}
   </div>;
+}
+
+// F2.3 (RF-VTO-09, D-104): advertencia del lote como etiqueta con ícono y texto, nunca solo color.
+const LOT_TAGS: Record<LotWarning, { color: 'red' | 'yellow' | 'gray'; icon: LucideIcon }> = { EXPIRED: { color: 'red', icon: CircleX }, NEAR: { color: 'yellow', icon: Clock }, NO_STOCK: { color: 'gray', icon: TriangleAlert } };
+/** Lotes descontados de un renglón. Sin lotes (venta anterior a F2.3 o producto sin seguimiento por lote) no muestra nada. */
+function SaleLineLots({ lots, unit }: { lots: SaleLineLot[] | undefined; unit: 'UNIT' | 'KG' }) {
+  const views = saleLotLines(lots, unit);
+  if (!views.length) return null;
+  return <ul className="sale-lots" aria-label="Lotes descontados">{views.map(view => {
+    const tag = view.warning ? LOT_TAGS[view.warning] : null, Icon = tag?.icon;
+    return <li key={view.key}><span>{view.text}</span>{tag && Icon && view.warning && <Badge color={tag.color}><span className="lots-tag"><Icon size={13} aria-hidden="true" />{LOT_WARNING_LABEL[view.warning]}</span></Badge>}</li>;
+  })}</ul>;
 }
