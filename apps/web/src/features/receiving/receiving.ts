@@ -1,5 +1,6 @@
 import type { AuditedChange } from '../settings/discountSettingsApi';
 import type { ExpiryType, ProductExpiry } from '../expiry/expiry';
+import { previousDay } from '../sales/saleRules';
 
 /**
  * F2.2 (CU-04, M-06, RF-VTO-02, RF-COM-08, RN-COM-04): armado y control previo de la recepción de mercadería.
@@ -23,6 +24,7 @@ export type ReceivingRow = {
   expiryType: ExpiryType | null;
   quantity: string; lotCode: string; expiresOn: string; unitCost: string;
 };
+/** `reason` es el motivo de la fecha anterior (D-97): solo se pide y se manda si la recepción es de antes de hoy. */
 export type ReceivingForm = { supplierId: string; reference: string; noReference: boolean; receivedOn: string; reason: string; rows: ReceivingRow[] };
 export type RowErrors = { quantity?: string; expiresOn?: string; unitCost?: string; lotCode?: string };
 
@@ -30,7 +32,6 @@ export type RowErrors = { quantity?: string; expiresOn?: string; unitCost?: stri
 export type ReceiptLineView = { id: string; skuId: string; code: string; name: string; unit: string; quantity: string; lotCode: string | null; internalLotCode: string | null; expiresOn: string | null; unitCost?: string | null; pendingCost?: boolean };
 export type ReceiptView = { id: string; supplierId: string; supplierName: string; reference: string | null; receivedAt: string; receivedOn: string; confirmed: boolean; cancelledAt: string | null; pendingCost?: boolean; purchaseDocumentId?: string | null; purchaseDocumentReference?: string | null; lines: ReceiptLineView[] };
 
-export const DEFAULT_REASON = 'Recepción de mercadería';
 export const MAX_LINES = 100;
 
 /** Se puede recibir un producto activo con modalidad definida (unidad o kg). */
@@ -84,6 +85,18 @@ export function rowErrors(row: ReceivingRow, today: string, withCost: boolean): 
   return errors;
 }
 
+/**
+ * D-95: fechas que se pueden elegir. La vendedora (sin `receipts.cost`), hoy o ayer; administración y superadmin,
+ * cualquier fecha hasta hoy. Nunca futura. Es solo para el selector y el aviso: el servidor aplica la regla por rol.
+ */
+export function receiptDateRange(withCost: boolean, today: string): { min?: string; max: string } {
+  return withCost ? { max: today } : { min: previousDay(today), max: today };
+}
+/** D-97: el motivo hace falta solo si la fecha de recepción es anterior a hoy (fecha del local). */
+export function receiptDateReasonRequired(receivedOn: string, today: string): boolean {
+  return ISO_DATE.test(receivedOn) && receivedOn < today;
+}
+
 export type FormProblems = { supplier?: string; reference?: string; receivedOn?: string; reason?: string; lines?: string; rows: Record<string, RowErrors> };
 export function formProblems(form: ReceivingForm, today: string, withCost: boolean): FormProblems {
   const problems: FormProblems = { rows: {} };
@@ -92,7 +105,8 @@ export function formProblems(form: ReceivingForm, today: string, withCost: boole
   else if (!form.noReference && form.reference.trim().length > 191) problems.reference = 'El número de remito es demasiado largo.';
   if (!ISO_DATE.test(form.receivedOn)) problems.receivedOn = 'Elegí la fecha en que llegó la mercadería.';
   else if (form.receivedOn > today) problems.receivedOn = 'La fecha de recepción no puede ser futura.';
-  if (form.reason.trim().length < 3 || form.reason.trim().length > 255) problems.reason = 'Escribí un motivo de 3 a 255 caracteres.';
+  else if (!withCost && form.receivedOn < receiptDateRange(withCost, today).min!) problems.receivedOn = 'Solo podés registrar recepciones de hoy o de ayer. Para otra fecha, pedíselo a administración.';
+  if (!problems.receivedOn && receiptDateReasonRequired(form.receivedOn, today) && (form.reason.trim().length < 3 || form.reason.trim().length > 255)) problems.reason = 'Escribí el motivo de la fecha anterior, de 3 a 255 caracteres.';
   if (!form.rows.length) problems.lines = 'Agregá al menos un producto.';
   else if (form.rows.length > MAX_LINES) problems.lines = `Una recepción admite hasta ${MAX_LINES} renglones.`;
   for (const row of form.rows) { const errors = rowErrors(row, today, withCost); if (Object.keys(errors).length) problems.rows[row.key] = errors; }
@@ -106,7 +120,7 @@ export function missingText(problems: FormProblems, rows: ReceivingRow[]): strin
   if (problems.supplier) parts.push('el proveedor');
   if (problems.reference) parts.push('el remito');
   if (problems.receivedOn) parts.push('la fecha de recepción');
-  if (problems.reason) parts.push('el motivo');
+  if (problems.reason) parts.push('el motivo de la fecha anterior');
   if (problems.lines) parts.push('al menos un producto');
   rows.forEach((row, index) => {
     const errors = problems.rows[row.key];
@@ -120,7 +134,8 @@ export function missingText(problems: FormProblems, rows: ReceivingRow[]): strin
 /**
  * Cuerpo de `POST /procurement/receipts`. Todos los valores de renglón van como texto. La vendedora (`withCost` en
  * false) nunca manda `unitCost` ni `purchaseDocumentId` (RN-COM-04): la API los rechaza. Sin remito: `noReference`
- * en true y sin `reference`. Devuelve null si el formulario tiene algo para corregir.
+ * en true y sin `reference`. `reason` va solo si la fecha es anterior a hoy (D-97). Devuelve null si el formulario tiene
+ * algo para corregir.
  */
 export function receiptChange(form: ReceivingForm, options: { today: string; withCost: boolean }, idempotencyKey: string): AuditedChange | null {
   if (hasProblems(formProblems(form, options.today, options.withCost))) return null;
@@ -131,7 +146,7 @@ export function receiptChange(form: ReceivingForm, options: { today: string; wit
   return { method: 'POST', path: '/procurement/receipts', body: {
     supplierId: form.supplierId,
     ...(form.noReference ? { noReference: true } : { reference: form.reference.trim() }),
-    receivedOn: form.receivedOn, lines, reason: form.reason.trim(), idempotencyKey,
+    receivedOn: form.receivedOn, lines, ...(receiptDateReasonRequired(form.receivedOn, options.today) ? { reason: form.reason.trim() } : {}), idempotencyKey,
   } };
 }
 

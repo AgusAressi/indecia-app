@@ -5,8 +5,10 @@ import { Alert, Badge, Button, Checkbox, ModuleHeader, TextInput } from './ui';
 import { useAuditedChange } from './features/settings/useAuditedChange';
 import { businessToday } from './features/sales/salesPresentation';
 import { EXPIRY_TYPE_LABELS } from './features/expiry/expiry';
-import { canLoadCost, canReceiveProduct, confirmationText, DEFAULT_REASON, dayText, errorRow, expiryRequired, formProblems, hasProblems, lotText, MAX_LINES, rowFields, missingText, newRow, receiptChange, referenceText, unitText, type ReceiptView, type ReceivingForm, type ReceivingProduct, type ReceivingRow, type RowErrors } from './features/receiving/receiving';
+import { canLoadCost, canReceiveProduct, confirmationText, dayText, errorRow, expiryRequired, formProblems, hasProblems, lotText, MAX_LINES, rowFields, missingText, newRow, receiptChange, receiptDateRange, receiptDateReasonRequired, referenceText, unitText, type ReceiptView, type ReceivingForm, type ReceivingProduct, type ReceivingRow, type RowErrors } from './features/receiving/receiving';
 import { findByBarcode, listMyReceipts, listSupplierOptions, searchProducts } from './features/receiving/receivingApi';
+import { sendTracked } from './pendingOperation';
+import { PendingRecoveryNotice, usePendingRecovery } from './features/pending/PendingRecovery';
 import './receiving.css';
 
 type Props = { session: Session; onExpired: (error: unknown) => void; onPendingChange?: (pending: boolean) => void; onOpenPurchases?: () => void };
@@ -29,13 +31,14 @@ function useRead<T>(read: (signal: AbortSignal) => Promise<T>, onExpired: Props[
   return { data, error, loading, reload: useCallback(() => setRefresh(value => value + 1), []) };
 }
 
-const emptyForm = (): ReceivingForm => ({ supplierId: '', reference: '', noReference: false, receivedOn: businessToday(), reason: DEFAULT_REASON, rows: [] });
+const emptyForm = (): ReceivingForm => ({ supplierId: '', reference: '', noReference: false, receivedOn: businessToday(), reason: '', rows: [] });
 
 /**
  * F2.2 · "Recibir mercadería" (CU-04, M-06). La usan la vendedora, administración y superadmin. La vendedora no ve
  * ningún campo ni texto de costo (RN-COM-04): el campo existe solo con el permiso `receipts.cost`, y el servidor igual
- * rechaza un costo que venga de ella. Una sola confirmación, con motivo y clave de idempotencia; si la respuesta no
- * llega, se reintenta exactamente lo mismo con la misma clave.
+ * rechaza un costo que venga de ella. Una sola confirmación con clave de idempotencia; el motivo se pide solo si la fecha
+ * es anterior a hoy (D-97). Si la respuesta no llega, se reintenta exactamente lo mismo con la misma clave, también
+ * después de volver a ingresar o de recargar la página (D-96, `pendingOperation`).
  */
 export function Receiving({ session, onExpired, onPendingChange, onOpenPurchases }: Props) {
   const withCost = canLoadCost(session.permissions);
@@ -50,6 +53,9 @@ export function Receiving({ session, onExpired, onPendingChange, onOpenPurchases
   const [search, setSearch] = useState(''), [results, setResults] = useState<ReceivingProduct[] | null>(null), [searching, setSearching] = useState(false), [searchError, setSearchError] = useState('');
   const focusSearch = () => requestAnimationFrame(() => document.getElementById('receiving-search')?.focus());
   const today = businessToday();
+  // D-95: la vendedora, hoy o ayer; A y S, hasta hoy. El servidor vuelve a aplicar la regla por rol.
+  const dateRange = receiptDateRange(withCost, today);
+  const dateReasonNeeded = receiptDateReasonRequired(form.receivedOn, today);
   const problems = formProblems(form, today, withCost);
   const blocked = hasProblems(problems);
   const missing = missingText(problems, form.rows);
@@ -101,16 +107,24 @@ export function Receiving({ session, onExpired, onPendingChange, onOpenPurchases
     if (!change.uncertain && blocked) return;
     if (!change.uncertain) sentKeys.current = form.rows.map(row => row.key);
     setConfirmation(null);
-    const ok = await change.apply(() => receiptChange(form, { today, withCost }, crypto.randomUUID())!, result => {
-      // El resumen sale de la respuesta del servidor (renglones, lotes internos, costos pendientes), no de lo enviado.
-      const receipt = (result as { receipt?: ReceiptView } | undefined)?.receipt;
-      setConfirmation(receipt ? confirmationText(receipt, withCost) : { title: 'Recepción confirmada.', details: [] });
-    });
+    const ok = await change.apply(() => receiptChange(form, { today, withCost }, crypto.randomUUID())!, showResult,
+      // D-96: ante 0/5xx/401 queda guardada (sin motivo ni texto libre) para reintentarla aunque se desmonte la pantalla.
+      sent => sendTracked('receipt', { method: 'POST', path: sent.path, body: sent.body, csrfToken: session.csrfToken, userId: session.user.id }));
     if (ok) {
       setForm(emptyForm()); setResults(null); setSearch(''); mine.reload();
       requestAnimationFrame(() => document.getElementById('receiving-confirmation')?.focus());
     }
   }
+  // El resumen sale de la respuesta del servidor (renglones, lotes internos, costos pendientes), no de lo enviado.
+  function showResult(result: unknown) {
+    const receipt = (result as { receipt?: ReceiptView } | undefined)?.receipt;
+    setConfirmation(receipt ? confirmationText(receipt, withCost) : { title: 'Recepción confirmada.', details: [] });
+  }
+  // D-96: recepción que quedó sin respuesta en un montaje anterior (por ejemplo, antes de volver a ingresar).
+  const recovery = usePendingRecovery<unknown>('receipt', session, onExpired, result => {
+    showResult(result); mine.reload();
+    requestAnimationFrame(() => document.getElementById('receiving-confirmation')?.focus());
+  });
   // Cuando el servidor rechaza un renglón, el mensaje traducido dice cuál ("Renglón N: …"); se marca también ahí.
   const failedRow = change.error ? errorRow(change.error) : null;
   const failedKey = failedRow !== null ? sentKeys.current[failedRow - 1] ?? null : null;
@@ -118,10 +132,20 @@ export function Receiving({ session, onExpired, onPendingChange, onOpenPurchases
   const supplierList: Supplier[] = suppliers.data?.suppliers ?? [];
   const showReferenceError = !form.noReference && form.reference.trim().length > 191;
 
+  const myReceipts = <MyReceipts data={mine.data?.receipts ?? null} loading={mine.loading} error={mine.error} reload={mine.reload} withCost={withCost} />;
+  // Mientras haya una recepción para reintentar o revisar, no se arma otra (mismo criterio que ventas y cobros).
+  // Queda a la vista "Lo que registraste hoy" para poder revisarla.
+  if (recovery.blocking) return <div className="receiving">
+    <ModuleHeader title="Recibir mercadería" description="Antes de registrar otra recepción, resolvé la que quedó sin respuesta." />
+    <PendingRecoveryNotice recovery={recovery} />
+    {myReceipts}
+  </div>;
+
   return <div className="receiving">
     <ModuleHeader title="Recibir mercadería" description="Registrá lo que llegó del proveedor: cantidad, lote y vencimiento de cada producto. Al confirmar, ingresa al stock una sola vez."
       actions={onOpenPurchases && <Button disabled={locked} onClick={onOpenPurchases}><Truck size={16} aria-hidden="true" />Ver recepciones en Compras</Button>} />
 
+    <PendingRecoveryNotice recovery={recovery} />
     {confirmation && <div id="receiving-confirmation" tabIndex={-1} className="receiving-focus-target"><Alert tone="success" title={confirmation.title}>{confirmation.details.map(text => <p key={text}>{text}</p>)}</Alert></div>}
     {change.error && <Alert tone="danger" blocking title={change.uncertain ? 'No recibimos la confirmación' : 'No se pudo confirmar la recepción'}
       actions={change.uncertain ? <Button variant="primary" disabled={change.busy} onClick={() => void confirm()}><RefreshCw size={16} aria-hidden="true" />{change.busy ? 'Reintentando…' : 'Reintentar la misma recepción'}</Button> : undefined}>
@@ -147,10 +171,16 @@ export function Receiving({ session, onExpired, onPendingChange, onOpenPurchases
           {showReferenceError && <FieldError id="receiving-reference-error" text={problems.reference!} />}
         </div>
         <div>
-          <TextInput id="receiving-date" label="Fecha de recepción" type="date" required max={today} value={form.receivedOn} icon={<CalendarDays size={16} />}
+          <TextInput id="receiving-date" label="Fecha de recepción" type="date" required min={dateRange.min} max={dateRange.max} value={form.receivedOn} icon={<CalendarDays size={16} />}
+            description={withCost ? 'Hasta hoy; una fecha anterior pide motivo.' : 'Hoy, o ayer con motivo.'}
             aria-invalid={Boolean(problems.receivedOn) || undefined} aria-describedby={problems.receivedOn ? 'receiving-date-error' : undefined} onChange={event => edit({ receivedOn: event.target.value })} />
           {problems.receivedOn && <FieldError id="receiving-date-error" text={problems.receivedOn} />}
         </div>
+        {dateReasonNeeded && !problems.receivedOn && <div>
+          <TextInput id="receiving-reason" label="Motivo de la fecha anterior" description="Queda registrado con la recepción. No escribas datos de clientes ni de salud." required minLength={3} maxLength={255} autoComplete="off" value={form.reason}
+            aria-invalid={Boolean(problems.reason) || undefined} aria-describedby={problems.reason ? 'receiving-reason-error' : undefined} onChange={event => edit({ reason: event.target.value })} />
+          {problems.reason && <FieldError id="receiving-reason-error" text={problems.reason} />}
+        </div>}
       </fieldset>
     </section>
 
@@ -178,11 +208,6 @@ export function Receiving({ session, onExpired, onPendingChange, onOpenPurchases
           : <fieldset disabled={locked} className="receiving-rows-fieldset"><legend className="ui-sr-only">Renglones de la recepción</legend><ol className="receiving-rows">
             {form.rows.map((row, index) => <RowCard key={row.key} row={row} index={index} today={today} withCost={withCost} errors={problems.rows[row.key] ?? {}} serverError={failedKey === row.key ? change.error : ''} onChange={patch => editRow(row.key, patch)} onRemove={() => removeRow(row.key)} />)}
           </ol></fieldset>}
-        <fieldset disabled={locked} className="receiving-reason">
-          <TextInput id="receiving-reason" label="Motivo" description="Queda en el registro de la recepción. Podés dejarlo así o aclarar algo, por ejemplo: faltó un bulto." required minLength={3} maxLength={255} value={form.reason}
-            aria-invalid={Boolean(problems.reason) || undefined} aria-describedby={problems.reason ? 'receiving-reason-error' : undefined} onChange={event => edit({ reason: event.target.value })} />
-          {problems.reason && <FieldError id="receiving-reason-error" text={problems.reason} />}
-        </fieldset>
         <div className="receiving-actions">
           <Button type="submit" variant="primary" disabled={change.busy || (!change.uncertain && blocked)} aria-describedby={missing && !change.uncertain ? 'receiving-missing' : undefined}>
             {change.busy ? 'Confirmando…' : change.uncertain ? 'Reintentar la misma recepción' : 'Confirmar recepción'}
@@ -192,7 +217,7 @@ export function Receiving({ session, onExpired, onPendingChange, onOpenPurchases
       </form>
     </section>
 
-    <MyReceipts data={mine.data?.receipts ?? null} loading={mine.loading} error={mine.error} reload={mine.reload} withCost={withCost} />
+    {myReceipts}
   </div>;
 }
 

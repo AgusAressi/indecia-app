@@ -136,6 +136,11 @@ function respond(status: number, body: unknown = {}) {
   globals.fetch = (async (url: string, init: RequestInit) => { calls.push({ url, init }); return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }); }) as typeof fetch;
   return calls;
 }
+// D-96: recepción de mercadería de la vendedora (sin costo), con remito y lote acotados. Datos ficticios.
+const receiptBody = (): Record<string, unknown> => ({
+  supplierId: '5', reference: 'R-0001-00012345', receivedOn: '2026-11-16', idempotencyKey: KEY,
+  lines: [{ skuId: '11', quantity: '12', lotCode: 'L-2311/A', expiresOn: '2026-11-30' }, { skuId: '13', quantity: '1.250', expiresOn: '2027-03-01' }],
+});
 const tracked = (csrfToken = 'csrf-a') => ({ method: 'POST' as const, path: '/sales', body: saleBody(), csrfToken, userId: '5' });
 
 test('sendTracked guarda ante 503 y 401, y borra ante una respuesta definitiva', async () => {
@@ -259,12 +264,13 @@ test('S-04: replayPending aborta sin fetch si la sesión es de otro usuario, y v
   assert.equal(readPending('sale')?.userId, '5');
 });
 
-test('S-03: clearAllPending borra los cuatro tipos', () => {
+test('S-03: clearAllPending borra los cinco tipos', () => {
   savePending({ operation: 'sale', method: 'POST', path: '/sales', body: saleBody(), userId: '5' });
   savePending({ operation: 'payment', method: 'POST', path: '/payments', body: { shiftId: '1', idempotencyKey: KEY, components: [], allocations: [] }, userId: '5' });
   savePending({ operation: 'cancel', method: 'POST', path: '/sales/77/cancel', body: { reason: 'x', idempotencyKey: KEY }, userId: '5' });
   savePending({ operation: 'cash', method: 'POST', path: '/cash/shifts/41/closing', body: { idempotencyKey: KEY }, userId: '5' });
-  assert.equal(store.length, 4);
+  savePending({ operation: 'receipt', method: 'POST', path: '/procurement/receipts', body: receiptBody(), userId: '5' });
+  assert.equal(store.length, 5);
   clearAllPending();
   assert.equal(store.length, 0);
 });
@@ -347,4 +353,91 @@ test('F1.6: una venta con sendTicketEmail sigue siendo reintentable', () => {
   const lookup = pendingFor('sale', '5');
   assert.equal(lookup?.kind, 'retry');
   assert.equal(lookup?.kind === 'retry' && lookup.pending.body?.sendTicketEmail, true);
+});
+
+test('D-96: la recepción solo se guarda para POST /procurement/receipts', () => {
+  assert.equal(routeAllowed('receipt', 'POST', '/procurement/receipts'), true);
+  assert.equal(routeAllowed('receipt', 'PATCH', '/procurement/receipts'), false);
+  assert.equal(routeAllowed('receipt', 'POST', '/procurement/receipts/7/cancel'), false);
+  assert.equal(routeAllowed('receipt', 'POST', '/procurement/receipts/7/lines/2/cost'), false);
+  assert.equal(routeAllowed('receipt', 'POST', '/procurement/receipts?x=1'), false);
+  assert.equal(routeAllowed('receipt', 'POST', '/sales'), false);
+  assert.equal(routeAllowed('sale', 'POST', '/procurement/receipts'), false);
+  assert.equal(savePending({ operation: 'receipt', method: 'POST', path: '/procurement/receipts/7/cancel', body: receiptBody(), userId: '5' }), false);
+  assert.equal(store.length, 0);
+});
+
+test('D-96 / S-02: con remito y lote acotados se guarda el cuerpo y se puede reintentar', () => {
+  assert.equal(bodyAllowed('receipt', '/procurement/receipts', receiptBody()), true);
+  // Sin remito, y con costo (solo lo manda administración).
+  const noReference = { ...receiptBody(), reference: undefined, noReference: true, lines: [{ skuId: '11', quantity: '3', unitCost: '1450.5' }] };
+  delete noReference.reference;
+  assert.equal(bodyAllowed('receipt', '/procurement/receipts', noReference), true);
+  assert.equal(savePending({ operation: 'receipt', method: 'POST', path: '/procurement/receipts', body: receiptBody(), userId: '5' }), true);
+  const lookup = pendingFor('receipt', '5');
+  assert.equal(lookup?.kind, 'retry');
+  if (lookup?.kind === 'retry') assert.deepEqual(lookup.pending.body, receiptBody());
+});
+
+test('D-96 / S-02: con motivo, texto raro en el lote o el remito, o una clave de más, se guarda sin cuerpo (solo el aviso)', () => {
+  const variants: Record<string, unknown>[] = [
+    { ...receiptBody(), receivedOn: '2026-11-15', reason: 'Llegó ayer a la tarde' },
+    { ...receiptBody(), lines: [{ skuId: '11', quantity: '12', lotCode: '<script>alert(1)</script>' }] },
+    { ...receiptBody(), reference: 'R-1 "Juan Pérez"' },
+    { ...receiptBody(), reference: 'R'.repeat(61) },
+    { ...receiptBody(), purchaseDocumentId: '9' },
+    { ...receiptBody(), lines: [{ skuId: '11', quantity: '12', note: 'faltó un bulto' }] },
+    { ...receiptBody(), lines: [{ skuId: '11', quantity: '-1' }] },
+    { ...receiptBody(), lines: Array.from({ length: 101 }, () => ({ skuId: '11', quantity: '1' })) },
+  ];
+  for (const body of variants) {
+    assert.equal(bodyAllowed('receipt', '/procurement/receipts', body), false, JSON.stringify(body).slice(0, 80));
+    store.clear();
+    assert.equal(savePending({ operation: 'receipt', method: 'POST', path: '/procurement/receipts', body, userId: '5' }), true);
+    const raw = store.getItem('indecia.pending.receipt')!;
+    assert.equal(JSON.parse(raw).body, undefined);
+    assert.equal(raw.includes('script'), false);
+    assert.equal(raw.includes('Llegó'), false);
+    assert.equal(pendingFor('receipt', '5')?.kind, 'check');
+  }
+  // La clave del cuerpo es la de otra ruta: nunca se toma como recepción.
+  assert.equal(bodyAllowed('receipt', '/sales', receiptBody()), false);
+});
+
+test('D-96 / S-04: el pendiente de recepción queda atado al usuario que lo dejó', async () => {
+  savePending({ operation: 'receipt', method: 'POST', path: '/procurement/receipts', body: receiptBody(), userId: '5' });
+  const own = readPending('receipt')!;
+  assert.equal(own.userId, '5');
+  const calls = respond(201, { receipt: { id: '1', lines: [] } });
+  await assert.rejects(replayPending(own, 'csrf', '6'), (error: unknown) => error instanceof ApiError && error.status === 400);
+  assert.equal(calls.length, 0, 'con otra sesión no se manda');
+  assert.equal(readPending('receipt'), null);
+  savePending({ operation: 'receipt', method: 'POST', path: '/procurement/receipts', body: receiptBody(), userId: '5' });
+  assert.deepEqual(pendingFor('receipt', '6'), { kind: 'otherUser' });
+  assert.equal(readPending('receipt'), null, 'el de otro usuario se borra');
+});
+
+test('D-96: sendTracked guarda la recepción ante 401 y la borra al confirmarse; el reintento usa la misma clave', async () => {
+  respond(401);
+  await assert.rejects(sendTracked('receipt', { method: 'POST', path: '/procurement/receipts', body: receiptBody(), csrfToken: 'csrf-a', userId: '5' }));
+  const lookup = pendingFor('receipt', '5');
+  assert.equal(lookup?.kind, 'retry');
+  if (lookup?.kind !== 'retry') return;
+  const calls = respond(201, { receipt: { id: '9', lines: [] } });
+  await replayPending(lookup.pending, 'csrf-b', '5');
+  assert.equal(JSON.parse(String(calls[0]!.init.body)).idempotencyKey, KEY);
+  assert.equal(calls[0]!.url, '/api/procurement/receipts');
+  assert.equal(readPending('receipt'), null);
+  respond(403, { code: 'RECEIPT_DATE_NOT_ALLOWED' });
+  await assert.rejects(sendTracked('receipt', { method: 'POST', path: '/procurement/receipts', body: receiptBody(), csrfToken: 'csrf-b', userId: '5' }));
+  assert.equal(readPending('receipt'), null, 'una respuesta definitiva no deja pendiente');
+});
+
+test('D-96: el aviso dice "Recepción de mercadería", cuántos productos y la hora; nunca el costo', () => {
+  const body = { ...receiptBody(), lines: [{ skuId: '11', quantity: '3', unitCost: '1450.5' }, { skuId: '12', quantity: '1' }] };
+  const text = pendingSummary({ operation: 'receipt', path: '/procurement/receipts', body, at: '2026-11-16T13:05:00.000Z' });
+  assert.equal(text, 'Recepción de mercadería · 2 productos · 16/11 10:05');
+  assert.equal(text.includes('1450'), false);
+  const withoutBody = pendingSummary({ operation: 'receipt', path: '/procurement/receipts', at: '2026-11-16T13:05:00.000Z' });
+  assert.equal(withoutBody, 'Recepción de mercadería · 16/11 10:05');
 });

@@ -8,6 +8,9 @@ import { prismaAuthStore } from '../apps/api/src/auth/store.ts';
 import { prismaPeopleStore } from '../apps/api/src/people.ts';
 import { prismaTreasuryStore } from '../apps/api/src/treasury/routes.ts';
 import { prismaProcurementStore } from '../apps/api/src/procurement/index.ts';
+import { businessDate } from '../apps/api/src/commerce/calculation.ts';
+// D-95: la vendedora solo recibe con fecha de hoy (o ayer con motivo).
+const today = businessDate();
 const url = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost','127.0.0.1'].includes(url.hostname) || !/^indecia_purchase_[a-z0-9]+_dev$/.test(url.pathname.slice(1))) throw new Error('Use a fresh disposable local indecia_purchase_<id>_dev database.');
 const db = createDatabase();
@@ -80,10 +83,11 @@ try {
  assert.deepEqual(await call('POST','/procurement/receipts',actors.admin,receiptInput,201),{receipt:r1});
  // F2.2 (RF-VTO-02, RF-COM-08, RN-COM-04, D-89 a D-93): fecha obligatoria, la vendedora recibe sin costo y A/S cargan el costo pendiente.
  await call('POST','/procurement/receipts',actors.admin,mutation({supplierId,reference:'PUR-NO-EXPIRY',receivedOn:'2026-11-01',lines:[{skuId:String(kg.id),quantity:'1'}]}),400);
- await call('POST','/procurement/receipts',actors.seller,mutation({supplierId,reference:'PUR-SELLER-COST',receivedOn:'2026-11-01',lines:[{skuId:String(unit.id),quantity:'1',unitCost:'5',expiresOn:'2027-01-01'}]}),400);
- const sellerReceipt=(await call('POST','/procurement/receipts',actors.seller,mutation({supplierId,reference:null,noReference:true,receivedOn:'2026-11-01',lines:[{skuId:String(unit.id),quantity:'12',lotCode:'LOT-SELLER',expiresOn:'2027-01-01'},{skuId:String(kg.id),quantity:'0.5',expiresOn:'2027-02-01'}]}),201)).receipt;
+ await call('POST','/procurement/receipts',actors.seller,mutation({supplierId,reference:'PUR-SELLER-COST',receivedOn:today,lines:[{skuId:String(unit.id),quantity:'1',unitCost:'5',expiresOn:'2027-01-01'}]}),400);
+ await call('POST','/procurement/receipts',actors.seller,mutation({supplierId,reference:'PUR-SELLER-OLD',receivedOn:'2026-11-01',lines:[{skuId:String(unit.id),quantity:'1',expiresOn:'2027-01-01'}]}),403);
+ const sellerReceipt=(await call('POST','/procurement/receipts',actors.seller,mutation({supplierId,reference:null,noReference:true,receivedOn:today,lines:[{skuId:String(unit.id),quantity:'12',lotCode:'LOT-SELLER',expiresOn:'2027-01-01'},{skuId:String(kg.id),quantity:'0.5',expiresOn:'2027-02-01'}]}),201)).receipt;
  assert.equal(JSON.stringify(sellerReceipt).includes('unitCost'),false,'La vendedora no recibe costos');assert.equal(sellerReceipt.reference,null);
- assert(sellerReceipt.lines[1].internalLotCode.startsWith('INT-20261101-'),'Lote interno sin código de proveedor');
+ assert(sellerReceipt.lines[1].internalLotCode.startsWith(`INT-${today.replaceAll('-','')}-`),'Lote interno sin código de proveedor');
  const sellerMine=await call('GET','/procurement/receipts/mine',actors.seller);assert.equal(JSON.stringify(sellerMine).includes('unitCost'),false);
  assert(sellerMine.receipts.some(r=>r.id===sellerReceipt.id));
  assert.deepEqual(Object.keys((await call('GET','/procurement/suppliers/options',actors.seller)).suppliers[0]).sort(),['id','name']);

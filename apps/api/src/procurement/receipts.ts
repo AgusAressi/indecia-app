@@ -41,6 +41,20 @@ export function assertLineExpiry(type: ExpiryType, expiresOn: string | null, tod
 export function internalLotCode(receivedOn: string, lotId: bigint): string {
   return `INT-${receivedOn.replaceAll('-', '')}-${String(lotId).padStart(6, '0')}`;
 }
+const previousDay = (date: string) => new Date(Date.parse(`${date}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
+/**
+ * D-95 (como D-30 en ventas): fecha de recepción según el rol, leído de la base.
+ * - Vendedora: hoy, o ayer con motivo. Más atrás, 403.
+ * - Administración y superadmin: cualquier fecha igual o anterior a hoy; si no es hoy, con motivo.
+ * Nunca futura.
+ */
+export function receiptDateRule(receivedOn: string, role: string, reason: unknown, today: string): { backdated: boolean } {
+  if (receivedOn > today) fail(400, 'FUTURE_RECEIPT', 'La recepción física no puede tener fecha futura.');
+  if (receivedOn === today) return { backdated: false };
+  if (role === 'SELLER' && receivedOn < previousDay(today)) fail(403, 'RECEIPT_DATE_NOT_ALLOWED', 'Solo podés registrar recepciones de hoy o de ayer. Para otra fecha, pedíselo a administración.');
+  if (typeof reason !== 'string' || reason.trim().length < 3 || reason.trim().length > 255) fail(400, 'RECEIPT_DATE_REASON_REQUIRED', 'Ingresá el motivo de la fecha anterior (entre 3 y 255 caracteres).');
+  return { backdated: true };
+}
 /**
  * Inicio y fin (excluido) del día comercial `today` del local, como instantes. El `-03:00` fijo vale porque
  * Argentina no tiene horario de verano; si lo volviera a tener, esto tiene que salir de la misma zona que `businessDate()`.
@@ -102,15 +116,19 @@ export async function myReceipts(db: PrismaClient, actor: Actor) {
   const rows = await db.receipt.findMany({ where, include: receiptInclude, orderBy: { id: 'desc' }, take: 50 });
   return { receipts: rows.map(dto) };
 }
-export async function createReceipt(db: PrismaClient, input: ReceiptInput, actor: Actor) {
-  const supplierId = requireId(input.supplierId), reason = validReason(input.reason)!;
+/** `today` solo se pasa en los tests (para probar un reintento después de medianoche); en uso real, la fecha del local. */
+export async function createReceipt(db: PrismaClient, input: ReceiptInput, actor: Actor, today = businessDate()) {
+  // D-97 (Agus, 16/11): la recepción no pide motivo; solo si la fecha es anterior a hoy (D-95) y en las correcciones.
+  const supplierId = requireId(input.supplierId), reason = validReason(input.reason, false);
   // D-93: el remito es obligatorio salvo que se marque "Vino sin remito"; entonces queda nulo.
   if (input.noReference !== undefined && typeof input.noReference !== 'boolean') fail(400, 'INVALID_RECEIPT', 'Revisá si vino con remito.');
   const reference = input.noReference ? null : typeof input.reference === 'string' ? input.reference.trim() : '';
   if (input.noReference && input.reference !== undefined && input.reference !== null) fail(400, 'REFERENCE_CONFLICT', 'Si vino sin remito, dejá el número vacío.');
   const receivedAt = dateOnly(input.receivedOn);
   if (reference === '' || (reference !== null && reference.length > 191) || !Array.isArray(input.lines) || input.lines.length < 1 || input.lines.length > 100) fail(400, 'INVALID_RECEIPT', 'Ingresá el remito (o marcá que vino sin remito) y entre uno y cien renglones.');
-  const today = businessDate();
+  // Antes de mirar la clave solo se valida lo que nunca cambia con el tiempo (fecha futura). La regla por rol y motivo
+  // (D-95) depende del día: va dentro de la operación, después de buscar la clave, para que un reintento después de
+  // medianoche devuelva lo ya confirmado en lugar de rechazarlo y terminar en una recepción duplicada (`seguridad`, H-1).
   if (input.receivedOn > today) fail(400, 'FUTURE_RECEIPT', 'La recepción física no puede tener fecha futura.');
   // RN-COM-04: la vendedora no manda costos ni vincula documentos (son deuda). Se rechaza en lugar de ignorarlo.
   if (actor.role.code === 'SELLER') {
@@ -121,12 +139,16 @@ export async function createReceipt(db: PrismaClient, input: ReceiptInput, actor
   const parsed = input.lines.map(line => ({ ...line, skuIdValue: requireId(line.skuId), cost: line.unitCost === undefined ? null : receiptUnitCost(line.unitCost), expiry: line.expiresOn ? dateOnly(line.expiresOn) : null }));
   for (const line of parsed) if (line.lotCode !== undefined && (typeof line.lotCode !== 'string' || line.lotCode.trim().length > 191)) fail(400, 'INVALID_LOT', 'Revisá el código de lote.');
   const documentId = input.purchaseDocumentId ? requireId(input.purchaseDocumentId) : null;
+  // Vincular la factura es deuda: si viene en el alta, pide motivo, como el vínculo posterior (`seguridad`, H-4; D-98).
+  if (documentId && !reason) fail(400, 'REASON_REQUIRED', 'Para vincular la factura al registrar la recepción, ingresá un motivo.');
   try { return await runOperation(db, actor, 'receipt.create', input.idempotencyKey, input, async (tx, ctx) => {
     await lockSupplier(tx, supplierId, true);
     await lockSkus(tx, parsed.map(line => line.skuIdValue));
     if (documentId) { await lockDocuments(tx, [documentId]); await assertDocument(tx, documentId, supplierId); }
     // El rol que vale es el de la base (runOperation), no el de la sesión.
     if (ctx.actor.role.code === 'SELLER' && (parsed.some(line => line.cost !== null) || documentId)) fail(400, 'COST_NOT_ALLOWED', 'El costo y la factura los carga la administración.');
+    // D-95: la regla de la fecha se vuelve a aplicar con el rol de la base.
+    const { backdated } = receiptDateRule(input.receivedOn, ctx.actor.role.code, reason, today);
     const expirySelect = { expiryType: true, nearExpiryDays: true } as const;
     const skus = await tx.sku.findMany({ where: { id: { in: parsed.map(line => line.skuIdValue) } }, include: { product: { include: { category: { select: { ...expirySelect, parent: { select: expirySelect } } } } } } });
     const byId = new Map(skus.map(sku => [String(sku.id), sku]));
@@ -151,7 +173,7 @@ export async function createReceipt(db: PrismaClient, input: ReceiptInput, actor
       const row = await tx.receiptLine.create({ data: { receiptId: receipt.id, position, skuId: sku.id, quantity: receiptQuantity(line.quantity, sku.unit), unitCost: line.cost, nameSnapshot: sku.product.name, unitSnapshot: sku.unit, lotId: lot.id } });
       await tx.stockMovement.create({ data: { skuId: sku.id, warehouseId: warehouse.id, lotId: lot.id, receiptLineId: row.id, quantity: row.quantity, postedAt: new Date(), originKey: `receipt:${receipt.id}:line:${row.id}` } });
     }
-    await tx.auditEvent.create({ data: { actorId: ctx.actor.id, action: 'receipt.created', entity: 'Receipt', entityId: String(receipt.id), reason, changes: { supplierId: input.supplierId, purchaseDocumentId: input.purchaseDocumentId ?? null, reference, withoutReference: reference === null, lines: input.lines.length, pendingCostLines: parsed.filter(line => line.cost === null).length, stockOnly: true } } });
+    await tx.auditEvent.create({ data: { actorId: ctx.actor.id, action: 'receipt.created', entity: 'Receipt', entityId: String(receipt.id), reason, changes: { supplierId: input.supplierId, purchaseDocumentId: input.purchaseDocumentId ?? null, reference, receivedOn: input.receivedOn, backdated, withoutReference: reference === null, lines: input.lines.length, pendingCostLines: parsed.filter(line => line.cost === null).length, stockOnly: true } } });
     const full = dto(await tx.receipt.findUniqueOrThrow({ where: { id: receipt.id }, include: receiptInclude }));
     return { receipt: ctx.actor.role.code === 'SELLER' ? sellerReceiptDto(full) : full };
   }, 'receipts.write'); } catch (error) {
