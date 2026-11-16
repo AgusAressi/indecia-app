@@ -38,6 +38,8 @@ export type PendingOperation = {
    * encontrar la operación en Ventas, Cobros o Caja. Nunca texto ni datos personales.
    */
   amount?: string;
+  /** D-101: solo en la recepción, la fecha de recepción (AAAA-MM-DD), también cuando no se guarda el cuerpo. */
+  receivedOn?: string;
 };
 export type PendingLookup = { kind: 'retry'; pending: PendingOperation } | { kind: 'check'; pending: PendingOperation } | { kind: 'otherUser' };
 
@@ -158,12 +160,13 @@ function amountText(pending: Pick<PendingOperation, 'operation' | 'path'>, value
   return `importe ${money(value)}`;
 }
 const AMOUNT = /^-?[0-9]{1,15}\.[0-9]{2}$/;
+const RECEIVED_ON = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
 
 /**
  * Qué se va a reintentar: operación, importe cargado, cantidad de productos o comprobantes y hora. Es solo para que la
  * persona reconozca la operación; el total real lo calcula y lo devuelve el servidor.
  */
-export function pendingSummary(pending: Pick<PendingOperation, 'operation' | 'path' | 'body' | 'at' | 'amount'>): string {
+export function pendingSummary(pending: Pick<PendingOperation, 'operation' | 'path' | 'body' | 'at' | 'amount' | 'receivedOn'>): string {
   const parts = [operationLabel(pending)];
   // El cuerpo solo se usa si pasa la lista de permitidos; si no, vale el importe suelto (un decimal) o nada.
   const body = pending.body && bodyAllowed(pending.operation, pending.path, pending.body) ? pending.body : undefined;
@@ -187,6 +190,12 @@ export function pendingSummary(pending: Pick<PendingOperation, 'operation' | 'pa
     // Solo cuántos productos: nunca el costo (la vendedora no lo ve) ni el remito o el proveedor.
     parts.push(count(items(body.lines).length, 'producto', 'productos'));
   }
+  // D-101: la fecha de recepción ayuda a reconocerla, haya o no cuerpo guardado.
+  if (pending.operation === 'receipt') {
+    const received = typeof body?.receivedOn === 'string' ? body.receivedOn : pending.receivedOn;
+    const match = typeof received === 'string' ? RECEIVED_ON.exec(received) : null;
+    if (match) parts.push(`recibida el ${match[3]}/${match[2]}/${match[1]}`);
+  }
   const time = localTime(pending.at); if (time) parts.push(time);
   return parts.join(' · ');
 }
@@ -208,7 +217,8 @@ export function savePending(input: { operation: PendingKind; method: PendingMeth
   const replayable = bodyAllowed(input.operation, input.path, input.body);
   // Sin cuerpo (lleva motivo u otro texto): se guarda solo el importe cargado, si se puede leer, para el aviso de revisar.
   const amount = replayable ? null : loadedAmount(input.operation, input.body);
-  const record: PendingOperation = { operation: input.operation, method: input.method, path: input.path, ...(replayable ? { body: input.body } : {}), ...(amount && AMOUNT.test(amount) ? { amount } : {}), key, userId: input.userId, at: now.toISOString(), replayable };
+  const receivedOn = input.operation === 'receipt' && typeof input.body.receivedOn === 'string' && RECEIVED_ON.test(input.body.receivedOn) ? input.body.receivedOn : null;
+  const record: PendingOperation = { operation: input.operation, method: input.method, path: input.path, ...(replayable ? { body: input.body } : {}), ...(amount && AMOUNT.test(amount) ? { amount } : {}), ...(receivedOn ? { receivedOn } : {}), key, userId: input.userId, at: now.toISOString(), replayable };
   const store = storage(); if (!store) return false;
   try { store.setItem(STORAGE_PREFIX + input.operation, JSON.stringify(record)); return true; } catch { return false; }
 }
@@ -223,6 +233,18 @@ export function clearAllPending(): void {
   for (const operation of ['sale', 'payment', 'cancel', 'cash', 'receipt'] as const) clearPending(operation);
 }
 
+/**
+ * D-100 (Agus, 16/11): al iniciar sesión otra persona, el reintento de recepción de otro usuario se BORRA del
+ * almacenamiento (no basta con no mostrarlo): si era de administración, podía llevar costos de compra. Solo la recepción;
+ * los demás tipos siguen mostrando "es de otro usuario" hasta que se abre su pantalla.
+ */
+export function clearOtherUsersPending(currentUserId: string, operations: readonly PendingKind[] = ['receipt']): void {
+  for (const operation of operations) {
+    const pending = readPending(operation);
+    if (pending && pending.userId !== currentUserId) clearPending(operation);
+  }
+}
+
 /** Lee sin modificar lo válido. Un registro ilegible o con método/ruta ajenos a su tipo se descarta. */
 export function readPending(operation: PendingKind): PendingOperation | null {
   const store = storage(); if (!store) return null;
@@ -235,7 +257,8 @@ export function readPending(operation: PendingKind): PendingOperation | null {
       && typeof value.key === 'string' && KEY.test(value.key) && typeof value.userId === 'string' && USER_ID.test(value.userId)
       && typeof value.at === 'string' && typeof value.replayable === 'boolean'
       && (value.body === undefined || (typeof value.body === 'object' && value.body !== null && !Array.isArray(value.body)))
-      && (value.amount === undefined || (typeof value.amount === 'string' && AMOUNT.test(value.amount)));
+      && (value.amount === undefined || (typeof value.amount === 'string' && AMOUNT.test(value.amount)))
+      && (value.receivedOn === undefined || (operation === 'receipt' && typeof value.receivedOn === 'string' && RECEIVED_ON.test(value.receivedOn)));
     if (valid) return value as PendingOperation;
   } catch { /* Registro corrupto: se descarta abajo. */ }
   clearPending(operation);

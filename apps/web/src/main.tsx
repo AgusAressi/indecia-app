@@ -20,7 +20,7 @@ import './app-nav.css';
 import './modules.css';
 import './login.css';
 import { Brand } from './Brand';
-import { clearAllPending } from './pendingOperation';
+import { clearAllPending, clearOtherUsersPending } from './pendingOperation';
 
 const roleNames: Record<Role, string> = { SUPERADMIN: 'Superadministrador', ADMIN: 'Administrador', SELLER: 'Vendedor' };
 type Section = 'home' | 'users' | 'people' | 'products' | 'accounts' | 'cash' | 'sales' | 'collections' | 'purchases' | 'expenses' | 'discounts' | 'expiry' | 'receiving';
@@ -45,6 +45,11 @@ function App() {
     catch { setSidebarCollapsed(false); }
   }
 
+  // D-100: con cualquier sesión nueva (login, recarga con la sesión viva, refresco del usuario) se borra el reintento de
+  // recepción de otra persona. `authenticated` también lo hace antes de mostrar nada; esto cubre los caminos que no pasan
+  // por ahí (revisión de `seguridad`).
+  const sessionUserId = session?.user.id;
+  useEffect(() => { if (sessionUserId) clearOtherUsersPending(sessionUserId); }, [sessionUserId]);
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
@@ -66,6 +71,8 @@ function App() {
     }
   }
   function authenticated(data: Session) {
+    // D-100: el reintento de recepción de otra persona no queda en esta pestaña.
+    clearOtherUsersPending(data.user.id);
     setSession(data); setNotice(''); setPasswordOpen(false); setSection('home');
   }
   async function logout() {

@@ -1,7 +1,7 @@
 import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError } from '../src/api.ts';
-import { bodyAllowed, classifyPending, clearAllPending, clearPending, pendingFor, pendingSummary, readPending, replayPending, resumesOnMount, retryKeyAfter, routeAllowed, savePending, sendTracked } from '../src/pendingOperation.ts';
+import { bodyAllowed, classifyPending, clearAllPending, clearOtherUsersPending, clearPending, pendingFor, pendingSummary, readPending, replayPending, resumesOnMount, retryKeyAfter, routeAllowed, savePending, sendTracked } from '../src/pendingOperation.ts';
 
 /** sessionStorage falso en memoria (node no lo trae). */
 class FakeStorage {
@@ -433,11 +433,40 @@ test('D-96: sendTracked guarda la recepción ante 401 y la borra al confirmarse;
   assert.equal(readPending('receipt'), null, 'una respuesta definitiva no deja pendiente');
 });
 
-test('D-96: el aviso dice "Recepción de mercadería", cuántos productos y la hora; nunca el costo', () => {
+test('D-96 y D-101: el aviso dice "Recepción de mercadería", cuántos productos, la fecha de recepción y la hora; nunca el costo', () => {
   const body = { ...receiptBody(), lines: [{ skuId: '11', quantity: '3', unitCost: '1450.5' }, { skuId: '12', quantity: '1' }] };
   const text = pendingSummary({ operation: 'receipt', path: '/procurement/receipts', body, at: '2026-11-16T13:05:00.000Z' });
-  assert.equal(text, 'Recepción de mercadería · 2 productos · 16/11 10:05');
+  assert.equal(text, 'Recepción de mercadería · 2 productos · recibida el 16/11/2026 · 16/11 10:05');
   assert.equal(text.includes('1450'), false);
   const withoutBody = pendingSummary({ operation: 'receipt', path: '/procurement/receipts', at: '2026-11-16T13:05:00.000Z' });
   assert.equal(withoutBody, 'Recepción de mercadería · 16/11 10:05');
+});
+
+test('D-100: al iniciar sesión otra persona, el reintento de recepción ajeno se borra del sessionStorage (con costo incluido)', () => {
+  savePending({ operation: 'receipt', method: 'POST', path: '/procurement/receipts', body: { ...receiptBody(), lines: [{ skuId: '7', quantity: '2', unitCost: '850.5', expiresOn: '2026-12-01' }] }, userId: '5' });
+  assert.ok(store.getItem('indecia.pending.receipt')?.includes('850.5'), 'precondición: quedó guardado con el costo');
+  savePending({ operation: 'sale', method: 'POST', path: '/sales', body: saleBody(), userId: '5' });
+  clearOtherUsersPending('6');
+  assert.equal(store.getItem('indecia.pending.receipt'), null, 'se borra, no solo se oculta');
+  assert.equal([...store.data.values()].some(value => value.includes('850.5')), false, 'el costo no queda en ningún lado');
+  assert.notEqual(store.getItem('indecia.pending.sale'), null, 'los otros tipos no cambian');
+  // El mismo usuario lo conserva para reintentar.
+  savePending({ operation: 'receipt', method: 'POST', path: '/procurement/receipts', body: receiptBody(), userId: '5' });
+  clearOtherUsersPending('5');
+  assert.notEqual(store.getItem('indecia.pending.receipt'), null);
+});
+
+test('D-101: el aviso de la recepción muestra la fecha de recepción, con o sin cuerpo guardado, y nunca el costo', () => {
+  savePending({ operation: 'receipt', method: 'POST', path: '/procurement/receipts', body: { ...receiptBody(), receivedOn: '2026-11-15', lines: [{ skuId: '7', quantity: '2', unitCost: '850.5', expiresOn: '2026-12-01' }] }, userId: '5' });
+  const replayable = readPending('receipt')!;
+  assert.match(pendingSummary(replayable), /recibida el 15\/11\/2026/);
+  assert.equal(pendingSummary(replayable).includes('850'), false);
+  // Con motivo (fecha anterior) no se guarda el cuerpo, pero la fecha sí.
+  savePending({ operation: 'receipt', method: 'POST', path: '/procurement/receipts', body: { ...receiptBody(), receivedOn: '2026-11-15', reason: 'Llegó ayer' }, userId: '5' });
+  const check = readPending('receipt')!;
+  assert.equal(check.body, undefined); assert.equal(check.receivedOn, '2026-11-15');
+  assert.match(pendingSummary(check), /recibida el 15\/11\/2026/);
+  // Una fecha escrita a mano con otro formato descarta el registro.
+  store.setItem('indecia.pending.receipt', JSON.stringify({ ...check, receivedOn: '<b>hoy</b>' }));
+  assert.equal(readPending('receipt'), null);
 });
