@@ -169,3 +169,10 @@ export function reviewRunText(response: ReviewRunResponse, today: string): { ton
   if (last && last.result === 'RUNNING' && !last.stale) return { tone: 'warning', text: 'La revisión está corriendo en este momento. Actualizá en unos minutos.' };
   return { tone: 'warning', text: 'La revisión no corrió. Probá de nuevo en unos minutos.' };
 }
+
+/** D-120: la fecha de una tarea manual va desde hoy hasta un año adelante (mismo criterio que la API). */
+export function taskDateMax(today: string): string {
+  const [y, m, d] = today.split('-').map(Number) as [number, number, number];
+  const next = new Date(Date.UTC(y + 1, m - 1, d));
+  return next.getUTCMonth() === m - 1 ? next.toISOString().slice(0, 10) : new Date(Date.UTC(y + 1, m - 1, d - 1)).toISOString().slice(0, 10);
+}

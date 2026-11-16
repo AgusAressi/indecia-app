@@ -5,7 +5,7 @@ import { Alert, Badge, Button, ModuleHeader, TextInput, type TagColor } from './
 import { useAuditedChange } from './features/settings/useAuditedChange';
 import { sendChange, type AuditedChange } from './features/settings/discountSettingsApi';
 import { listTasks } from './features/tasks/tasksApi';
-import { doneText, lastPage, newTaskChange, taskDateText, taskDoneChange, taskLotRow, taskOriginText, TASKS_PAGE_SIZE, titleError, type Task, type TaskPage, type TaskStatus } from './features/tasks/tasks';
+import { doneText, lastPage, newTaskChange, taskDateText, taskDoneChange, taskLotRow, taskOriginText, TASKS_PAGE_SIZE, titleError, type Task, type TaskPage, type TaskStatus, taskDateMax } from './features/tasks/tasks';
 import { businessToday } from './features/sales/salesPresentation';
 import type { LotDateStatus } from './features/lots/lots';
 import './features/tasks/tasks.css';
@@ -128,7 +128,7 @@ export function Tasks({ session, onExpired }: Props) {
       <fieldset disabled={create.pending}>
         <div className="tasks-new-fields">
           <div className="tasks-new-title"><TextInput label="Qué hay que hacer" placeholder="Ej.: reponer la góndola de granolas" description="La lista la ven todos: no anotes datos de salud ni preferencias de clientes." maxLength={160} value={title} aria-invalid={!!create.error && !create.uncertain} aria-describedby={create.error ? 'tasks-new-error' : undefined} onChange={event => { setTitle(event.target.value); if (create.error) create.clear(); }} /></div>
-          <div className="tasks-new-date"><TextInput label="Fecha" type="date" required value={taskDate} onChange={event => setTaskDate(event.target.value)} /></div>
+          <div className="tasks-new-date"><TextInput label="Fecha" type="date" required min={today} max={taskDateMax(today)} description="Desde hoy hasta un año adelante." value={taskDate} onChange={event => setTaskDate(event.target.value)} /></div>
         </div>
       </fieldset>
       {create.error && <p className="tasks-error" id="tasks-new-error" role="alert"><CircleX size={16} aria-hidden="true" />{create.error}</p>}

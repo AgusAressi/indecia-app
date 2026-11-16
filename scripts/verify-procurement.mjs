@@ -21,7 +21,7 @@ const password=randomBytes(24).toString('hex');
 const key=()=>`purchase-${randomBytes(12).toString('hex')}`;
 const reason='Synthetic procurement integration verification';
 const actors={};
-const app=buildApp({checkDatabase:async()=>{},auth:{store:prismaAuthStore(db),publicOrigin:origin,secureCookies:false},people:prismaPeopleStore(db),treasury:prismaTreasuryStore(db),procurement:prismaProcurementStore(db)});
+const app=buildApp({checkDatabase:async()=>{},auth:{store:prismaAuthStore(db),publicOrigin:origin,secureCookies:false},people:prismaPeopleStore(db),treasury:prismaTreasuryStore(db),procurement:prismaProcurementStore(db),tasksDatabase:db});
 async function response(method,path,actor,body,headers={}) {
  return app.inject({method,url:path,remoteAddress:'127.65.66.67',headers:{origin,...(actor?{cookie:actor.cookie,'x-csrf-token':actor.csrfToken}:{}),...headers},...(body===undefined?{}:{payload:body})});
 }
@@ -213,6 +213,13 @@ try {
  assert.equal(reviews.filter(review => review.ran).length, 1, 'Solo una revisión corre');
  assert.equal(await db.scheduledRun.count({ where: { job: 'DAILY_REVIEW', result: 'OK' } }), 1);
  assert.deepEqual(await runDailyReview(db, reviewNow, true), { ran: false }, 'Con una OK de hoy, Reintentar no repite');
+ // D-118: "Reintentar" por HTTP (A y S) queda en la auditoría con quien lo tocó; la vendedora recibe 403.
+ await call('POST','/tasks/daily-review/run',actors.seller,undefined,403);
+ await call('POST','/tasks/daily-review/run',actors.admin,undefined);
+ assert.equal(await db.auditEvent.count({ where: { action: 'task.review.run', actorId: BigInt(actors.admin.user.id) } }), 1, 'Reintentar queda auditado con el autor');
+ // D-120: la fecha de una tarea manual va de hoy a un año adelante.
+ await call('POST','/tasks',actors.seller,{ title: 'Tarea con fecha pasada', taskDate: '2020-01-01', idempotencyKey: key() },400);
+ await call('POST','/tasks',actors.seller,{ title: 'Tarea de hoy', idempotencyKey: key() },201);
  await assertLotConsistency(db, 'verify-procurement.mjs');
  console.log('PASS: MySQL purchases/receipts/payables/expenses, no double stock/debt/cash, exact costs and quantities, linking, partial mixed payments, due agenda and ledger, reversed payments across closed cash shifts, compensating cancellation, concurrent settlement, rollback, historical supplier references, role/Origin/CSRF controls.');
 } finally {await app.close();await db.$disconnect();}

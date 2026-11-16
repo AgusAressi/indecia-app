@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import { dailyReviewScheduler, expiryTaskTitle, localHour, pickLotsToNotify, runDailyReview, shouldRun, STALE_RUNNING_MS, type LotToReview } from '../src/inventory/daily-review.js';
-import { createTask, listTasks, markTaskDone } from '../src/tasks.js';
+import { createTask, listTasks, markTaskDone, taskDateLimit } from '../src/tasks.js';
 import { createDatabase } from '../src/database.js';
 import { buildApp } from '../src/app.js';
 import type { AuthStore } from '../src/auth/store.js';
@@ -23,6 +23,12 @@ test('D-115: reloj simulado: antes de las 6:00 de Córdoba no corre; después co
   // "Reintentar" no espera a las 6:00, pero no repite una OK.
   assert.equal(shouldRun(at('2026-11-16T08:00:00Z'), null, true), true);
   assert.equal(shouldRun(at('2026-11-16T10:00:00Z'), { result: 'OK', startedAt: at('2026-11-16T09:00:00Z') }, true), false);
+});
+
+test('D-120: la fecha de una tarea manual va de hoy a un año adelante (el 29/2 pasa al 28/2)', () => {
+  assert.equal(taskDateLimit('2026-11-16'), '2027-11-16');
+  assert.equal(taskDateLimit('2028-02-29'), '2029-02-28');
+  assert.equal(taskDateLimit('2026-12-31'), '2027-12-31');
 });
 
 test('D-115: una ejecución en RUNNING se respeta 15 minutos; después se considera caída y se puede volver a correr', () => {
@@ -57,6 +63,7 @@ test('CA-VTO-06 / D-114: elige los lotes con saldo y fecha, no avisados, en "ven
     lot(8, '2026-11-17', { alreadyNotified: true }), // ya avisado
     lot(9, '2026-11-10'), // vencido y nunca avisado (D-114)
     lot(10, '2026-11-17', { nearDays: null }), // "no vence" (D-87): sin umbral, no avisa
+    lot(11, '2026-11-01', { nearDays: null }), // D-119: "no vence" con fecha pasada, tampoco
   ], '2026-11-16');
   assert.deepEqual(picked.map(p => [Number(p.lotId), p.dateStatus]), [[1, 'NEAR'], [2, 'NEAR'], [3, 'NEAR'], [4, 'NEAR'], [9, 'EXPIRED']]);
   assert.equal(expiryTaskTitle(1), 'Revisar 1 lote por vencer');

@@ -40,7 +40,8 @@ export interface LotToReview { lotId: bigint; expiresOn: string | null; nearDays
 export function pickLotsToNotify(lots: LotToReview[], today: string): { lotId: bigint; dateStatus: 'NEAR' | 'EXPIRED' }[] {
   const picked: { lotId: bigint; dateStatus: 'NEAR' | 'EXPIRED' }[] = [];
   for (const lot of lots) {
-    if (!lot.balancePositive || lot.alreadyNotified || lot.expiresOn === null) continue;
+    // D-119: un producto "no vence" (sin umbral) no avisa, aunque el lote tenga una fecha ya pasada.
+    if (!lot.balancePositive || lot.alreadyNotified || lot.expiresOn === null || lot.nearDays === null) continue;
     const status = dateStatus(lot.expiresOn, today, lot.nearDays);
     if (status === 'NEAR' || status === 'EXPIRED') picked.push({ lotId: lot.lotId, dateStatus: status });
   }
