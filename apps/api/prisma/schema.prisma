@@ -240,7 +240,12 @@ model Lot {
   createdAt DateTime @default(now()) @db.DateTime(6)
   supplierCode String? @db.VarChar(191)
   expiresOn DateTime? @db.Date
+  /// F2.2 (D-91): texto con CHECK en ('RECEIPT', 'OPENING').
   origin String @db.VarChar(40)
+  /// F2.2 (`05` LOTE.fecha_recepcion): fecha comercial de la recepción; base de los días de heladera.
+  receivedOn DateTime? @db.Date
+  /// F2.2 (RF-VTO-02, RT-26): lote interno `INT-AAAAMMDD-NNNNNN` cuando el envase no trae código.
+  internalCode String? @unique @db.VarChar(40)
   skuId BigInt @db.UnsignedBigInt
   sku Sku @relation("Lot_sku", fields: [skuId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([skuId])

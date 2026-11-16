@@ -11,7 +11,7 @@ function fixture() {
   const actor = { id: 1n, role: { code: 'ADMIN' as const } };
   const user = { id: 1n, active: true, mustChangePassword: false, role: { code: 'ADMIN' } };
   const supplier = { id: 20n, personId: 21n, active: true, person: { id: 21n, name: 'Proveedor', active: true, deletedAt: null as Date | null } };
-  const sku = { id: 30n, code: 'KG-30', unit: 'KG', active: true, deletedAt: null, tracksStock: true, sourceStock: decimal('10.123456'), sourceCost: decimal('12.345678'), product: { name: 'Granel', active: true } };
+  const sku = { id: 30n, code: 'KG-30', unit: 'KG', active: true, deletedAt: null, tracksStock: true, sourceStock: decimal('10.123456'), sourceCost: decimal('12.345678'), product: { name: 'Granel', active: true, expiryType: 'NONE', nearExpiryDays: null, category: null } }; // F2.2: "no vence", así la fecha puede faltar (CA-VTO-02b).
   const documents = new Map<bigint, any>([[100n, { id: 100n, supplierId: 20n, reference: 'FC-100', cancelledAt: null }], [101n, { id: 101n, supplierId: 99n, reference: 'FC-101', cancelledAt: null }]]);
   const receipts: any[] = [], lines: any[] = [], lots: any[] = [], movements: any[] = [], audits: any[] = [];
   const operations = new Map<string, any>(); let opKey = '';
@@ -28,7 +28,7 @@ function fixture() {
       async findUnique({ where }: any) { return read(where.id); }, async findUniqueOrThrow({ where }: any) { const row = read(where.id); assert(row); return row; },
       async update({ where, data }: any) { const row = receipts.find(r => r.id === where.id); Object.assign(row, data); return row; },
     },
-    receiptLine: { async create({ data }: any) { const row = { id: BigInt(lines.length + 1), ...data }; lines.push(row); return row; } }, lot: { async create({ data }: any) { const row = { id: BigInt(lots.length + 1), ...data }; lots.push(row); return row; } },
+    receiptLine: { async create({ data }: any) { const row = { id: BigInt(lines.length + 1), ...data }; lines.push(row); return row; } }, lot: { async create({ data }: any) { const row = { id: BigInt(lots.length + 1), ...data }; lots.push(row); return row; }, async update({ where, data }: any) { const row = lots.find(lot => lot.id === where.id); Object.assign(row, data); return row; } },
     warehouse: { async findUniqueOrThrow() { return { id: 40n }; } },
     stockMovement: { async create({ data }: any) { const row = { id: BigInt(movements.length + 1), ...data }; movements.push(row); return row; }, async findMany({ where }: any) { return movements.filter(m => lines.some(line => line.id === m.receiptLineId && line.receiptId === where.receiptLine.receiptId)); } },
     auditEvent: { async create({ data }: any) { audits.push(data); } },
@@ -45,7 +45,7 @@ test('receipt quantity and acquisition cost keep exact precision and reject coer
 test('physical receipt creates stock once, preserves source balances/costs and records unknown expiry explicitly', async () => {
   const f = fixture(); const result = await createReceipt(f.db, input, f.actor); assert.deepEqual(await createReceipt(f.db, input, f.actor), result);
   assert.equal(f.receipts.length, 1); assert.equal(f.lines.length, 1); assert.equal(f.movements.length, 1); assert.equal(f.movements[0].quantity.toString(), '0.125');
-  assert.equal(f.lots[0].expiresOn, null); assert.equal(f.lots[0].supplierCode, null); assert.equal(result.receipt.lines[0]!.unitCost, '123.456789');
+  assert.equal(f.lots[0].expiresOn, null); assert.equal(f.lots[0].supplierCode, null); assert.equal(f.lots[0].internalCode, `INT-${input.receivedOn.replaceAll('-', '')}-000001`); assert.equal(result.receipt.lines[0]!.unitCost, '123.456789');
   assert.equal(f.sku.sourceStock.toString(), '10.123456'); assert.equal(f.sku.sourceCost.toString(), '12.345678'); assert.equal(f.audits[0].changes.stockOnly, true);
   await assert.rejects(createReceipt(f.db, { ...input, idempotencyKey: 'receipt-another-key' }, f.actor), code('RECEIPT_REFERENCE_USED'));
 });
