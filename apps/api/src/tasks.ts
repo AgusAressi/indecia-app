@@ -52,12 +52,21 @@ export async function listTasks(db: Db, query: TaskQuery) {
   };
 }
 
+/** D-120: la fecha máxima de una tarea manual: el mismo día, un año después (el 29/2 pasa al 28/2). */
+export function taskDateLimit(today: string): string {
+  const [y, m, d] = today.split('-').map(Number) as [number, number, number];
+  const next = new Date(Date.UTC(y + 1, m - 1, d));
+  return next.getUTCMonth() === m - 1 ? next.toISOString().slice(0, 10) : new Date(Date.UTC(y + 1, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+
 export async function createTask(db: Db, input: TaskInput, actor: Actor) {
   const title = typeof input.title === 'string' ? input.title.trim() : '';
   if (title.length < 3 || title.length > 160) fail(400, 'INVALID_TITLE', 'Escribí la tarea en 3 a 160 caracteres.');
   const today = businessDate();
   const taskDate = input.taskDate ?? today;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(taskDate) || new Date(`${taskDate}T00:00:00Z`).toISOString().slice(0, 10) !== taskDate) fail(400, 'INVALID_DATE', 'Ingresá una fecha válida.');
+  // D-120: desde hoy hasta un año adelante (fecha del local).
+  if (taskDate < today || taskDate > taskDateLimit(today)) fail(400, 'INVALID_DATE', 'La fecha de la tarea va desde hoy hasta un año adelante.');
   const assignedToId = input.assignedToId ? idOf(input.assignedToId) : null;
   // Asignar a otra persona es de A y S (`seguridad`): así la vendedora no puede sondear qué cuentas existen. D-114 no asigna por defecto.
   if (assignedToId !== null && actor.role.code === 'SELLER') fail(403, 'ASSIGN_NOT_ALLOWED', 'Asignar tareas a otra persona lo hace la administración.');
@@ -123,8 +132,12 @@ export function registerTasks(app: FastifyInstance, { db, currentUser }: Options
   // "Reintentar" (A y S): corre la de hoy si no está OK (o si quedó caída, D-115). Es idempotente por ScheduledRun.
   app.post('/tasks/daily-review/run', { config: { permission: 'tasks.review' } }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
-    if (!actorOf(request, reply)) return;
-    const result = await runDailyReview(db, new Date(), true);
+    const actor = actorOf(request, reply); if (!actor) return;
+    // D-118: "Reintentar" queda en la auditoría con quien lo tocó (sin datos: solo si corrió y cómo terminó), también si
+    // la revisión tira un error inesperado (`revisor`).
+    let result: Awaited<ReturnType<typeof runDailyReview>> | null = null;
+    try { result = await runDailyReview(db, new Date(), true); }
+    finally { await db.auditEvent.create({ data: { actorId: actor.id, action: 'task.review.run', entity: 'ScheduledRun', entityId: businessDate(), changes: { ran: result?.ran ?? false, result: result ? result.result ?? null : 'ERROR' } } }); }
     return { ...result, lastRun: await lastDailyReview(db) };
   });
 }

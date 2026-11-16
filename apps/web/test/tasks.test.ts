@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canReviewTasks, canUseTasks, doneText, lastPage, localDateTime, newTaskChange, pendingCountText, reviewProblem, reviewProblemText, reviewRunText, showReviewNotice, taskDateText, taskDoneChange, taskLotRow, taskOriginText, titleError, type LastReview, type ReviewStatus, type TaskLot } from '../src/features/tasks/tasks.ts';
+import { canReviewTasks, canUseTasks, doneText, lastPage, localDateTime, newTaskChange, pendingCountText, reviewProblem, reviewProblemText, reviewRunText, showReviewNotice, taskDateText, taskDoneChange, taskLotRow, taskOriginText, titleError, type LastReview, type ReviewStatus, type TaskLot, taskDateMax } from '../src/features/tasks/tasks.ts';
 
 // Datos ficticios. Qué lotes entran, su estado y quién hizo la tarea lo decide la API (F2.4); la web solo lo muestra.
 const ADMIN = ['tasks.use', 'tasks.review', 'inventory.read'];
@@ -130,4 +130,10 @@ test('textos del aviso y del resultado de "Reintentar"', () => {
   assert.equal(reviewRunText({ ran: true, result: 'FAILED', detail: { error: 'P2034' }, lastRun: run({ result: 'FAILED' }) }, today).tone, 'danger');
   assert.equal(reviewRunText({ ran: false, lastRun: run() }, today).text, 'La revisión de hoy ya estaba completa.');
   assert.equal(reviewRunText({ ran: false, lastRun: run({ result: 'RUNNING', stale: false }) }, today).tone, 'warning');
+});
+
+test('D-120: la fecha máxima de una tarea es un año adelante, igual que en la API (el 29/2 pasa al 28/2)', () => {
+  assert.equal(taskDateMax('2026-11-16'), '2027-11-16');
+  assert.equal(taskDateMax('2028-02-29'), '2029-02-28');
+  assert.equal(taskDateMax('2026-12-31'), '2027-12-31');
 });
