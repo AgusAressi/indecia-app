@@ -33,6 +33,11 @@ test('RF-VEN-05 / M-03: si no alcanza, el resto sale sin lote con NO_STOCK (no s
   assert.deepEqual(plain(planFefo([lot(1, null, '0'), lot(2, null, '-1')], D(1), '2026-11-01', 7)), [[null, '1', 'NO_STOCK']], 'lotes sin saldo no entran');
 });
 
+test('D-109: sin apertura propia, el faltante se registra igual pero sin el aviso NO_STOCK', () => {
+  assert.deepEqual(plain(planFefo([lot(1, null, '1')], D(3), '2026-11-01', 7, false)), [[1, '1', null], [null, '2', null]]);
+  assert.deepEqual(plain(planFefo([], D(1), '2026-11-01', 7, true)), [[null, '1', 'NO_STOCK']]);
+});
+
 test('RF-VTO-09 / RN-VTO-03: advierte vencido o vence pronto según la fecha del comprobante, sin bloquear; sin fecha, nada', () => {
   assert.deepEqual(plain(planFefo([lot(1, '2026-10-31', '1'), lot(2, '2026-11-05', '1'), lot(3, '2026-12-31', '1')], D(3), '2026-11-01', 7)), [[1, '1', 'EXPIRED'], [2, '1', 'NEAR'], [3, '1', null]]);
   assert.equal(lotWarning(null, '2026-11-01', 7), null);
@@ -67,6 +72,9 @@ test('MySQL: FEFO al vender, anulación al mismo lote, lote dado de baja, apertu
       const supplier = await tx.supplier.create({ data: { person: { create: { name: `${marker} proveedor` } } } });
       const cat = await tx.category.create({ data: { name: `${marker} rubro`, expiryType: 'SHORT', nearExpiryDays: 7 } });
       const sku = await tx.sku.create({ data: { code: marker, unit: 'UNIT', tracksStock: true, sourceStock: '0', product: { create: { name: 'Yogur ficticio', categoryId: cat.id } }, basePrice_sku: { create: { amount: '100', validFrom: new Date(Date.now() - 60000) } } } });
+      // D-109: el producto principal tiene apertura (en 0), así su faltante avisa NO_STOCK.
+      const warehouse = await tx.warehouse.upsert({ where: { name: 'Depósito principal' }, create: { name: 'Depósito principal' }, update: {} });
+      await openStock(tx, { skuId: sku.id, quantity: '0', cutoff: new Date(Date.now() - 60000), sourceKey: `${marker}:zero`, warehouseId: warehouse.id });
       const scoped = new Proxy(tx, { get: (target, key) => key === '$transaction' ? (fn: ((client: typeof tx) => unknown) | Promise<unknown>[]) => Array.isArray(fn) ? Promise.all(fn) : fn(tx) : (target as never)[key] }) as unknown as PrismaClient;
       const today = businessDate(), plus = (days: number) => new Date(new Date(`${today}T12:00:00Z`).getTime() + days * 86_400_000).toISOString().slice(0, 10);
       const balances = async () => Object.fromEntries((await tx.lot.findMany({ where: { skuId: sku.id }, orderBy: { id: 'asc' } })).map(l => [String(l.id), l.actionState]));
@@ -128,7 +136,6 @@ test('MySQL: FEFO al vender, anulación al mismo lote, lote dado de baja, apertu
 
       // D-102: apertura idempotente; con 0 queda inicializado sin lote.
       const sku2 = await tx.sku.create({ data: { code: `${marker}-2`, unit: 'KG', tracksStock: true, sourceStock: '99.12345', product: { create: { name: 'Granel ficticio' } } } });
-      const warehouse = await tx.warehouse.findUniqueOrThrow({ where: { name: 'Depósito principal' } });
       const open = await openStock(tx, { skuId: sku2.id, quantity: '2.5', cutoff: new Date(), sourceKey: `${marker}:open`, warehouseId: warehouse.id });
       assert.equal(open.created, true);
       assert.deepEqual(await openStock(tx, { skuId: sku2.id, quantity: '2.5', cutoff: new Date(), sourceKey: `${marker}:open`, warehouseId: warehouse.id }), { ...open, created: false });
@@ -137,7 +144,7 @@ test('MySQL: FEFO al vender, anulación al mismo lote, lote dado de baja, apertu
       // Desde la apertura, sourceStock deja de sumarse (D-103): el stock es 2,5, no 99,12345 + 2,5.
       assert.equal((await stockOf(tx, [{ id: sku2.id, sourceStock: D('99.12345') }])).get(String(sku2.id))!.toString(), '2.5');
       const zero = await openStock(tx, { skuId: sku.id, quantity: '0', cutoff: new Date(), sourceKey: `${marker}:zero`, warehouseId: warehouse.id });
-      assert.equal(zero.lotId, null);
+      assert.equal(zero.lotId, null); assert.equal(zero.created, false);
 
       // `seguridad` B-1: la vendedora no ve los lotes de un producto deshabilitado; administración sí.
       const products = prismaProductsStore(scoped);
@@ -158,6 +165,13 @@ test('MySQL: FEFO al vender, anulación al mismo lote, lote dado de baja, apertu
       assert.deepEqual([backC.lotId, String(backC.sourceLotId), backC.warning], [null, String(lotC), 'RETURNED_TO_WRITTEN_OFF']);
       assert.equal((await stockOf(tx, [{ id: sku3.id, sourceStock: D(0) }])).get(String(sku3.id))!.toString(), '0', 'el total del SKU queda exacto');
 
+      // D-109: un producto sin apertura propia vende con faltante sin lote, pero sin el aviso, ni en la vista previa ni en el movimiento.
+      const bodyN = { customerId: String(customer.id), lines: [{ skuId: String(sku3.id), quantity: '5' }], payments: [] };
+      const quoteN: any = await store.quote(bodyN, A);
+      assert.deepEqual(quoteN.lines[0].lotWarnings, []);
+      const saleN: any = await store.confirm({ ...bodyN, shiftId: String(shift.id), idempotencyKey: `${marker}-sn`, quoteHash: quoteN.quoteHash }, A);
+      const shortN = await tx.stockMovement.findFirstOrThrow({ where: { saleLine: { saleId: BigInt(saleN.sale.id) }, lotId: null } });
+      assert.deepEqual([shortN.quantity.toString(), shortN.warning], ['-5', null]);
       // Consistencia (D-104): EXHAUSTED ⇒ saldo 0; ACTIVE ⇒ saldo > 0; ningún lote negativo.
       for (const l of await tx.lot.findMany({ where: { skuId: { in: [sku.id, sku2.id, sku3.id] } } })) {
         const sum = D(await lotSum(l.id));

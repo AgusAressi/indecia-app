@@ -6,7 +6,7 @@ import { cancelSale, reversePayment } from './corrections.js';
 import { runOperation, lockAccounts, assertInitializedAccount } from '../treasury/operation.js';
 import { CommerceError, amount, bad, businessDate, resolvePayments, saleBusinessDate, saleDateRule, registeredToday, calculateQuote, cents, id, percent, exactProduct, type PricedSku } from './calculation.js';
 import { discountConfig, SELLER_MAX_DISCOUNT } from './discount-config.js';
-import { activeLots, allocateFefo, fefoCompare, nearDaysBySku, planFefo, stockBase, stockOf } from '../inventory/stock.js';
+import { activeLots, allocateFefo, fefoCompare, nearDaysBySku, planFefo, skusWithOpening, stockBase, stockOf } from '../inventory/stock.js';
 import { isRole, type RoleCode } from '../auth/policy.js';
 import type { Actor, CommerceStore, SaleInput, ComponentInput, Quote, PaymentInput } from './types.js';
 type Tx=Prisma.TransactionClient;
@@ -45,12 +45,14 @@ async function quoteData(tx:Tx,input:SaleInput,role:RoleCode,dateRule=saleDateRu
  // F2.3 (RF-VTO-09): vista previa de las advertencias del FEFO. Es informativa (fuera del quoteHash): la confirmación
  // recalcula con el SKU bloqueado.
  const tracked=new Set(skus.filter(s=>s.tracksStock).map(s=>String(s.id)));const nearDays=await nearDaysBySku(tx,skus.filter(s=>s.tracksStock).map(s=>s.id));
+ // D-109: sin apertura propia, no se avisa "no alcanza el stock de los lotes".
+ const opened=await skusWithOpening(tx,skus.filter(s=>s.tracksStock).map(s=>s.id));
  const pending=new Map<string,Prisma.Decimal>();
  const lines=[];for(const line of quote.lines){if(!tracked.has(line.skuId)){lines.push({...line,lotWarnings:[] as string[]});continue;}
   const before=pending.get(line.skuId)??new Prisma.Decimal(0);const lots=(await activeLots(tx,id(line.skuId))).map(l=>({...l}));
   // Varios renglones del mismo producto: se descuenta lo ya asignado a los anteriores, en orden FEFO.
   let used=before;for(const lot of [...lots].sort(fefoCompare)){const take=Prisma.Decimal.min(lot.balance,used);lot.balance=lot.balance.minus(take);used=used.minus(take);}
-  const plan=planFefo(lots,new Prisma.Decimal(line.quantity),date,nearDays.get(line.skuId)??null);pending.set(line.skuId,before.plus(line.quantity));
+  const plan=planFefo(lots,new Prisma.Decimal(line.quantity),date,nearDays.get(line.skuId)??null,opened.has(line.skuId));pending.set(line.skuId,before.plus(line.quantity));
   lines.push({...line,lotWarnings:[...new Set(plan.map(take=>take.warning).filter((w):w is NonNullable<typeof w>=>w!==null))]});}
  return {...quote,lines};
 }
@@ -122,10 +124,10 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
   const sale=await tx.sale.create({data:{number:ticketNumber(sequence.lastValue),businessDate:dateValue(saleBusinessDate(input.businessDate)),status:'CONFIRMED',currency:'ARS',subtotal:new Prisma.Decimal(quote.subtotal),roundingAdjustment:new Prisma.Decimal(quote.roundingAdjustment),total:new Prisma.Decimal(quote.total),idempotencyKey:ctx.operationKey,requestHash:input.quoteHash,customerId:input.customerId?id(input.customerId):null,sellerId:ctx.actor.id,shiftId:shift.id}});
   await tx.$executeRaw`INSERT INTO Warehouse (name) VALUES ('Depósito principal') ON DUPLICATE KEY UPDATE id=id`;
   const warehouse=await tx.warehouse.findUniqueOrThrow({where:{name:'Depósito principal'}});
-  const fefoNearDays=await nearDaysBySku(tx,skuIds);
+  const fefoNearDays=await nearDaysBySku(tx,skuIds),fefoOpened=await skusWithOpening(tx,skuIds);
   for(let position=0;position<quote.lines.length;position++){const l=quote.lines[position]!;const line=await tx.saleLine.create({data:{saleId:sale.id,position,skuId:id(l.skuId),nameSnapshot:l.name,unitSnapshot:l.unit,quantity:new Prisma.Decimal(l.quantity),unitPrice:new Prisma.Decimal(l.unitPrice),netAmount:new Prisma.Decimal(l.netAmount)}});if(new Prisma.Decimal(l.discountPercent).gt(0))await tx.priceAdjustment.create({data:{lineId:line.id,authorId:ctx.actor.id,kind:'DISCOUNT',percent:new Prisma.Decimal(l.discountPercent),baseAmount:exactProduct(l.quantity,l.unitPrice),amount:new Prisma.Decimal(l.discountAmount),ruleSnapshot:{source:l.discountSource,percent:l.discountPercent,...(l.discountSource==='CASH_POLICY'&&quote.paymentMethodRule?{ruleId:quote.paymentMethodRule.ruleId}:{})},reason:adjustmentReason(l.discountSource,input)}});const sku=await tx.sku.findUniqueOrThrow({where:{id:id(l.skuId)},select:{tracksStock:true}});
   // F2.3 (RF-VTO-08/09, M-03): FEFO por lote, con el SKU ya bloqueado (orden de bloqueo en inventory/stock.ts).
-  if(sku.tracksStock)await allocateFefo(tx,{skuId:id(l.skuId),warehouseId:warehouse.id,quantity:new Prisma.Decimal(l.quantity),saleDate:dateRule.date,nearDays:fefoNearDays.get(l.skuId)??null,originKey:`sale:${sale.id}:line:${line.id}`,saleLineId:line.id,postedAt:new Date()});}
+  if(sku.tracksStock)await allocateFefo(tx,{skuId:id(l.skuId),warehouseId:warehouse.id,quantity:new Prisma.Decimal(l.quantity),saleDate:dateRule.date,nearDays:fefoNearDays.get(l.skuId)??null,originKey:`sale:${sale.id}:line:${line.id}`,saleLineId:line.id,postedAt:new Date(),hasOpening:fefoOpened.has(l.skuId)});}
   const collectible=await tx.collectible.create({data:{saleId:sale.id,customerId:input.customerId?id(input.customerId):null,amount:new Prisma.Decimal(quote.total),currency:'ARS'}});
   const payment=input.payments.length?await postPayment(tx,{customerId:input.customerId,shiftId:input.shiftId,components:payments,allocations:[{collectibleId:String(collectible.id),amount:quote.paid}]},ctx.actor,`${ctx.operationKey}:payment`):null;
   await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'sale.confirmed',entity:'Sale',entityId:String(sale.id),changes:{businessDate:sale.businessDate.toISOString().slice(0,10),registeredAt:sale.createdAt.toISOString(),saleDiscountPercent:input.saleDiscountPercent??'0',total:quote.total,negativeStock:quote.lines.some(l=>l.negativeStock),...(input.sendTicketEmail===true?{ticketEmailRequested:true}:{}),...(dateRule.backdated?{businessDateReason:input.businessDateReason!.trim()}:{}),...(input.discountReason!==undefined&&(Number(input.saleDiscountPercent??'0')>0||input.lines.some(l=>Number(l.manualDiscountPercent??'0')>0))?{discountReason:input.discountReason.trim(),manualDiscountRequested:{sale:input.saleDiscountPercent??'0',lines:input.lines.map(l=>l.manualDiscountPercent??'0')}}:{}),...(quote.paymentMethodRule&&quote.cashDiscountEligible?{paymentMethodRule:{id:quote.paymentMethodRule.ruleId,percent:quote.paymentMethodRule.percent}}:{})}}});
