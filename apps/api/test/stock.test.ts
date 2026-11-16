@@ -33,7 +33,7 @@ test('RF-VEN-05 / M-03: si no alcanza, el resto sale sin lote con NO_STOCK (no s
   assert.deepEqual(plain(planFefo([lot(1, null, '0'), lot(2, null, '-1')], D(1), '2026-11-01', 7)), [[null, '1', 'NO_STOCK']], 'lotes sin saldo no entran');
 });
 
-test('D-109: sin apertura propia, el faltante se registra igual pero sin el aviso NO_STOCK', () => {
+test('D-109/D-112: sin base de stock (ni apertura ni lote recibido), el faltante se registra igual pero sin el aviso NO_STOCK', () => {
   assert.deepEqual(plain(planFefo([lot(1, null, '1')], D(3), '2026-11-01', 7, false)), [[1, '1', null], [null, '2', null]]);
   assert.deepEqual(plain(planFefo([], D(1), '2026-11-01', 7, true)), [[null, '1', 'NO_STOCK']]);
 });
@@ -165,15 +165,21 @@ test('MySQL: FEFO al vender, anulación al mismo lote, lote dado de baja, apertu
       assert.deepEqual([backC.lotId, String(backC.sourceLotId), backC.warning], [null, String(lotC), 'RETURNED_TO_WRITTEN_OFF']);
       assert.equal((await stockOf(tx, [{ id: sku3.id, sourceStock: D(0) }])).get(String(sku3.id))!.toString(), '0', 'el total del SKU queda exacto');
 
-      // D-109: un producto sin apertura propia vende con faltante sin lote, pero sin el aviso, ni en la vista previa ni en el movimiento.
-      const bodyN = { customerId: String(customer.id), lines: [{ skuId: String(sku3.id), quantity: '5' }], payments: [] };
-      const quoteN: any = await store.quote(bodyN, A);
-      assert.deepEqual(quoteN.lines[0].lotWarnings, []);
-      const saleN: any = await store.confirm({ ...bodyN, shiftId: String(shift.id), idempotencyKey: `${marker}-sn`, quoteHash: quoteN.quoteHash }, A);
-      const shortN = await tx.stockMovement.findFirstOrThrow({ where: { saleLine: { saleId: BigInt(saleN.sale.id) }, lotId: null } });
-      assert.deepEqual([shortN.quantity.toString(), shortN.warning], ['-5', null]);
+      // D-109/D-112: un producto sin ninguna base de stock (ni apertura ni lote recibido) vende con faltante sin lote, sin el
+      // aviso, ni en la vista previa ni en el movimiento.
+      const sku4 = await tx.sku.create({ data: { code: `${marker}-4`, unit: 'UNIT', tracksStock: true, sourceStock: '0', product: { create: { name: 'Producto nuevo ficticio', categoryId: cat.id } }, basePrice_sku: { create: { amount: '100', validFrom: new Date(Date.now() - 60000) } } } });
+      const sellShort = async (skuId: bigint, key: string) => {
+        const body = { customerId: String(customer.id), lines: [{ skuId: String(skuId), quantity: '5' }], payments: [] };
+        const quote: any = await store.quote(body, A);
+        const sale: any = await store.confirm({ ...body, shiftId: String(shift.id), idempotencyKey: key, quoteHash: quote.quoteHash }, A);
+        const short = await tx.stockMovement.findFirstOrThrow({ where: { saleLine: { saleId: BigInt(sale.sale.id) }, lotId: null } });
+        return { preview: quote.lines[0].lotWarnings, warning: short.warning, quantity: short.quantity.toString() };
+      };
+      assert.deepEqual(await sellShort(sku4.id, `${marker}-sn`), { preview: [], warning: null, quantity: '-5' });
+      // D-112: con al menos un lote recibido (aunque esté agotado), el faltante sí avisa.
+      assert.deepEqual(await sellShort(sku3.id, `${marker}-s3n`), { preview: ['NO_STOCK'], warning: 'NO_STOCK', quantity: '-5' });
       // Consistencia (D-104): EXHAUSTED ⇒ saldo 0; ACTIVE ⇒ saldo > 0; ningún lote negativo.
-      for (const l of await tx.lot.findMany({ where: { skuId: { in: [sku.id, sku2.id, sku3.id] } } })) {
+      for (const l of await tx.lot.findMany({ where: { skuId: { in: [sku.id, sku2.id, sku3.id, sku4.id] } } })) {
         const sum = D(await lotSum(l.id));
         assert.ok(!sum.lt(0), `lote ${l.id} negativo`);
         if (l.actionState === 'EXHAUSTED') assert.ok(sum.isZero(), `lote ${l.id} agotado con saldo`);

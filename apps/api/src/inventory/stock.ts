@@ -91,11 +91,17 @@ export async function syncLotState(tx: Tx, lotId: bigint): Promise<void> {
   if (next !== lot.actionState) await tx.lot.update({ where: { id: lotId }, data: { actionState: next } });
 }
 
-/** D-109: SKU que tienen apertura propia (al menos una línea del conteo, D-111). */
-export async function skusWithOpening(tx: Tx, skuIds: bigint[]): Promise<Set<string>> {
+/**
+ * D-109 y D-112: SKU con base de stock, es decir, con apertura propia (al menos una línea del conteo, D-111) o con al
+ * menos un lote recibido. Solo los que no tienen ninguna base quedan sin el aviso NO_STOCK.
+ */
+export async function skusWithStockBase(tx: Tx, skuIds: bigint[]): Promise<Set<string>> {
   if (!skuIds.length) return new Set();
-  const rows = await tx.stockOpening.findMany({ where: { skuId: { in: skuIds } }, select: { skuId: true }, distinct: ['skuId'] });
-  return new Set(rows.map(row => String(row.skuId)));
+  const [openings, lots] = await Promise.all([
+    tx.stockOpening.findMany({ where: { skuId: { in: skuIds } }, select: { skuId: true }, distinct: ['skuId'] }),
+    tx.lot.findMany({ where: { skuId: { in: skuIds }, origin: 'RECEIPT' }, select: { skuId: true }, distinct: ['skuId'] }),
+  ]);
+  return new Set([...openings, ...lots].map(row => String(row.skuId)));
 }
 
 /** Umbral de "vence pronto" que vale para cada SKU (F2.1). null = "no vence" (D-87). */

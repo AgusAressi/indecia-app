@@ -1,0 +1,84 @@
+@layer components {
+  /* F2.4 · Tareas y recuadro de tareas del inicio. Tokens de theme.css; solo tema claro. La vendedora recorre el local con
+     el celular: a 375 px nada desborda, los campos pasan a 16 px (regla global de theme.css) y los botones miden 44 px. */
+  .tasks { font-family:var(--font-inter); font-size:var(--text-base); line-height:1.5; color:var(--color-gray-12); }
+  .tasks-filter { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 18px; }
+  .tasks-filter [aria-pressed="true"] { background:var(--color-ink); border-color:var(--color-ink); color:white; }
+  .tasks-filter [aria-pressed="true"]:hover:not(:disabled) { background:var(--color-accent); }
+  .tasks-notice:focus { outline:none; box-shadow:var(--ring); }
+
+  /* Nueva tarea */
+  .tasks-new { background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-lg); box-shadow:var(--shadow-soft); padding:16px 20px; margin:0 0 18px; }
+  .tasks .tasks-new h2 { margin:0 0 12px; font-size:15px; }
+  .tasks-new fieldset { margin:0; padding:0; border:0; min-width:0; }
+  .tasks-new-fields { display:grid; grid-template-columns:minmax(0,1fr) 180px; gap:12px 16px; align-items:start; }
+  .tasks-new-actions { display:flex; justify-content:flex-end; margin-top:12px; }
+  .tasks-error { display:flex; align-items:flex-start; gap:6px; margin:10px 0 0; color:var(--color-tag-red); font-size:var(--text-md); }
+  .tasks-error svg { flex-shrink:0; margin-top:2px; }
+  .tasks-new .ui-input[aria-invalid="true"] { border-color:var(--color-tag-red); background:var(--color-tag-red-bg); }
+
+  /* Lista */
+  .tasks-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:12px; }
+  .tasks-card { display:flex; flex-direction:column; gap:12px; background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-lg); box-shadow:var(--shadow-soft); padding:16px 20px; min-width:0; }
+  .tasks-card .ui-skeleton { height:14px; }
+  .tasks-skeleton-short { width:40% !important; }
+  .tasks-card-done { background:var(--color-surface-2); }
+  .tasks-card-head { display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .tasks-card h3 { margin:0; font-size:15px; font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
+  .tasks-meta { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; font-size:var(--text-md); color:var(--color-text-2); }
+  .tasks-meta-item { display:inline-flex; align-items:center; gap:4px; }
+  .tasks-meta-item svg, .tasks-tag svg { flex-shrink:0; }
+  .tasks-tag { display:inline-flex; align-items:center; gap:4px; }
+
+  /* Lotes de la tarea automática: tarjetas apiladas, sin tabla, para que entren en 375 px sin desplazar. */
+  .tasks-lots { border:1px solid var(--color-border); border-radius:var(--radius-md); background:var(--color-surface-2); }
+  .tasks-lots summary { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:44px; padding:8px 12px; cursor:pointer; font-weight:500; border-radius:var(--radius-md); }
+  .tasks-lots summary:focus-visible { outline:none; box-shadow:var(--ring); }
+  .tasks-lots ul { list-style:none; margin:0; padding:0 12px 12px; display:flex; flex-direction:column; gap:8px; }
+  .tasks-lot { display:flex; flex-direction:column; gap:6px; background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-md); padding:10px 12px; }
+  .tasks-lot-product { font-weight:600; overflow-wrap:anywhere; }
+  .tasks-lot dl { display:flex; flex-wrap:wrap; gap:4px 18px; margin:0; font-size:var(--text-md); }
+  .tasks-lot dl div { display:flex; gap:6px; min-width:0; }
+  .tasks-lot dt { color:var(--color-text-2); }
+  .tasks-lot dd { margin:0; overflow-wrap:anywhere; }
+  .tasks-lot-tags { display:flex; flex-wrap:wrap; gap:6px; }
+  .tasks-code { font-family:"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12.5px; }
+  .tasks-muted { color:var(--color-text-2); }
+  .tasks-number { font-variant-numeric:tabular-nums; }
+
+  .tasks-actions { display:flex; flex-wrap:wrap; gap:8px; }
+  .tasks-confirm { display:flex; flex-direction:column; gap:10px; padding:12px; border-radius:var(--radius-md); background:var(--color-accent-soft); }
+  .tasks-confirm p { margin:0; }
+  .tasks-done { display:flex; align-items:flex-start; gap:6px; margin:0; color:var(--color-tag-green); font-weight:500; }
+  .tasks-done svg { flex-shrink:0; margin-top:2px; }
+  .tasks-empty { display:flex; align-items:flex-start; gap:12px; padding:20px; background:var(--color-surface); border:1px dashed var(--color-border-strong); border-radius:var(--radius-lg); }
+  .tasks-empty>svg { flex-shrink:0; color:var(--color-accent); }
+  .tasks-empty p { margin:2px 0 0; color:var(--color-text-2); }
+  .tasks-pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:16px; font-size:var(--text-md); color:var(--color-text-2); }
+
+  /* Inicio */
+  .home-tasks { display:flex; flex-direction:column; gap:12px; margin:0 0 24px; }
+  .home-tasks-card { display:flex; align-items:center; gap:14px; background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-lg); box-shadow:var(--shadow-soft); padding:16px 20px; }
+  .home-tasks-icon { display:grid; place-items:center; width:36px; height:36px; flex-shrink:0; border-radius:var(--radius-full); background:var(--color-accent-soft); color:var(--color-accent); }
+  .home-tasks-text { flex:1; min-width:0; }
+  .ui-main .home-tasks-text h2 { margin:0; font-size:16px; }
+  .home-tasks-text p { margin:2px 0 0; font-size:var(--text-md); color:var(--color-text-2); }
+  .home-tasks-error { color:var(--color-tag-red); }
+  .home-tasks-actions { display:flex; flex-wrap:wrap; gap:8px; }
+
+  @media(max-width:767px) {
+    .tasks-new { padding:14px 16px; }
+    .tasks-new-fields { grid-template-columns:1fr; }
+    .tasks-new-actions>.ui-button, .tasks-actions>.ui-button { flex:1 1 auto; }
+    .tasks-card { padding:14px 16px; }
+    .tasks-filter>.ui-button { flex:1 1 0; }
+    .home-tasks-card { flex-wrap:wrap; }
+    .home-tasks-actions { width:100%; }
+    .home-tasks-actions>.ui-button { flex:1 1 auto; }
+  }
+  /* En el celular o con pantalla táctil: botones y campos de 44 px. */
+  @media(max-width:767px),(pointer:coarse) {
+    .tasks .ui-button, .home-tasks .ui-button { min-height:44px; height:auto; padding:0 14px; }
+    .tasks .ui-input { min-height:44px; }
+  }
+}
