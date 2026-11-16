@@ -82,6 +82,9 @@ model User {
   paymentMethodDiscountRule_createdBy PaymentMethodDiscountRule[] @relation("PaymentMethodDiscountRule_createdBy")
   paymentMethodDiscountRule_updatedBy PaymentMethodDiscountRule[] @relation("PaymentMethodDiscountRule_updatedBy")
   accountantExport_exportedBy AccountantExport[] @relation("AccountantExport_exportedBy")
+  task_assignedTo Task[] @relation("Task_assignedTo")
+  task_doneBy Task[] @relation("Task_doneBy")
+  task_createdBy Task[] @relation("Task_createdBy")
 }
 
 model Person {
@@ -256,6 +259,7 @@ model Lot {
   receiptLine_lot ReceiptLine[] @relation("ReceiptLine_lot")
   stockMovement_lot StockMovement[] @relation("StockMovement_lot")
   stockMovement_sourceLot StockMovement[] @relation("StockMovement_sourceLot")
+  taskLot_lot TaskLot[] @relation("TaskLot_lot")
 }
 
 model Account {
@@ -1055,4 +1059,58 @@ model AccountantExport {
   exportedById BigInt @db.UnsignedBigInt
   exportedBy User @relation("AccountantExport_exportedBy", fields: [exportedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([exportedById])
+}
+
+/// F2.4 (`05` TAREA, RF-TAR-01, RF-VTO-06; D-15, D-114): lista de tareas compartida. Tipos como texto con CHECK (D-91).
+/// kind: MANUAL | AUTOMATIC. origin: EXPIRY | FREEZE | WRITE_OFF | ORDER | ACCOUNTANT | TAKE_AWAY | NEWS | OTHER.
+/// status: PENDING | DONE (DONE exige doneById y doneAt). createdById vacío = la creó el sistema.
+model Task {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  title String @db.VarChar(160)
+  kind String @db.VarChar(20)
+  origin String @db.VarChar(20)
+  taskDate DateTime @db.Date
+  dedupeKey String? @unique @db.VarChar(80)
+  status String @default("PENDING") @db.VarChar(20)
+  doneAt DateTime? @db.DateTime(6)
+  assignedToId BigInt? @db.UnsignedBigInt
+  assignedTo User? @relation("Task_assignedTo", fields: [assignedToId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  doneById BigInt? @db.UnsignedBigInt
+  doneBy User? @relation("Task_doneBy", fields: [doneById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdById BigInt? @db.UnsignedBigInt
+  createdBy User? @relation("Task_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([status, taskDate])
+  @@index([assignedToId])
+  @@index([doneById])
+  @@index([createdById])
+  taskLot_task TaskLot[] @relation("TaskLot_task")
+}
+
+/// F2.4 (`05` TAREA_LOTE, D-15): un lote se avisa una sola vez por tipo (único por lote y origen).
+model TaskLot {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  origin String @db.VarChar(20)
+  /// Estado por fecha del lote al avisarlo (NEAR o EXPIRED, D-114 pregunta 1).
+  dateStatus String @db.VarChar(20)
+  taskId BigInt @db.UnsignedBigInt
+  task Task @relation("TaskLot_task", fields: [taskId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  lotId BigInt @db.UnsignedBigInt
+  lot Lot @relation("TaskLot_lot", fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@unique([lotId, origin])
+  @@index([taskId])
+}
+
+/// F2.4 (`05` EJECUCION_PROGRAMADA, `06` 2.2, D-115): una ejecución por tarea programada y por día comercial.
+/// result: RUNNING | OK | FAILED. Una RUNNING de más de 15 minutos se considera fallida y se puede volver a correr.
+model ScheduledRun {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  job String @db.VarChar(40)
+  runDate DateTime @db.Date
+  startedAt DateTime @db.DateTime(6)
+  finishedAt DateTime? @db.DateTime(6)
+  result String @db.VarChar(20)
+  detail Json?
+  @@unique([job, runDate])
 }

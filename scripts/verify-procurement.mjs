@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { buildApp } from '../apps/api/src/app.ts';
 import { createDatabase } from '../apps/api/src/database.ts';
 import { assertLotConsistency } from './lot-consistency.mjs';
+import { runDailyReview } from '../apps/api/src/inventory/daily-review.ts';
 import { hashPassword } from '../apps/api/src/auth/routes.ts';
 import { prismaAuthStore } from '../apps/api/src/auth/store.ts';
 import { prismaPeopleStore } from '../apps/api/src/people.ts';
@@ -206,6 +207,12 @@ try {
  await call('POST','/procurement/payments',actors.admin,mutation({supplierId:supplier2Id,components:[{method:'TRANSFER',accountId:bank.id,amount:'10'}],allocations:[{payableId:String(historicDebt.id),amount:'10'}]}),201);
  assert.equal((await payable(historicDebt.id)).pending,'0.00');
  assert(await db.auditEvent.count({where:{reason}})>10,'Every business mutation has an auditable author/reason');
+ // F2.4 (D-115): dos revisiones diarias a la vez sobre una base nueva: corre una sola y queda una sola ejecución del día.
+ const reviewNow = new Date();
+ const reviews = await Promise.all([runDailyReview(db, reviewNow, true), runDailyReview(db, reviewNow, true)]);
+ assert.equal(reviews.filter(review => review.ran).length, 1, 'Solo una revisión corre');
+ assert.equal(await db.scheduledRun.count({ where: { job: 'DAILY_REVIEW', result: 'OK' } }), 1);
+ assert.deepEqual(await runDailyReview(db, reviewNow, true), { ran: false }, 'Con una OK de hoy, Reintentar no repite');
  await assertLotConsistency(db, 'verify-procurement.mjs');
  console.log('PASS: MySQL purchases/receipts/payables/expenses, no double stock/debt/cash, exact costs and quantities, linking, partial mixed payments, due agenda and ledger, reversed payments across closed cash shifts, compensating cancellation, concurrent settlement, rollback, historical supplier references, role/Origin/CSRF controls.');
 } finally {await app.close();await db.$disconnect();}

@@ -155,6 +155,13 @@ export function errorMessage(error: unknown, login = false): string {
     RECEIPT_UNAVAILABLE: 'La recepción está anulada: ya no se le puede cargar el costo.',
     RECEIPT_LINE_NOT_FOUND: 'Ese renglón ya no está en la recepción. Actualizá el listado.',
     RECEIPT_NOT_FOUND: 'Esa recepción ya no existe. Actualizá el listado.',
+    // F2.4 · Tareas.
+    INVALID_TITLE: 'Escribí la tarea con 3 a 160 caracteres.',
+    INVALID_DATE: 'Revisá la fecha de la tarea.',
+    INVALID_ASSIGNEE: 'Elegí una persona activa para asignar la tarea.',
+    ASSIGN_NOT_ALLOWED: 'Asignar tareas a otra persona lo hace la administración.',
+    TASK_ALREADY_DONE: 'Esa tarea ya la marcó otra persona. Actualizá la lista.',
+    TASK_NOT_FOUND: 'Esa tarea ya no está. Actualizá la lista.',
     SURCHARGE_NOT_CONFIGURED: 'Esta lista tiene un recargo que aún necesita configuración. Revisalo con administración.',
   };
   if (error instanceof ApiError && error.detail) {
