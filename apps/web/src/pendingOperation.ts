@@ -12,12 +12,15 @@ import { ApiError, request } from './api';
  *   (motivos, referencias, nombres…) hace que se guarde sin cuerpo y quede solo el aviso para revisar;
  * - solo se reenvía con la sesión del mismo usuario que lo dejó (S-04).
  *
+ * D-96: la recepción de mercadería (`receipt`) usa el mismo mecanismo. Su remito y su lote son texto, pero acotado a un
+ * patrón cerrado (letras, números, espacio y `._/-`, hasta 60); el motivo de la fecha anterior nunca se guarda.
+ *
  * Supuesto: hay UN solo lugar guardado por tipo (`indecia.pending.cash` para todas las operaciones de caja). Un éxito
  * posterior de otra operación del mismo tipo lo borra. Hoy no pasa porque cada pantalla queda trabada (en memoria o con
  * el aviso de recuperación) mientras hay un pendiente, y no deja confirmar otra operación del mismo tipo. Si eso cambia,
  * hay que guardar por clave de idempotencia.
  */
-export type PendingKind = 'sale' | 'payment' | 'cancel' | 'cash';
+export type PendingKind = 'sale' | 'payment' | 'cancel' | 'cash' | 'receipt';
 export type PendingMethod = 'POST';
 export type PendingOperation = {
   operation: PendingKind;
@@ -51,6 +54,10 @@ const date = text(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
 const token = text(KEY);
 const method = text(/^(?:CASH|TRANSFER|DEBIT|CREDIT|QR)$/);
 const flag: Rule = value => typeof value === 'boolean';
+/** D-96: remito y código de lote, acotados (sin `<`, comillas ni saltos de línea). Otro texto deja la recepción sin cuerpo. */
+const shortCode = text(/^[A-Za-z0-9 ._\/-]{1,60}$/);
+const quantity = text(/^[0-9]{1,12}(?:\.[0-9]{1,3})?$/);
+const cost = text(/^[0-9]{1,12}(?:\.[0-9]{1,6})?$/);
 const installments: Rule = value => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 999;
 type Shape = Record<string, Rule>;
 const object = (shape: Shape, required: string[] = []): Rule => value => {
@@ -75,6 +82,9 @@ const ROUTES: Record<PendingKind, { path: RegExp; body: Rule | null }[]> = {
   ],
   // La anulación siempre lleva motivo: nunca se reintenta desde lo guardado.
   cancel: [{ path: /^\/sales\/[1-9][0-9]{0,19}\/cancel$/, body: null }],
+  // D-96: sin `reason` en la lista. Con motivo (fecha anterior) se guarda sin cuerpo y queda solo el aviso para revisar.
+  // `unitCost` solo lo manda administración; nunca se muestra en el aviso.
+  receipt: [{ path: /^\/procurement\/receipts$/, body: object({ supplierId: id, reference: shortCode, noReference: flag, receivedOn: date, idempotencyKey: token, lines: list(object({ skuId: id, quantity, unitCost: cost, lotCode: shortCode, expiresOn: date }, ['skuId', 'quantity']), 100) }, ['supplierId', 'receivedOn', 'idempotencyKey', 'lines']) }],
 };
 
 function route(operation: PendingKind, method: unknown, path: unknown) {
@@ -102,6 +112,7 @@ function operationLabel(pending: Pick<PendingOperation, 'operation' | 'path'>): 
   if (pending.operation === 'sale') return 'Venta';
   if (pending.operation === 'payment') return 'Cobro';
   if (pending.operation === 'cancel') return 'Anulación de venta';
+  if (pending.operation === 'receipt') return 'Recepción de mercadería';
   return CASH_LABELS.find(([pattern]) => pattern.test(pending.path))?.[1] ?? 'Operación de caja';
 }
 /** Suma exacta de importes decimales (sin float). null si alguno no es un importe válido. */
@@ -172,6 +183,9 @@ export function pendingSummary(pending: Pick<PendingOperation, 'operation' | 'pa
     const amount = counted ? sumAmounts([counted]) : null;
     if (amount) parts.push(`contado ${money(amount)}`);
     if (body.transferToAccountId !== undefined) parts.push('con retiro a otra cuenta');
+  } else if (body && pending.operation === 'receipt') {
+    // Solo cuántos productos: nunca el costo (la vendedora no lo ve) ni el remito o el proveedor.
+    parts.push(count(items(body.lines).length, 'producto', 'productos'));
   }
   const time = localTime(pending.at); if (time) parts.push(time);
   return parts.join(' · ');
@@ -206,7 +220,7 @@ export function clearPending(operation: PendingKind): void {
 
 /** S-03: al cerrar sesión a propósito se borran todos (en el 401 no: el mismo usuario puede reintentar). */
 export function clearAllPending(): void {
-  for (const operation of ['sale', 'payment', 'cancel', 'cash'] as const) clearPending(operation);
+  for (const operation of ['sale', 'payment', 'cancel', 'cash', 'receipt'] as const) clearPending(operation);
 }
 
 /** Lee sin modificar lo válido. Un registro ilegible o con método/ruta ajenos a su tipo se descarta. */

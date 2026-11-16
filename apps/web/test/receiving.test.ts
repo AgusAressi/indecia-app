@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError, errorMessage, request } from '../src/api.ts';
 import { sendChange } from '../src/features/settings/discountSettingsApi.ts';
-import { canLoadCost, canReceive, confirmationText, costActionVisible, errorRow, expiryRequired, formProblems, hasProblems, lineCostChange, missingText, newRow, quantityText, receiptChange, receiptsListPath, rowErrors, rowFields, type ReceivingForm, type ReceivingProduct } from '../src/features/receiving/receiving.ts';
+import { canLoadCost, canReceive, confirmationText, costActionVisible, errorRow, expiryRequired, formProblems, hasProblems, lineCostChange, missingText, newRow, quantityText, receiptChange, receiptDateRange, receiptDateReasonRequired, receiptsListPath, rowErrors, rowFields, type ReceivingForm, type ReceivingProduct } from '../src/features/receiving/receiving.ts';
 
 // Datos ficticios. Permisos tal como los manda la sesión (auth/policy.ts, F2.2).
 const SELLER = ['sales.write', 'payments.write', 'customers.write', 'inventory.read', 'receipts.write'];
@@ -13,7 +13,7 @@ const yogur: ReceivingProduct = { id: '11', code: 'YG-NAT', name: 'Yogur griego 
 const sal: ReceivingProduct = { id: '12', code: 'SAL-500', name: 'Sal marina fina 500 g (ficticio)', unit: 'UNIT', expiry: expiry('NONE') };
 const nueces: ReceivingProduct = { id: '13', code: 'NUE-GR', name: 'Nueces a granel (ficticio)', unit: 'KG', expiry: expiry('NORMAL') };
 function form(rows: ReceivingForm['rows'], patch: Partial<ReceivingForm> = {}): ReceivingForm {
-  return { supplierId: '5', reference: 'R-0001-00012345', noReference: false, receivedOn: TODAY, reason: 'Recepción de mercadería', rows, ...patch };
+  return { supplierId: '5', reference: 'R-0001-00012345', noReference: false, receivedOn: TODAY, reason: '', rows, ...patch };
 }
 function row(product: ReceivingProduct, values: { quantity?: string; expiresOn?: string; lotCode?: string; unitCost?: string } = {}) {
   return { ...newRow(product, `k-${product.id}-${values.expiresOn ?? 'x'}`), quantity: '12', ...values };
@@ -35,7 +35,7 @@ test('RN-COM-04 / CA-COM-08: la vendedora no tiene campo de costo ni lo manda en
   const text = JSON.stringify(change.body);
   assert.equal(text.includes('unitCost'), false);
   assert.equal(text.includes('purchaseDocumentId'), false);
-  assert.deepEqual(change, { method: 'POST', path: '/procurement/receipts', body: { supplierId: '5', reference: 'R-0001-00012345', receivedOn: TODAY, lines: [{ skuId: '11', quantity: '12', expiresOn: '2026-11-18' }], reason: 'Recepción de mercadería', idempotencyKey: 'key-1' } });
+  assert.deepEqual(change, { method: 'POST', path: '/procurement/receipts', body: { supplierId: '5', reference: 'R-0001-00012345', receivedOn: TODAY, lines: [{ skuId: '11', quantity: '12', expiresOn: '2026-11-18' }], idempotencyKey: 'key-1' } });
   // Y un costo inválido no la bloquea: el campo no existe para ella.
   assert.deepEqual(rowErrors(row(yogur, { expiresOn: TODAY, unitCost: 'abc' }), TODAY, false), {});
 });
@@ -88,11 +88,47 @@ test('D-93: "Vino sin remito" manda noReference y no manda reference; sin la cas
   assert.equal(receiptChange(missing, { today: TODAY, withCost: false }, 'k4'), null);
 });
 
-test('fecha de recepción no futura y motivo de 3 a 255 caracteres', () => {
+test('fecha de recepción no futura (los dos roles)', () => {
   assert.ok(formProblems(form([row(sal)], { receivedOn: '2026-11-14' }), TODAY, false).receivedOn);
-  assert.ok(formProblems(form([row(sal)], { reason: 'ok' }), TODAY, false).reason);
+  assert.ok(formProblems(form([row(sal)], { receivedOn: '2026-11-14' }), TODAY, true).receivedOn);
   assert.equal(hasProblems(formProblems(form([row(sal)]), TODAY, false)), false);
   assert.ok(formProblems(form([]), TODAY, false).lines);
+});
+
+test('D-97: con fecha de hoy no hay motivo: ni se pide ni se manda, aunque haya quedado algo escrito', () => {
+  assert.equal(receiptDateReasonRequired(TODAY, TODAY), false);
+  const today = form([row(sal)], { reason: 'quedó escrito' });
+  assert.equal(formProblems(today, TODAY, false).reason, undefined);
+  assert.equal('reason' in receiptChange(today, { today: TODAY, withCost: false }, 'k')!.body, false);
+  assert.equal('reason' in receiptChange(form([row(sal)]), { today: TODAY, withCost: true }, 'k')!.body, false);
+});
+
+test('D-97: con fecha anterior el motivo es obligatorio (3 a 255) y se manda recortado', () => {
+  assert.equal(receiptDateReasonRequired('2026-11-12', TODAY), true);
+  const yesterday = form([row(sal)], { receivedOn: '2026-11-12' });
+  assert.match(formProblems(yesterday, TODAY, false).reason ?? '', /motivo de la fecha anterior/);
+  assert.equal(receiptChange(yesterday, { today: TODAY, withCost: false }, 'k'), null);
+  assert.equal(missingText(formProblems(yesterday, TODAY, false), yesterday.rows), 'Para confirmar, revisá: el motivo de la fecha anterior.');
+  assert.ok(formProblems({ ...yesterday, reason: 'ok' }, TODAY, false).reason);
+  assert.ok(formProblems({ ...yesterday, reason: 'x'.repeat(256) }, TODAY, false).reason);
+  const body = receiptChange({ ...yesterday, reason: '  Llegó a última hora  ' }, { today: TODAY, withCost: false }, 'k')!.body;
+  assert.equal(body.reason, 'Llegó a última hora');
+  assert.equal(body.receivedOn, '2026-11-12');
+});
+
+test('D-95: la vendedora elige hoy o ayer; administración cualquier fecha hasta hoy', () => {
+  assert.deepEqual(receiptDateRange(false, TODAY), { min: '2026-11-12', max: TODAY });
+  assert.deepEqual(receiptDateRange(true, TODAY), { max: TODAY });
+  // Cambio de mes: ayer del 1 de diciembre es el 30 de noviembre.
+  assert.equal(receiptDateRange(false, '2026-12-01').min, '2026-11-30');
+  const older = form([row(sal)], { receivedOn: '2026-11-11', reason: 'Llegó el martes' });
+  assert.match(formProblems(older, TODAY, false).receivedOn ?? '', /hoy o de ayer/);
+  assert.equal(formProblems(older, TODAY, false).reason, undefined, 'primero se corrige la fecha');
+  assert.equal(receiptChange(older, { today: TODAY, withCost: false }, 'k'), null);
+  assert.equal(formProblems(older, TODAY, true).receivedOn, undefined);
+  assert.equal(receiptChange(older, { today: TODAY, withCost: true }, 'k')!.body.reason, 'Llegó el martes');
+  assert.match(errorMessage(new ApiError(403, 'RECEIPT_DATE_NOT_ALLOWED')), /hoy o de ayer/);
+  assert.match(errorMessage(new ApiError(400, 'RECEIPT_DATE_REASON_REQUIRED')), /motivo de la fecha anterior/);
 });
 
 test('productos sin modalidad o deshabilitados no se pueden agregar', () => {

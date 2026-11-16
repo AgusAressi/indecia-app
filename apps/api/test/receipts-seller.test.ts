@@ -5,7 +5,7 @@ import type { PrismaClient } from '@prisma/client';
 import { buildApp } from '../src/app.js';
 import type { AuthStore } from '../src/auth/store.js';
 import type { ProcurementStore } from '../src/procurement/index.js';
-import { assertLineExpiry, internalLotCode, sellerReceiptDto, createReceipt, setLineCost, myReceipts, supplierOptions } from '../src/procurement/receipts.js';
+import { assertLineExpiry, receiptDateRule, internalLotCode, sellerReceiptDto, createReceipt, setLineCost, myReceipts, supplierOptions } from '../src/procurement/receipts.js';
 import { createDatabase } from '../src/database.js';
 import { businessDate } from '../src/commerce/calculation.js';
 
@@ -27,6 +27,19 @@ test('CA-VTO-02c con la fecha del local: a las 23:59 de Córdoba todavía es hoy
   assert.equal(lateNight, '2026-11-13'); assert.equal(midnight, '2026-11-14');
   assert.doesNotThrow(() => assertLineExpiry('SHORT', '2026-11-13', lateNight, 0, 'Yogur ficticio'));
   assert.throws(() => assertLineExpiry('SHORT', '2026-11-13', midnight, 0, 'Yogur ficticio'), code('EXPIRY_PAST'));
+});
+
+test('D-95: fecha de recepción por rol (vendedora hoy o ayer con motivo; A y S cualquier pasada con motivo; nunca futura)', () => {
+  const today = '2026-11-16';
+  assert.deepEqual(receiptDateRule(today, 'SELLER', undefined, today), { backdated: false });
+  assert.throws(() => receiptDateRule('2026-11-15', 'SELLER', undefined, today), code('RECEIPT_DATE_REASON_REQUIRED'));
+  assert.deepEqual(receiptDateRule('2026-11-15', 'SELLER', 'Llegó ayer a la tarde', today), { backdated: true });
+  assert.throws(() => receiptDateRule('2026-11-14', 'SELLER', 'Dos días atrás', today), (e: { statusCode?: number; code?: string }) => e.statusCode === 403 && e.code === 'RECEIPT_DATE_NOT_ALLOWED');
+  assert.deepEqual(receiptDateRule('2020-01-01', 'ADMIN', 'Carga atrasada', today), { backdated: true });
+  assert.throws(() => receiptDateRule('2026-10-01', 'SUPERADMIN', '', today), code('RECEIPT_DATE_REASON_REQUIRED'));
+  for (const role of ['SELLER', 'ADMIN']) assert.throws(() => receiptDateRule('2026-11-17', role, 'Futura', today), code('FUTURE_RECEIPT'));
+  // El 1 de un mes, "ayer" es el último día del mes anterior.
+  assert.deepEqual(receiptDateRule('2026-11-30', 'SELLER', 'Fin de mes', '2026-12-01'), { backdated: true });
 });
 
 test('lote interno: INT-AAAAMMDD-NNNNNN, sin cortar números largos', () => {
@@ -53,7 +66,7 @@ function routes(role: 'ADMIN' | 'SELLER') {
   const app = buildApp({ checkDatabase: async () => {}, auth: { store: auth, publicOrigin: 'https://indecia.test', secureCookies: true }, procurement: store });
   return { app, calls, headers: { origin: 'https://indecia.test', cookie: `indecia_session=${token}`, 'x-csrf-token': csrf } };
 }
-const receipt = { supplierId: '1', reference: 'R-1', receivedOn: '2026-11-02', lines: [{ skuId: '1', quantity: '12', lotCode: 'L1', expiresOn: '2026-12-01' }], reason: 'Recepción ficticia', idempotencyKey: 'f22-receipt-0001' };
+const receipt = { supplierId: '1', reference: 'R-1', receivedOn: '2026-11-02', lines: [{ skuId: '1', quantity: '12', lotCode: 'L1', expiresOn: '2026-12-01' }], idempotencyKey: 'f22-receipt-0001' };
 
 test('F2.2: la vendedora recibe, ve lo suyo y los proveedores (solo nombres); el resto de compras sigue cerrado', async () => {
   const seller = routes('SELLER');
@@ -122,17 +135,35 @@ test('MySQL: CA-COM-08, costo pendiente, lote interno, fecha obligatoria, sin re
       assert.equal(lines[1]!.lot!.internalCode, internalLotCode(today, lines[1]!.lotId!));
       assert.equal(lines[1]!.lot!.expiresOn, null);
       assert.equal(await tx.stockMovement.count({ where: { receiptLine: { receiptId } } }), 2);
+      // D-95: la vendedora no puede ir más atrás que ayer; ayer, solo con motivo. D-97: hoy, sin motivo.
+      const twoDaysAgo = new Date(new Date(`${today}T12:00:00Z`).getTime() - 2 * 86_400_000).toISOString().slice(0, 10);
+      const dayBefore = new Date(new Date(`${today}T12:00:00Z`).getTime() - 86_400_000).toISOString().slice(0, 10);
+      await assert.rejects(createReceipt(scoped, { supplierId: String(supplier.id), reference: `${marker}-D2`, receivedOn: twoDaysAgo, reason: 'Muy atrás', idempotencyKey: `${marker}-d2`, lines: [{ skuId: String(sal.id), quantity: '1' }] }, V), code('RECEIPT_DATE_NOT_ALLOWED'));
+      await assert.rejects(createReceipt(scoped, { supplierId: String(supplier.id), reference: `${marker}-D1`, receivedOn: dayBefore, idempotencyKey: `${marker}-d1`, lines: [{ skuId: String(sal.id), quantity: '1' }] }, V), code('RECEIPT_DATE_REASON_REQUIRED'));
+      await createReceipt(scoped, { supplierId: String(supplier.id), reference: `${marker}-D0`, receivedOn: today, idempotencyKey: `${marker}-d0`, lines: [{ skuId: String(sal.id), quantity: '1' }] }, V);
+      const noReason = await tx.auditEvent.findFirstOrThrow({ where: { action: 'receipt.created', changes: { path: '$.reference', equals: `${marker}-D0` } } });
+      assert.equal(noReason.reason, null);
+      // `seguridad` H-1: confirmada hoy sin motivo y reintentada después de medianoche con la misma clave, devuelve lo
+      // mismo y no duplica (la regla de fecha corre solo la primera vez, dentro de la operación).
+      const lateInput = { supplierId: String(supplier.id), reference: null, noReference: true, receivedOn: today, idempotencyKey: `${marker}-late`, lines: [{ skuId: String(sal.id), quantity: '2' }] };
+      const late: any = await createReceipt(scoped, lateInput, V, today);
+      const tomorrow = new Date(new Date(`${today}T12:00:00Z`).getTime() + 86_400_000).toISOString().slice(0, 10);
+      const dayAfter = new Date(new Date(`${today}T12:00:00Z`).getTime() + 2 * 86_400_000).toISOString().slice(0, 10);
+      assert.deepEqual(await createReceipt(scoped, lateInput, V, tomorrow), JSON.parse(JSON.stringify(late)));
+      assert.deepEqual(await createReceipt(scoped, lateInput, V, dayAfter), JSON.parse(JSON.stringify(late)));
+      assert.equal(await tx.receipt.count({ where: { id: BigInt(late.receipt.id) } }), 1);
+      assert.equal(await tx.auditEvent.count({ where: { action: 'receipt.created', entityId: late.receipt.id } }), 1);
       // La vendedora no manda costo ni factura.
       await assert.rejects(createReceipt(scoped, { ...input, idempotencyKey: `${marker}-2`, reference: `${marker}-R2`, lines: [{ skuId: String(sal.id), quantity: '1', unitCost: '5' }] }, V), code('COST_NOT_ALLOWED'));
       // Lo de hoy de la vendedora, sin costos; los proveedores, solo id y nombre.
       const mine = await myReceipts(scoped, V);
-      assert.equal(mine.receipts.length, 1); assert.equal(JSON.stringify(mine).includes('unitCost'), false);
+      assert.equal(mine.receipts.length, 3); assert.equal(JSON.stringify(mine).includes('unitCost'), false);
       const options = (await supplierOptions(scoped)).suppliers.find(s => s.id === String(supplier.id));
       assert.deepEqual(options, { id: String(supplier.id), name: `${marker} proveedor` });
 
       // D-93: sin remito, dos veces el mismo día; cada una con su clave.
       for (const n of [3, 4]) await createReceipt(scoped, { ...base, reference: null, noReference: true, idempotencyKey: `${marker}-${n}`, lines: [{ skuId: String(sal.id), quantity: '1' }] }, A);
-      assert.equal(await tx.receipt.count({ where: { supplierId: supplier.id, reference: null } }), 2);
+      assert.equal(await tx.receipt.count({ where: { supplierId: supplier.id, reference: null } }), 3); // las dos de A y la del reintento de medianoche
       await assert.rejects(createReceipt(scoped, { ...base, idempotencyKey: `${marker}-5`, lines: [{ skuId: String(sal.id), quantity: '1' }] }, A), code('INVALID_RECEIPT'));
       // CA-VTO-02c: fecha de ayer.
       const yesterday = new Date(new Date(`${today}T12:00:00Z`).getTime() - 86_400_000).toISOString().slice(0, 10);

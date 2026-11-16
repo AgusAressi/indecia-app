@@ -41,7 +41,6 @@
   .receiving-remove { margin-left:auto; }
   .receiving-row-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px 16px; align-items:start; }
   .receiving-row-note { display:flex; gap:6px; margin:6px 0 0; font-size:12px; color:var(--color-tag-blue); }
-  .receiving-reason { margin-top:16px !important; }
   .receiving-actions { display:flex; flex-direction:column; align-items:flex-start; gap:8px; margin-top:16px; }
   .receiving-missing { display:flex; gap:6px; margin:0; font-size:12px; color:var(--color-gray-11); }
   .receiving-mine { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:10px; }

@@ -78,6 +78,8 @@ export function errorMessage(error: unknown, login = false): string {
     RECEIPT_CHANGED: 'Cambió el vínculo de la recepción. Actualizá antes de volver a corregirlo.',
     INVALID_DUE_DATE: 'El vencimiento no puede ser anterior a la fecha del documento o gasto.',
     FUTURE_RECEIPT: 'La recepción física no puede tener fecha futura.',
+    RECEIPT_DATE_NOT_ALLOWED: 'Solo podés registrar recepciones de hoy o de ayer. Para otra fecha, pedíselo a administración.',
+    RECEIPT_DATE_REASON_REQUIRED: 'Ingresá el motivo de la fecha anterior (entre 3 y 255 caracteres).',
     INVALID_COST: 'Ingresá un costo válido con hasta seis decimales.',
     OPENING_REQUIRED: 'Primero registrá el saldo inicial de esa cuenta.',
     SHIFT_ALREADY_OPEN: 'La caja ya tiene un turno abierto. Vendé en ese turno o pedí que lo cierren.',

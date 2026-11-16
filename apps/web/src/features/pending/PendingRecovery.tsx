@@ -4,13 +4,15 @@ import { errorMessage, type Session } from '../../api';
 import { Alert, Button } from '../../ui';
 import { classifyPending, clearPending, pendingSummary, readPending, replayPending, retryKeyAfter, type PendingKind, type PendingLookup, type PendingOperation } from '../../pendingOperation';
 
-/** Dónde se ve si la confirmación se registró: el cobro se lista en Cobros; la venta y la anulación, en Ventas. */
-const CHECK_PLACE: Record<PendingKind, string> = { sale: 'Ventas', payment: 'Cobros', cancel: 'Ventas', cash: 'Caja y turnos' };
+/** Dónde se ve si la confirmación se registró: el cobro se lista en Cobros; la venta y la anulación, en Ventas; la recepción, en lo registrado hoy. */
+const CHECK_PLACE: Record<PendingKind, string> = { sale: 'Ventas', payment: 'Cobros', cancel: 'Ventas', cash: 'Caja y turnos', receipt: '"Lo que registraste hoy"' };
 const CHECK_TEXT: Record<PendingKind, string> = {
   sale: 'Revisá en Ventas si se registró antes de cargarla de nuevo.',
   payment: 'Revisá en Cobros si se registró antes de cargarlo de nuevo.',
   cancel: 'Revisá en Ventas si se registró antes de cargarla de nuevo.',
   cash: 'Revisá en Caja y turnos si se registró antes de cargarla de nuevo.',
+  // "Lo que registraste hoy" muestra solo el día de hoy: si el pendiente es de ayer, lo revisa administración en Compras.
+  receipt: 'Revisá en "Lo que registraste hoy", más abajo, si se registró antes de cargarla de nuevo. Si era de ayer, pedile a administración que la busque en Compras.',
 };
 
 type Notice = { tone: 'warning' | 'error'; text: string } | null;
