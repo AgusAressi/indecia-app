@@ -50,7 +50,10 @@ export function lotWarning(expiresOn: string | null, saleDate: string, nearDays:
  * Plan FEFO puro: qué se descuenta de cada lote y cuánto falta. Los lotes deben venir con saldo > 0. El faltante no
  * inventa un lote: queda sin lote con NO_STOCK (M-03, RF-VEN-05).
  */
-export function planFefo(lots: LotCandidate[], quantity: Decimal, saleDate: string, nearDays: number | null): FefoTake[] {
+/**
+ * D-109: `shortageWarning` false para un producto sin apertura propia; el faltante se registra igual, sin el aviso.
+ */
+export function planFefo(lots: LotCandidate[], quantity: Decimal, saleDate: string, nearDays: number | null, shortageWarning = true): FefoTake[] {
   if (!quantity.gt(0)) return [];
   const takes: FefoTake[] = [];
   let remaining = new Decimal(quantity);
@@ -60,7 +63,7 @@ export function planFefo(lots: LotCandidate[], quantity: Decimal, saleDate: stri
     takes.push({ lotId: lot.id, quantity: take, warning: lotWarning(lot.expiresOn, saleDate, nearDays) });
     remaining = remaining.minus(take);
   }
-  if (remaining.gt(0)) takes.push({ lotId: null, quantity: remaining, warning: 'NO_STOCK' });
+  if (remaining.gt(0)) takes.push({ lotId: null, quantity: remaining, warning: shortageWarning ? 'NO_STOCK' : null });
   return takes;
 }
 
@@ -88,6 +91,13 @@ export async function syncLotState(tx: Tx, lotId: bigint): Promise<void> {
   if (next !== lot.actionState) await tx.lot.update({ where: { id: lotId }, data: { actionState: next } });
 }
 
+/** D-109: SKU que tienen apertura propia (al menos una línea del conteo, D-111). */
+export async function skusWithOpening(tx: Tx, skuIds: bigint[]): Promise<Set<string>> {
+  if (!skuIds.length) return new Set();
+  const rows = await tx.stockOpening.findMany({ where: { skuId: { in: skuIds } }, select: { skuId: true }, distinct: ['skuId'] });
+  return new Set(rows.map(row => String(row.skuId)));
+}
+
 /** Umbral de "vence pronto" que vale para cada SKU (F2.1). null = "no vence" (D-87). */
 export async function nearDaysBySku(tx: Tx, skuIds: bigint[]): Promise<Map<string, number | null>> {
   const level = { expiryType: true, nearExpiryDays: true } as const;
@@ -100,8 +110,8 @@ export async function nearDaysBySku(tx: Tx, skuIds: bigint[]): Promise<Map<strin
  * Descuenta por FEFO dentro de la transacción de la venta (o de la venta importada, MIG-11). El SKU tiene que estar
  * bloqueado. Crea un movimiento por lote (y uno sin lote por el faltante) y deja el estado de cada lote al día.
  */
-export async function allocateFefo(tx: Tx, input: { skuId: bigint; warehouseId: bigint; quantity: Decimal; saleDate: string; nearDays: number | null; originKey: string; saleLineId: bigint; postedAt: Date }): Promise<FefoTake[]> {
-  const takes = planFefo(await activeLots(tx, input.skuId), input.quantity, input.saleDate, input.nearDays);
+export async function allocateFefo(tx: Tx, input: { skuId: bigint; warehouseId: bigint; quantity: Decimal; saleDate: string; nearDays: number | null; originKey: string; saleLineId: bigint; postedAt: Date; hasOpening: boolean }): Promise<FefoTake[]> {
+  const takes = planFefo(await activeLots(tx, input.skuId), input.quantity, input.saleDate, input.nearDays, input.hasOpening);
   for (const take of takes) {
     await tx.stockMovement.create({ data: { skuId: input.skuId, warehouseId: input.warehouseId, lotId: take.lotId, saleLineId: input.saleLineId, quantity: take.quantity.negated(), postedAt: input.postedAt, warning: take.warning, originKey: `${input.originKey}:${take.lotId === null ? 'nolot' : `lot:${take.lotId}`}` } });
     if (take.lotId !== null) await syncLotState(tx, take.lotId);

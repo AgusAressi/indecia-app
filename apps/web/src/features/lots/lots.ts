@@ -67,8 +67,8 @@ const INTERNAL_CODE = /^INT-/;
 export type SaleLotView = { key: string; text: string; warning: LotWarning | null; missing: boolean };
 /**
  * Lotes descontados de un renglón: "3 u. · Lote L-123 · vence 30/11/2026" y el faltante como "N u. sin lote (faltante)".
- * Un movimiento sin lote y sin advertencia es de un producto todavía sin seguimiento por lote (o de una venta anterior a
- * F2.3): no se muestra, para no inventar un lote que no existe.
+ * Un movimiento sin lote y sin advertencia es de un producto todavía sin seguimiento por lote, de una venta anterior a
+ * F2.3 o el faltante de un producto sin apertura (D-109: sin el aviso NO_STOCK): no se muestra, para no inventar un lote.
  */
 export function saleLotLines(lots: readonly SaleLineLot[] | undefined, unit: StockUnit): SaleLotView[] {
   const views: SaleLotView[] = [];
