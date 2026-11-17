@@ -1,0 +1,37 @@
+<!--
+  OPS-04b · Configuración del servicio de Windows de Indecia con WinSW (https://github.com/winsw/winsw, licencia MIT).
+  Va junto al .exe de WinSW, con el mismo nombre: C:\Indecia-servicio\Indecia.exe y C:\Indecia-servicio\Indecia.xml
+  (la guía explica cómo). Antes de usarla, confirmá cada elemento contra el README de la versión exacta de WinSW que
+  bajaste: esta plantilla no se probó con un servicio real en la PC de desarrollo.
+-->
+<service>
+  <id>Indecia</id>
+  <name>Indecia</name>
+  <description>Indecia App: API y web (OPS-04b). Escucha solo en 127.0.0.1; Tailscale Serve la publica con HTTPS.</description>
+
+  <!-- Node 24 instalado con el .msi oficial. Ajustá la ruta si lo instalaste en otro lado (Get-Command node). -->
+  <executable>C:\Program Files\nodejs\node.exe</executable>
+  <!-- Igual que `npm start` de apps/api: lee apps\api\.env (con DATABASE_URL del usuario de la app). -->
+  <arguments>--env-file-if-exists=.env dist/server.js</arguments>
+  <workingdirectory>C:\Indecia\apps\api</workingdirectory>
+
+  <startmode>Automatic</startmode>
+  <!-- Que arranque después de MySQL. Poné el nombre real del servicio de MySQL: Get-Service MySQL* -->
+  <depend>MySQL84</depend>
+
+  <!-- Si el proceso se cae, se vuelve a levantar a los 10 s; si se cae seguido, cada 1 minuto. -->
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+
+  <!-- Logs en archivos que rotan solos: hasta 8 archivos de 10 MB. Sin datos de clientes (la API no los registra). -->
+  <logpath>C:\Indecia-servicio\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+
+  <!-- Detener: le da tiempo a la API para cerrar las conexiones. -->
+  <stoptimeout>15 sec</stoptimeout>
+</service>
