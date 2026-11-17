@@ -4,7 +4,7 @@ export type Session = { user: User; permissions: string[]; csrfToken: string };
 export type ManagedUser = User & { active: boolean };
 
 export class ApiError extends Error {
-  constructor(public status: number, public code?: string, public detail?: string) { super('Request failed'); }
+  constructor(public status: number, public code?: string, public detail?: string, /** F2.6: código del producto del renglón que falló (conteo). */ public product?: string) { super('Request failed'); }
 }
 
 /**
@@ -18,7 +18,17 @@ const DETAIL_PATTERNS: Record<string, RegExp> = {
   // F2.2: solo el número de renglón de la recepción ("Renglón 2 (Yogur …): falta la fecha…"); el nombre no se toma.
   EXPIRY_REQUIRED: /^Renglón (\d{1,3}) \(/,
   EXPIRY_PAST: /^Renglón (\d{1,3}) \(/,
+  // F2.6: solo el saldo del lote ("El lote tiene 6. No se puede…").
+  WRITE_OFF_EXCEEDS_BALANCE: /^El lote tiene (\d{1,15}(?:\.\d{1,3})?)\. /,
 };
+/**
+ * F2.6: el conteo antepone al error de un renglón "Producto <código>: ". Solo se toma el código, con un patrón cerrado; el
+ * resto del mensaje sigue siendo el texto fijo de cada código.
+ */
+export function errorProduct(message: unknown): string | undefined {
+  if (typeof message !== 'string' || message.length > 500) return undefined;
+  return /^Producto ([A-Za-z0-9._-]{1,100}): /.exec(message)?.[1];
+}
 export function errorDetail(code: string | undefined, message: unknown): string | undefined {
   const pattern = code ? DETAIL_PATTERNS[code] : undefined;
   if (!pattern || typeof message !== 'string' || message.length > 500) return undefined;
@@ -40,9 +50,9 @@ export async function request<T>(path: string, options: { method?: string; body?
   } catch { throw new ApiError(0); }
   finally { clearTimeout(timeout); options.signal?.removeEventListener('abort', abort); }
   if (!response.ok) {
-    let code: string | undefined, detail: string | undefined;
-    try { const body = await response.json() as { code?: unknown; message?: unknown }; if (typeof body.code === 'string' && /^[A-Z][A-Z0-9_]{1,60}$/.test(body.code)) { code = body.code; detail = errorDetail(code, body.message); } } catch { /* No untrusted response text is exposed. */ }
-    throw new ApiError(response.status, code, detail);
+    let code: string | undefined, detail: string | undefined, product: string | undefined;
+    try { const body = await response.json() as { code?: unknown; message?: unknown }; if (typeof body.code === 'string' && /^[A-Z][A-Z0-9_]{1,60}$/.test(body.code)) { code = body.code; detail = errorDetail(code, body.message); product = errorProduct(body.message); } } catch { /* No untrusted response text is exposed. */ }
+    throw new ApiError(response.status, code, detail, product);
   }
   if (response.status === 204) return undefined as T;
   try { return await response.json() as T; } catch { throw new ApiError(0); }
@@ -149,7 +159,7 @@ export function errorMessage(error: unknown, login = false): string {
     REFERENCE_CONFLICT: 'Si vino sin remito, dejá vacío el número de remito.',
     INVALID_RECEIPT: 'Ingresá el remito (o marcá "Vino sin remito") y entre uno y cien productos.',
     INVALID_LOT: 'Revisá el código de lote.',
-    PRODUCT_UNAVAILABLE: 'Uno de los productos no se puede recibir (deshabilitado o sin control de stock). Quitalo y avisale a la administración.',
+    PRODUCT_UNAVAILABLE: 'Ese producto no está vigente o no lleva stock.',
     SUPPLIER_NOT_FOUND: 'Ese proveedor ya no existe. Actualizá la lista de proveedores.',
     COST_ALREADY_SET: 'Ese renglón ya tiene costo. Actualizá el listado.',
     RECEIPT_UNAVAILABLE: 'La recepción está anulada: ya no se le puede cargar el costo.',
@@ -162,6 +172,21 @@ export function errorMessage(error: unknown, login = false): string {
     ASSIGN_NOT_ALLOWED: 'Asignar tareas a otra persona lo hace la administración.',
     TASK_ALREADY_DONE: 'Esa tarea ya la marcó otra persona. Actualizá la lista.',
     TASK_NOT_FOUND: 'Esa tarea ya no está. Actualizá la lista.',
+    // F2.6 · Bajas por merma y ajuste por conteo.
+    WRITE_OFF_EXCEEDS_BALANCE: 'La cantidad supera el saldo del lote. Actualizá los lotes y revisá la cantidad.',
+    LOT_WRITTEN_OFF: 'Ese lote ya está dado de baja. Actualizá la lista.',
+    LOT_UNAVAILABLE: 'La recepción de ese lote está anulada: no se puede usar ese lote. Contá el producto entero.',
+    LOT_NOT_FOUND: 'Ese lote ya no existe. Actualizá la lista.',
+    LOT_NOT_IN_PRODUCT: 'Ese lote no es de ese producto. Actualizá la pantalla.',
+    INVALID_REASON: 'Elegí el motivo: vencido o roto.',
+    WRITE_OFF_ALREADY_CANCELLED: 'Esa baja ya está anulada. Actualizá el informe.',
+    WRITE_OFF_NOT_FOUND: 'Esa baja ya no existe. Actualizá el informe.',
+    STOCK_NOT_OPENED: 'Todavía no se cargó la apertura de stock (el conteo inicial). El ajuste por conteo se usa después.',
+    INVALID_COUNT: 'Lo contado tiene que ser un número de 0 en adelante: unidades enteras o hasta tres decimales en granel.',
+    DUPLICATE_PRODUCT: 'Cada producto va una sola vez en el conteo.',
+    INVALID_LINES: 'Cargá entre 1 y 100 productos contados.',
+    STOCK_INCONSISTENT: 'El stock de un producto no cierra entre lotes y faltantes. Avisale a Agus antes de contarlo.',
+    INVALID_MONTH: 'Elegí un mes válido.',
     SURCHARGE_NOT_CONFIGURED: 'Esta lista tiene un recargo que aún necesita configuración. Revisalo con administración.',
   };
   if (error instanceof ApiError && error.detail) {
@@ -169,9 +194,10 @@ export function errorMessage(error: unknown, login = false): string {
     if (error.code === 'PAYMENT_SHARED_WITH_OTHER_SALES') return `El cobro ${error.detail} también pagó otras ventas o saldos iniciales. Revertilo desde Cobros y después anulá esta venta.`;
     if (error.code === 'SALE_MONTH_EXPORTED') return `Las ventas de ${error.detail} ya se pasaron al contador: elegí otra fecha.`;
     if (error.code === 'EXPIRY_REQUIRED') return `Renglón ${error.detail}: falta la fecha de vencimiento. Completala para confirmar.`;
+    if (error.code === 'WRITE_OFF_EXCEEDS_BALANCE') return `El lote tiene ${error.detail.replace('.', ',')}. No se puede dar de baja más que eso: actualizá los lotes y revisá la cantidad.`;
     if (error.code === 'EXPIRY_PAST') return `Renglón ${error.detail}: la fecha de vencimiento ya pasó. Revisala: no se puede recibir mercadería vencida.`;
   }
-  if (error instanceof ApiError && error.code && messages[error.code]) return messages[error.code]!;
+  if (error instanceof ApiError && error.code && messages[error.code]) return error.product ? `Producto ${error.product}: ${messages[error.code]!}` : messages[error.code]!;
   if (status === 401) return login ? 'El usuario o la contraseña no son correctos.' : 'Tu sesión terminó. Volvé a ingresar.';
   if (status === 403) return 'No tenés permiso para esta acción. Actualizá tu sesión e intentá nuevamente.';
   if (status === 409) return 'La operación no pudo confirmarse. Actualizá los datos y revisá que el cambio esté permitido.';

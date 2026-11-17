@@ -1,0 +1,78 @@
+@layer components {
+  /* F2.6 · Baja por merma, control de stock, ajuste por conteo e informe de pérdida. Tokens de theme.css; solo tema claro.
+     La baja la hace también la vendedora desde el celular: a 375 px nada desborda y los botones miden 44 px. */
+  .stock-page { font-family:var(--font-inter); font-size:var(--text-base); line-height:1.5; color:var(--color-gray-12); display:flex; flex-direction:column; gap:18px; }
+  .stock-page h2 { margin:0 0 12px; font-size:15px; }
+  .stock-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-lg); box-shadow:var(--shadow-soft); padding:16px 20px; min-width:0; }
+  .stock-help { margin:0; font-size:var(--text-md); line-height:1.6; color:var(--color-text-2); }
+  .stock-notice:focus { outline:none; box-shadow:var(--ring); }
+  .stock-error { display:flex; align-items:flex-start; gap:6px; margin:0; color:var(--color-tag-red); font-size:var(--text-md); }
+  .stock-error svg { flex-shrink:0; margin-top:2px; }
+  .stock-empty { display:flex; align-items:flex-start; gap:12px; padding:20px; background:var(--color-surface); border:1px dashed var(--color-border-strong); border-radius:var(--radius-lg); }
+  .stock-empty>svg { flex-shrink:0; color:var(--color-accent); }
+  .stock-empty p { margin:2px 0 0; color:var(--color-text-2); }
+  .stock-number { white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .stock-table td.stock-number, .stock-table th.stock-number { text-align:right; }
+  .stock-table { min-width:640px; }
+  .stock-table td { vertical-align:top; }
+  .stock-table td:first-child { font-weight:600; }
+  .stock-scroll:focus-visible { outline:2px solid var(--color-accent); outline-offset:2px; }
+  .stock-muted { color:var(--color-text-3); }
+  .stock-sources { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:2px; font-size:var(--text-md); color:var(--color-text-2); }
+  .stock-tag { display:inline-flex; align-items:center; gap:4px; }
+  .stock-tag svg { flex-shrink:0; }
+  .stock-hint { display:flex; align-items:flex-start; gap:4px; margin-top:2px; font-size:12.5px; font-weight:400; color:var(--color-text-2); }
+  .stock-hint svg { flex-shrink:0; margin-top:2px; }
+
+  /* Formularios (baja y conteo) */
+  .stock-form { display:flex; flex-direction:column; gap:14px; }
+  .stock-form-title { margin:0; font-size:15px; font-weight:600; }
+  .stock-form-title:focus { outline:none; }
+  .stock-summary { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px 16px; margin:0; padding:12px; border-radius:var(--radius-md); background:var(--color-surface-2); font-size:var(--text-md); }
+  .stock-summary div { min-width:0; }
+  .stock-summary dt { color:var(--color-text-2); }
+  .stock-summary dd { margin:0; font-weight:500; overflow-wrap:anywhere; }
+  .stock-summary-strong { background:var(--color-accent-soft); }
+  .stock-radios { display:flex; flex-wrap:wrap; gap:8px 16px; margin:0; padding:0; border:0; }
+  .stock-radios legend { margin-bottom:6px; padding:0; }
+  .stock-radio { display:inline-flex; align-items:center; gap:8px; margin:0; min-height:44px; padding:0 14px; border:1px solid var(--color-border-strong); border-radius:var(--radius-md); background:var(--color-surface); font-weight:500; cursor:pointer; }
+  .stock-radio:has(input:checked) { border-color:var(--color-ink); background:var(--color-accent-soft); }
+  .stock-radio:has(input:focus-visible) { box-shadow:var(--ring); }
+  .stock-radio input { width:18px; height:18px; min-height:18px; margin:0; accent-color:var(--color-ink); }
+  .stock-form select { width:100%; }
+  .stock-actions { display:flex; flex-wrap:wrap; gap:8px; }
+  .stock-form .ui-input[aria-invalid="true"] { border-color:var(--color-tag-red); background:var(--color-tag-red-bg); }
+
+  /* Informe de pérdida */
+  .stock-totals { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; margin:0; }
+  .stock-totals div { padding:12px 16px; border:1px solid var(--color-border); border-radius:var(--radius-md); background:var(--color-surface); }
+  .stock-totals dt { font-size:var(--text-md); color:var(--color-text-2); }
+  .stock-totals dd { margin:2px 0 0; font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .stock-totals .stock-total-all { background:var(--color-accent-soft); }
+  .stock-month { display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; }
+  .stock-month .ui-field { min-width:200px; }
+  .stock-row-cancelled td:not(:last-child) { text-decoration:line-through; color:var(--color-text-2); }
+  .stock-cancelled { display:inline-flex; flex-direction:column; align-items:flex-start; gap:4px; }
+  .stock-ok-icon { color:var(--color-tag-green); vertical-align:-3px; }
+
+  /* Conteo de varios productos */
+  .stock-search { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px; }
+  .stock-search .ui-field { flex:1 1 260px; }
+  .stock-results { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:6px; }
+  .stock-results li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; border:1px solid var(--color-border); border-radius:var(--radius-md); background:var(--color-surface-2); }
+  .stock-count-input { max-width:140px; }
+
+  /* Acción "Dar de baja" en la tabla de lotes y en la tarea de vencimientos. */
+  .lots-table td .ui-button { white-space:nowrap; }
+
+  @media(max-width:767px) {
+    .stock-card { padding:14px 16px; }
+    .stock-actions>.ui-button { flex:1 1 auto; }
+    .stock-count-input { max-width:none; }
+  }
+  /* En el celular o con pantalla táctil: botones y campos de 44 px. */
+  @media(max-width:767px),(pointer:coarse) {
+    .stock-page .ui-button, .stock-form .ui-button, .lots-table .ui-button, .tasks-lot .ui-button { min-height:44px; height:auto; padding:0 14px; }
+    .stock-page .ui-input, .stock-form .ui-input, .stock-form select { min-height:44px; }
+  }
+}

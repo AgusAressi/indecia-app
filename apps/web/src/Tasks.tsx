@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Ban, Bot, CalendarDays, Check, CircleCheck, CircleHelp, CircleX, Clock, ListChecks, PackageX, Plus, RefreshCw, UserRound, type LucideIcon } from 'lucide-react';
+import { Ban, Bot, CalendarDays, Check, CircleCheck, CircleHelp, CircleX, Clock, ListChecks, PackageMinus, PackageX, Plus, RefreshCw, UserRound, type LucideIcon } from 'lucide-react';
 import { ApiError, errorMessage, type Session } from './api';
 import { Alert, Badge, Button, ModuleHeader, TextInput, type TagColor } from './ui';
 import { useAuditedChange } from './features/settings/useAuditedChange';
 import { sendChange, type AuditedChange } from './features/settings/discountSettingsApi';
 import { listTasks } from './features/tasks/tasksApi';
-import { doneText, lastPage, newTaskChange, taskDateText, taskDoneChange, taskLotRow, taskOriginText, TASKS_PAGE_SIZE, titleError, type Task, type TaskPage, type TaskStatus, taskDateMax } from './features/tasks/tasks';
+import { doneText, lotUnit, lastPage, newTaskChange, taskDateText, taskDoneChange, taskLotRow, taskOriginText, TASKS_PAGE_SIZE, titleError, type Task, type TaskPage, type TaskStatus, taskDateMax } from './features/tasks/tasks';
 import { businessToday } from './features/sales/salesPresentation';
 import type { LotDateStatus } from './features/lots/lots';
 import './features/tasks/tasks.css';
+import { WriteOffModal, type WriteOffLot } from './features/stock/WriteOffForm';
+import { canSeeWriteOffCost, canWriteOff, positive } from './features/stock/stock';
 
 type Props = { session: Session; onExpired: (error: unknown) => void };
 
@@ -41,6 +43,8 @@ function Tag({ color, icon: Icon, children }: { color: TagColor; icon: LucideIco
 /** Marcar como hecha con la confirmación ya aceptada: un 409 de "ya estaba hecha" no es un error para quien recorre el local. */
 type DoneResult = { alreadyDone: boolean };
 const markId = (id: string) => `task-mark-${id}`;
+// Un mismo lote puede estar en dos tareas: el id del botón lleva la tarea y el lote.
+const writeOffId = (taskId: string, lotId: string) => `task-writeoff-${taskId}-${lotId}`;
 
 /** F2.4: lista compartida de tareas (RF-TAR-01). Los tres roles ven, agregan y marcan; una tarea hecha no se reabre (D-114). */
 export function Tasks({ session, onExpired }: Props) {
@@ -54,6 +58,10 @@ export function Tasks({ session, onExpired }: Props) {
   const [title, setTitle] = useState(''), [taskDate, setTaskDate] = useState(() => businessToday());
   const [confirming, setConfirming] = useState<string | null>(null), [target, setTarget] = useState<{ id: string; title: string } | null>(null);
   const [notice, setNotice] = useState('');
+  // F2.6: "Dar de baja" cada lote activo con saldo de una tarea de vencimientos (`stock.writeoff`, los tres roles; RF-VTO-10).
+  const writeOffAllowed = canWriteOff(session.permissions), showCost = canSeeWriteOffCost(session.permissions);
+  const [writing, setWriting] = useState<WriteOffLot | null>(null);
+  const writeOffFocus = useRef('');
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const today = businessToday();
   const tasks = list.data?.tasks ?? [];
@@ -158,7 +166,8 @@ export function Tasks({ session, onExpired }: Props) {
 
             {rows.length > 0 && <details className="tasks-lots">
               <summary><span>Ver {rows.length === 1 ? '1 lote' : `${rows.length} lotes`}</span>{expired > 0 && <Tag color="red" icon={CircleX}>{expired === 1 ? '1 vencido' : `${expired} vencidos`}</Tag>}</summary>
-              <ul>{rows.map(row => <li key={row.id} className="tasks-lot">
+              {/* Se recorre task.lots y la fila se arma adentro: el lote, su saldo y su unidad van siempre juntos a "Dar de baja". */}
+              <ul>{task.lots.map(lot => { const row = taskLotRow(lot); return <li key={row.id} className="tasks-lot">
                 <span className="tasks-lot-product">{row.product}</span>
                 <dl>
                   <div><dt>Lote</dt><dd className={row.lotKind === 'none' ? 'tasks-muted' : 'tasks-code'}>{row.lot}</dd></div>
@@ -166,7 +175,8 @@ export function Tasks({ session, onExpired }: Props) {
                   <div><dt>Saldo</dt><dd className="tasks-number">{row.balance}</dd></div>
                 </dl>
                 <span className="tasks-lot-tags"><Tag {...DATE_TAGS[row.dateStatus]}>{row.dateLabel}</Tag>{row.stateLabel && <Tag color="gray" icon={row.stateLabel === 'Agotado' ? PackageX : Ban}>{row.stateLabel}</Tag>}</span>
-              </li>)}</ul>
+                {writeOffAllowed && lot.state === 'ACTIVE' && positive(lot.balance) && <div className="tasks-actions"><Button id={writeOffId(task.id, row.id)} disabled={locked} aria-label={`Dar de baja el lote ${row.lot} de ${lot.productName}`} onClick={() => { setNotice(''); writeOffFocus.current = writeOffId(task.id, row.id); setWriting({ id: lot.lotId, code: row.lot, productName: lot.productName, balance: lot.balance, unit: lotUnit(lot.unit), expires: row.expires }); }}><PackageMinus size={16} aria-hidden="true" />Dar de baja</Button></div>}
+              </li>; })}</ul>
             </details>}
 
             {task.status === 'DONE' ? <p className="tasks-done"><CircleCheck size={16} aria-hidden="true" />{doneText(task)}</p>
@@ -185,6 +195,10 @@ export function Tasks({ session, onExpired }: Props) {
         })}</ul>}
       {list.data && list.loading && <p className="ui-sr-only" role="status">Actualizando tareas…</p>}
     </section>
+
+    {writing && <WriteOffModal lot={writing} showCost={showCost} csrfToken={session.csrfToken} onExpired={onExpired} defaultReason="EXPIRED" initialQuantity={writing.balance}
+      onClose={() => { setWriting(null); requestAnimationFrame(() => document.getElementById(writeOffFocus.current)?.focus()); }}
+      onDone={message => { setWriting(null); setNotice(message); list.reload(); }} />}
 
     {total > TASKS_PAGE_SIZE && <nav className="tasks-pagination" aria-label="Páginas de tareas">
       <Button disabled={locked || list.loading || page <= 1} onClick={() => setPage(value => Math.max(1, value - 1))}>Anterior</Button>

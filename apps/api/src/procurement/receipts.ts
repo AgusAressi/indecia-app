@@ -5,6 +5,7 @@ import { businessDate } from '../commerce/calculation.js';
 import { dateOnly, day, fail } from './common.js';
 import { resolveExpiry, type ExpiryType } from '../inventory/expiry.js';
 import { lotBalance, syncLotState } from '../inventory/stock.js';
+import { completePendingWriteOffCosts } from '../inventory/write-offs.js';
 import { categoryLevels } from '../inventory/expiry-store.js';
 import type { Actor, ReceiptInput, LinkReceiptInput, MutationInput, PageQuery, LineCostInput } from './types.js';
 type Tx = Prisma.TransactionClient;
@@ -236,6 +237,10 @@ export async function cancelReceipt(db: PrismaClient, value: string, input: Muta
 export async function setLineCost(db: PrismaClient, value: string, lineValue: string, input: LineCostInput, actor: Actor) {
   const receiptId = requireId(value), lineId = requireId(lineValue), reason = validReason(input.reason)!, unitCost = receiptUnitCost(input.unitCost);
   return runOperation(db, actor, 'receipt.cost.set', input.idempotencyKey, { id: value, lineId: lineValue, ...input }, async (tx, ctx) => {
+    // F2.6: el SKU del renglón se bloquea antes que la recepción, en el mismo orden que la anulación (Sku → Receipt), así
+    // una baja del mismo lote que se registra a la vez o ya ve el costo o ya está confirmada al completar las pendientes.
+    const lineHint = await tx.receiptLine.findUnique({ where: { id: lineId }, select: { skuId: true } });
+    if (lineHint) await tx.$queryRaw`SELECT id FROM Sku WHERE id=${lineHint.skuId} FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM Receipt WHERE id=${receiptId} FOR UPDATE`;
     const receipt = await tx.receipt.findUnique({ where: { id: receiptId } });
     if (!receipt) fail(404, 'RECEIPT_NOT_FOUND', 'Recepción no encontrada.');
@@ -245,7 +250,9 @@ export async function setLineCost(db: PrismaClient, value: string, lineValue: st
     if (!line || line.receiptId !== receiptId) fail(404, 'RECEIPT_LINE_NOT_FOUND', 'Renglón no encontrado en esa recepción.');
     if (line!.unitCost !== null) fail(409, 'COST_ALREADY_SET', 'Ese renglón ya tiene costo. Corregirlo es otro cambio (D-92).');
     await tx.receiptLine.update({ where: { id: lineId }, data: { unitCost } });
-    await tx.auditEvent.create({ data: { actorId: ctx.actor.id, action: 'receipt.cost.set', entity: 'ReceiptLine', entityId: lineValue, reason, changes: { receiptId: value, from: null, to: unitCost.toString(), stockUnchanged: true } } });
+    // F2.6 (D-16): las bajas de ese lote que quedaron con costo pendiente se completan con este costo.
+    const writeOffsCompleted = line!.lotId === null ? 0 : await completePendingWriteOffCosts(tx, line!.lotId, unitCost);
+    await tx.auditEvent.create({ data: { actorId: ctx.actor.id, action: 'receipt.cost.set', entity: 'ReceiptLine', entityId: lineValue, reason, changes: { receiptId: value, from: null, to: unitCost.toString(), stockUnchanged: true, writeOffsCompleted } } });
     return { receipt: dto(await tx.receipt.findUniqueOrThrow({ where: { id: receiptId }, include: receiptInclude })) };
   }, 'receipts.cost');
 }

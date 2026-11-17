@@ -5,10 +5,10 @@ import { canReviewTasks, canUseTasks, doneText, lastPage, localDateTime, newTask
 // Datos ficticios. Qué lotes entran, su estado y quién hizo la tarea lo decide la API (F2.4); la web solo lo muestra.
 const ADMIN = ['tasks.use', 'tasks.review', 'inventory.read'];
 const SELLER = ['tasks.use', 'sales.write', 'inventory.read'];
-const lot = (extra: Partial<TaskLot> = {}): TaskLot => ({ lotId: '41', productName: 'Yogur griego natural', productCode: 'YOG-001', lotCode: 'L-2305', expiresOn: '2026-11-20', noticeStatus: 'NEAR', dateStatus: 'NEAR', balance: '6', state: 'ACTIVE', ...extra });
+const lot = (extra: Partial<TaskLot> = {}): TaskLot => ({ lotId: '41', productName: 'Yogur griego natural', productCode: 'YOG-001', unit: 'UNIT', lotCode: 'L-2305', expiresOn: '2026-11-20', noticeStatus: 'NEAR', dateStatus: 'NEAR', balance: '6', state: 'ACTIVE', ...extra });
 
 test('RF-VTO-06: fila de lote de la tarea automática con producto (código), lote, vence, saldo y estado por fecha', () => {
-  assert.deepEqual(taskLotRow(lot()), { id: '41', product: 'Yogur griego natural (YOG-001)', lot: 'L-2305', lotKind: 'supplier', expires: '20/11/2026', balance: '6', dateStatus: 'NEAR', dateLabel: 'Vence pronto', stateLabel: null });
+  assert.deepEqual(taskLotRow(lot()), { id: '41', product: 'Yogur griego natural (YOG-001)', lot: 'L-2305', lotKind: 'supplier', expires: '20/11/2026', balance: '6 u.', dateStatus: 'NEAR', dateLabel: 'Vence pronto', stateLabel: null });
   // Lote interno (sin código del proveedor) y lote sin código.
   const internal = taskLotRow(lot({ lotCode: 'INT-20261105-000042' }));
   assert.equal(internal.lot, 'Interno INT-20261105-000042');
@@ -17,9 +17,12 @@ test('RF-VTO-06: fila de lote de la tarea automática con producto (código), lo
   assert.equal(none.lot, 'Sin código');
   assert.equal(none.lotKind, 'none');
   assert.equal(none.expires, 'Sin fecha');
-  // Granel: el saldo sin pasar por float, con coma y sin ceros de más (la API no manda la unidad).
-  assert.equal(taskLotRow(lot({ balance: '0.250' })).balance, '0,25');
-  assert.equal(taskLotRow(lot({ balance: '1250.500' })).balance, '1.250,5');
+  // Granel: el saldo sin pasar por float, con coma, sin ceros de más y con la unidad (F2.6).
+  assert.equal(taskLotRow(lot({ unit: 'KG', balance: '0.250' })).balance, '0,25 kg');
+  assert.equal(taskLotRow(lot({ unit: 'KG', balance: '1250.500' })).balance, '1.250,5 kg');
+  // Unidad pendiente o desconocida: sin sufijo, nunca el valor crudo.
+  assert.equal(taskLotRow(lot({ unit: 'PENDING' })).balance, '6');
+  assert.equal(taskLotRow(lot({ unit: 'OTRA' as never })).balance, '6');
 });
 
 test('estado por fecha: "Vencido" si lo estaba al avisarse o lo está hoy; si no, el de hoy', () => {

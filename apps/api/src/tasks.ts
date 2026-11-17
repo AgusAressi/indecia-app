@@ -30,7 +30,7 @@ export async function listTasks(db: Db, query: TaskQuery) {
   const [rows, total] = await db.$transaction([
     db.task.findMany({ where, orderBy: query.status === 'PENDING' ? [{ taskDate: 'asc' }, { id: 'asc' }] : [{ doneAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize,
       include: { assignedTo: userSelect, doneBy: userSelect, createdBy: userSelect,
-        taskLot_task: { orderBy: { id: 'asc' }, take: 200, include: { lot: { select: { id: true, skuId: true, supplierCode: true, internalCode: true, expiresOn: true, actionState: true, sku: { select: { code: true, product: { select: { name: true } } } } } } } } } }),
+        taskLot_task: { orderBy: { id: 'asc' }, take: 200, include: { lot: { select: { id: true, skuId: true, supplierCode: true, internalCode: true, expiresOn: true, actionState: true, sku: { select: { code: true, unit: true, product: { select: { name: true } } } } } } } } } }),
     db.task.count({ where }),
   ]);
   const lotIds = rows.flatMap(row => row.taskLot_task.map(link => link.lot.id));
@@ -44,7 +44,7 @@ export async function listTasks(db: Db, query: TaskQuery) {
       assignedTo: personName(row.assignedTo), createdBy: personName(row.createdBy), createdBySystem: row.createdById === null,
       doneBy: personName(row.doneBy), doneAt: row.doneAt?.toISOString() ?? null,
       lots: row.taskLot_task.map(link => { const expiresOn = day(link.lot.expiresOn); return {
-        lotId: String(link.lot.id), productName: link.lot.sku.product.name, productCode: link.lot.sku.code, lotCode: link.lot.supplierCode ?? link.lot.internalCode,
+        lotId: String(link.lot.id), productName: link.lot.sku.product.name, productCode: link.lot.sku.code, unit: link.lot.sku.unit, lotCode: link.lot.supplierCode ?? link.lot.internalCode,
         expiresOn, noticeStatus: link.dateStatus, dateStatus: dateStatus(expiresOn, today, nearDays.get(String(link.lot.skuId)) ?? null),
         balance: balance.get(String(link.lot.id)) ?? '0', state: link.lot.actionState }; }),
     })),

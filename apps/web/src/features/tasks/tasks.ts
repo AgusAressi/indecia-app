@@ -1,5 +1,5 @@
 import type { AuditedChange } from '../settings/discountSettingsApi';
-import { LOT_DATE_LABELS, LOT_STATE_LABELS, quantityText, type LotDateStatus, type LotState } from '../lots/lots';
+import { LOT_DATE_LABELS, LOT_STATE_LABELS, quantityWithUnit, type LotDateStatus, type LotState, type StockUnit } from '../lots/lots';
 import { salesDate } from '../sales/salesPresentation';
 
 /**
@@ -10,6 +10,8 @@ import { salesDate } from '../sales/salesPresentation';
 export type TaskStatus = 'PENDING' | 'DONE';
 export type TaskLot = {
   lotId: string; productName: string; productCode: string; lotCode: string | null; expiresOn: string | null;
+  /** F2.6: unidad del producto, para mostrar el saldo (u. / kg) y validar la baja. */
+  unit: StockUnit;
   /** Cómo estaba el lote cuando la revisión lo avisó. */
   noticeStatus: 'NEAR' | 'EXPIRED';
   /** Cómo está hoy, con el umbral que vale ahora para el producto. */
@@ -75,6 +77,8 @@ export type TaskLotRow = {
   /** "Agotado" o "Dado de baja" si el lote ya no está activo; null si sigue activo. */
   stateLabel: string | null;
 };
+/** Unidad conocida o 'PENDING' (sin sufijo): un valor desconocido no se muestra crudo. */
+export const lotUnit = (unit: unknown): StockUnit => unit === 'UNIT' || unit === 'KG' ? unit : 'PENDING';
 /** Fila de lote de una tarea automática. Solo copia lo que se muestra: si la respuesta trajera algo más, no llega a la vista. */
 export function taskLotRow(lot: TaskLot): TaskLotRow {
   const lotKind = lot.lotCode === null ? 'none' : INTERNAL_CODE.test(lot.lotCode) ? 'internal' : 'supplier';
@@ -86,7 +90,7 @@ export function taskLotRow(lot: TaskLot): TaskLotRow {
     lot: lot.lotCode === null ? 'Sin código' : lotKind === 'internal' ? `Interno ${lot.lotCode}` : lot.lotCode,
     lotKind,
     expires: lot.expiresOn ? salesDate(lot.expiresOn) : 'Sin fecha',
-    balance: quantityText(lot.balance),
+    balance: quantityWithUnit(lot.balance, lotUnit(lot.unit)),
     dateStatus, dateLabel: LOT_DATE_LABELS[dateStatus],
     stateLabel: lot.state !== 'ACTIVE' && lot.state in LOT_STATE_LABELS ? LOT_STATE_LABELS[lot.state] : null,
   };
