@@ -12,7 +12,7 @@ import { registerTreasury, type TreasuryStore } from './treasury/routes.js';
 import { registerCommerce, type CommerceStore } from './commerce/index.js';
 import { DomainError } from './treasury/money.js';
 import { CommerceError } from './commerce/calculation.js';
-import { loadWebDist, registerWeb, rewriteForWeb } from './web.js';
+import { loadWebDist, registerWeb, rewriteForWeb, WEB_ROUTE } from './web.js';
 
 export interface AppOptions {
   checkDatabase: () => Promise<void>;
@@ -34,6 +34,9 @@ export function buildApp({ checkDatabase, logger = false, auth, people, products
   // OPS-04a: la lista cerrada de la web se arma antes de levantar; si falta la carpeta o index.html, no arranca.
   const webFiles = webDist ? loadWebDist(webDist) : null;
   const app = Fastify({ rewriteUrl: request => webFiles ? rewriteForWeb(request.url ?? '/') : request.url ?? '/', bodyLimit: 4096, logger: logger ? { serializers: { req: request => ({ method: request.method, url: request.url?.split('?')[0] }) }, redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] } : false });
+  // D-137: ninguna respuesta de la API se guarda en la caché del navegador (ni en el historial ni en el bfcache), así
+  // una pantalla con costos no reaparece después de cerrar sesión en una PC compartida (RN-COM-04). La web tiene la suya.
+  app.addHook('onRequest', async (request, reply) => { if (request.routeOptions.url !== WEB_ROUTE) reply.header('Cache-Control', 'no-store'); });
   const currentUser = auth ? registerAuth(app, auth) : undefined;
   if (people) {
     if (!currentUser) throw new Error('People routes require authentication');

@@ -125,12 +125,16 @@ const reportItem = (extra: Partial<WriteOffReportRow> = {}): WriteOffReportRow =
 
 test('CA-VTO-10: el informe separa las de costo pendiente (no suman) y marca las anuladas', () => {
   const view = reportRow(reportItem());
-  assert.deepEqual(view, { id: '1', date: '05/11/2026', product: 'Budín de limón (BUD-01)', lot: 'L-2298', quantity: '3 u.', reason: 'Vencido', cost: '$ 3.000,00', author: 'Dueña', note: null, cancelled: false, cancelReason: null, costPending: false });
+  assert.deepEqual(view, { id: '1', date: '05/11/2026', product: 'Budín de limón (BUD-01)', lot: 'L-2298', quantity: '3 u.', reason: 'Vencido', cost: '$ 3.000,00', author: 'Dueña', note: null, cancelled: false, cancelReason: null, costPending: false, canSetCost: false });
   const groups = splitReport([reportItem(), reportItem({ id: '2', unitCost: null, totalCost: null, costPending: true, lotCode: null }), reportItem({ id: '3', cancelled: true, cancelReason: 'error de carga', reason: 'BROKEN' })]);
   assert.deepEqual(groups.withCost.map(item => item.id), ['1', '3']);
   assert.deepEqual(groups.pending.map(item => [item.id, item.cost, item.lot]), [['2', 'Pendiente', 'Sin código']]);
   assert.equal(groups.withCost[1]!.cancelled, true);
   assert.equal(groups.withCost[1]!.reason, 'Roto');
+  // D-132: "Cargar costo" a mano solo en pendientes de lotes de conteo o de apertura, no anuladas.
+  assert.equal(reportRow(reportItem({ unitCost: null, totalCost: null, costPending: true, costFromReceipt: false })).canSetCost, true);
+  assert.equal(reportRow(reportItem({ unitCost: null, totalCost: null, costPending: true, costFromReceipt: true })).canSetCost, false);
+  assert.equal(reportRow(reportItem({ unitCost: null, totalCost: null, costPending: true, cancelled: true })).canSetCost, false);
   assert.match(pendingCostText(1), /^1 baja con costo pendiente: no suma/);
   assert.match(pendingCostText(3), /^3 bajas con costo pendiente: no suman/);
   assert.equal(reportRow(reportItem({ unit: 'KG', quantity: '0.750' })).quantity, '0,75 kg');

@@ -34,7 +34,6 @@ export function registerAuth(app: FastifyInstance, options: AuthOptions) {
   const setCookie = (reply: FastifyReply, token: string) => reply.setCookie(cookieName, token, { path: '/', httpOnly: true, secure: secureCookies, sameSite: 'strict', maxAge: ttl / 1000 });
   const clearCookie = (reply: FastifyReply) => reply.clearCookie(cookieName, { path: '/', httpOnly: true, secure: secureCookies, sameSite: 'strict' });
   app.addHook('onRequest', async (request, reply) => {
-    if (request.url.startsWith('/auth') || request.url.startsWith('/admin')) reply.header('Cache-Control', 'no-store');
     const path = request.routeOptions.url;
     if (!path) return; // Unknown routes remain 404 and expose no business data.
     // OPS-04a: la web compilada (HTML y archivos, sin datos del negocio) se sirve sin sesión. Solo GET y HEAD.

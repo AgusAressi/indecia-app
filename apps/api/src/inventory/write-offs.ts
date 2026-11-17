@@ -146,7 +146,7 @@ export function writeOffUnitCost(value: unknown): Decimal {
 
 /**
  * D-126: A y S completan el costo de una baja que quedó pendiente, con motivo y auditoría. Solo si está pendiente y no
- * anulada; corregir un costo ya cargado no entra (como D-92 en la recepción).
+ * anulada; corregir un costo ya cargado no entra (como D-92 en la recepción). D-132: solo lotes de conteo y de apertura.
  */
 export async function setWriteOffCost(db: PrismaClient, value: string, input: WriteOffCostInput, actor: Actor) {
   const writeOffId = requireId(value);
@@ -160,6 +160,10 @@ export async function setWriteOffCost(db: PrismaClient, value: string, input: Wr
     const writeOff = await tx.stockWriteOff.findUniqueOrThrow({ where: { id: writeOffId } });
     if (writeOff.cancelledAt) fail(409, 'WRITE_OFF_ALREADY_CANCELLED', 'Esa baja está anulada.');
     if (writeOff.unitCost !== null) fail(409, 'WRITE_OFF_COST_SET', 'Esa baja ya tiene costo.');
+    // D-132: a mano solo en lotes de conteo y de apertura; en un lote de recepción el costo viene del renglón (D-16).
+    const lot = await tx.lot.findUniqueOrThrow({ where: { id: writeOff.lotId }, select: { origin: true } });
+    // Lista blanca (`seguridad`): un origen nuevo (por ejemplo, de una importación) no queda habilitado sin decidirlo.
+    if (lot.origin !== 'COUNT' && lot.origin !== 'OPENING') fail(409, 'WRITE_OFF_COST_FROM_RECEIPT', 'El costo de esta baja se completa al cargar el costo de su recepción.');
     const totalCost = writeOffTotal(writeOff.quantity, unitCost);
     await tx.stockWriteOff.update({ where: { id: writeOffId }, data: { unitCost, totalCost } });
     await tx.auditEvent.create({ data: { actorId: ctx.actor.id, action: 'stock.write_off.cost.set', entity: 'StockWriteOff', entityId: value, reason, changes: { from: null, to: unitCost.toString(), totalCost: totalCost.toString() } } });
@@ -195,7 +199,7 @@ const REPORT_LIMIT = 2000;
 export async function writeOffReport(db: PrismaClient, month: string) {
   const range = monthRange(month);
   const rows = await db.stockWriteOff.findMany({ where: { businessDate: { gte: dateOf(range.from), lt: dateOf(range.to) } }, orderBy: [{ businessDate: 'asc' }, { id: 'asc' }], take: REPORT_LIMIT,
-    include: { lot: { select: { supplierCode: true, internalCode: true, expiresOn: true } }, sku: { select: { code: true, unit: true, product: { select: { name: true } } } }, author: { select: { login: true, person: { select: { name: true } } } } } });
+    include: { lot: { select: { supplierCode: true, internalCode: true, expiresOn: true, origin: true } }, sku: { select: { code: true, unit: true, product: { select: { name: true } } } }, author: { select: { login: true, person: { select: { name: true } } } } } });
   // Los totales se calculan en la base, sin el tope del listado (`seguridad`): si el listado se corta, los totales no.
   const inMonth = { businessDate: { gte: dateOf(range.from), lt: dateOf(range.to) }, cancelledAt: null };
   const [sums, pendingCount] = await Promise.all([
@@ -211,6 +215,6 @@ export async function writeOffReport(db: PrismaClient, month: string) {
     writeOffs: rows.map(row => ({ id: String(row.id), businessDate: day(row.businessDate), productName: row.sku.product.name, productCode: row.sku.code, unit: row.sku.unit,
       lotId: String(row.lotId), lotCode: row.lot.supplierCode ?? row.lot.internalCode, expiresOn: row.lot.expiresOn ? day(row.lot.expiresOn) : null,
       quantity: row.quantity.toString(), reason: row.reason, unitCost: row.unitCost?.toString() ?? null, totalCost: row.totalCost?.toString() ?? null,
-      costPending: row.unitCost === null, author: row.author.person?.name ?? row.author.login, note: row.note, cancelled: row.cancelledAt !== null, cancelReason: row.cancelReason })),
+      costPending: row.unitCost === null, costFromReceipt: row.lot.origin === 'RECEIPT', author: row.author.person?.name ?? row.author.login, note: row.note, cancelled: row.cancelledAt !== null, cancelReason: row.cancelReason })),
   };
 }

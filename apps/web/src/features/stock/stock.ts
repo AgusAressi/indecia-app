@@ -30,6 +30,8 @@ export type WriteOffReportRow = {
   id: string; businessDate: string; productName: string; productCode: string; unit: StockUnit; lotId: string; lotCode: string | null; expiresOn: string | null;
   quantity: string; reason: WriteOffReason; unitCost: string | null; totalCost: string | null; costPending: boolean; author: string; note: string | null;
   cancelled: boolean; cancelReason: string | null;
+  /** D-132: lote de una recepción; su costo pendiente se completa desde la recepción, no a mano. */
+  costFromReceipt?: boolean;
 };
 export type WriteOffReport = {
   month: string; truncated: boolean; totals: { EXPIRED: string; BROKEN: string; all: string }; pendingCostCount: number; writeOffs: WriteOffReportRow[];
@@ -171,6 +173,8 @@ export function monthLabel(month: string): string {
 export type ReportRowView = {
   id: string; date: string; product: string; lot: string; quantity: string; reason: string; cost: string; author: string;
   note: string | null; cancelled: boolean; cancelReason: string | null; costPending: boolean;
+  /** D-132: "Cargar costo" a mano solo en bajas pendientes de lotes de conteo o de apertura. */
+  canSetCost: boolean;
 };
 /** Fila del informe, con la cantidad y su unidad (u. / kg). */
 export function reportRow(row: WriteOffReportRow): ReportRowView {
@@ -179,6 +183,7 @@ export function reportRow(row: WriteOffReportRow): ReportRowView {
     lot: row.lotCode ?? 'Sin código', quantity: quantityWithUnit(row.quantity, row.unit === 'UNIT' || row.unit === 'KG' ? row.unit : 'PENDING'), reason: WRITE_OFF_REASON_LABELS[row.reason] ?? 'Otro',
     cost: row.costPending || row.totalCost === null ? 'Pendiente' : salesMoney(row.totalCost), author: row.author,
     note: row.note, cancelled: row.cancelled, cancelReason: row.cancelReason, costPending: row.costPending || row.totalCost === null,
+    canSetCost: !row.cancelled && (row.costPending || row.totalCost === null) && row.costFromReceipt !== true,
   };
 }
 /** CA-VTO-10: las bajas con costo suman; las de costo pendiente van aparte y sin sumar (los totales los manda la API). */
