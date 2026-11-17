@@ -74,6 +74,8 @@ model User {
   priceAdjustment_author PriceAdjustment[] @relation("PriceAdjustment_author")
   receipt_author Receipt[] @relation("Receipt_author")
   stockAdjustment_author StockAdjustment[] @relation("StockAdjustment_author")
+  stockWriteOff_author StockWriteOff[] @relation("StockWriteOff_author")
+  stockWriteOff_cancelledBy StockWriteOff[] @relation("StockWriteOff_cancelledBy")
   paymentReceipt_author PaymentReceipt[] @relation("PaymentReceipt_author")
   transfer_author Transfer[] @relation("Transfer_author")
   cashAdjustment_author CashAdjustment[] @relation("CashAdjustment_author")
@@ -207,6 +209,7 @@ model Sku {
   stockOpening_sku StockOpening[] @relation("StockOpening_sku")
   stockAdjustment_sku StockAdjustment[] @relation("StockAdjustment_sku")
   stockMovement_sku StockMovement[] @relation("StockMovement_sku")
+  stockWriteOff_sku StockWriteOff[] @relation("StockWriteOff_sku")
   externalProductReferences ExternalProductReference[]
 }
 
@@ -243,7 +246,7 @@ model Lot {
   createdAt DateTime @default(now()) @db.DateTime(6)
   supplierCode String? @db.VarChar(191)
   expiresOn DateTime? @db.Date
-  /// F2.2 (D-91): texto con CHECK en ('RECEIPT', 'OPENING').
+  /// F2.2 (D-91): texto con CHECK en ('RECEIPT', 'OPENING', 'COUNT'). COUNT (F2.6, D-17): el sobrante de un conteo.
   origin String @db.VarChar(40)
   /// F2.2 (`05` LOTE.fecha_recepcion): fecha comercial de la recepción; base de los días de heladera.
   receivedOn DateTime? @db.Date
@@ -260,6 +263,8 @@ model Lot {
   stockMovement_lot StockMovement[] @relation("StockMovement_lot")
   stockMovement_sourceLot StockMovement[] @relation("StockMovement_sourceLot")
   taskLot_lot TaskLot[] @relation("TaskLot_lot")
+  stockWriteOff_lot StockWriteOff[] @relation("StockWriteOff_lot")
+  stockAdjustment_lot StockAdjustment[] @relation("StockAdjustment_lot")
 }
 
 model Account {
@@ -506,7 +511,45 @@ model StockAdjustment {
   authorId BigInt @db.UnsignedBigInt
   author User @relation("StockAdjustment_author", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([authorId])
+  /// F2.6 (RF-VTO-15, D-17): el lote contado (nulo si se contó el producto entero), lo que decía el sistema y lo contado.
+  /// Nulos en los ajustes anteriores a F2.6. `quantity` es la diferencia neta.
+  lotId BigInt? @db.UnsignedBigInt
+  lot Lot? @relation("StockAdjustment_lot", fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([lotId])
+  systemQuantity Decimal? @db.Decimal(18,3)
+  countedQuantity Decimal? @db.Decimal(18,3)
   stockMovement_adjustment StockMovement[] @relation("StockMovement_adjustment")
+}
+
+/// F2.6 (RF-VTO-10, `05` BAJA_MERMA, D-16): baja por merma de un lote. Nunca se borra: se anula con un movimiento
+/// compensatorio (RNF-05). El costo lo pone el servidor; nulo = costo pendiente (se completa al cargar el del renglón).
+model StockWriteOff {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  quantity Decimal @db.Decimal(18,3)
+  /// EXPIRED o BROKEN (texto con CHECK).
+  reason String @db.VarChar(20)
+  unitCost Decimal? @db.Decimal(18,6)
+  totalCost Decimal? @db.Decimal(18,2)
+  /// Fecha comercial del local.
+  businessDate DateTime @db.Date
+  note String? @db.VarChar(255)
+  skuId BigInt @db.UnsignedBigInt
+  sku Sku @relation("StockWriteOff_sku", fields: [skuId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([skuId])
+  lotId BigInt @db.UnsignedBigInt
+  lot Lot @relation("StockWriteOff_lot", fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([lotId])
+  authorId BigInt @db.UnsignedBigInt
+  author User @relation("StockWriteOff_author", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([authorId])
+  cancelledAt DateTime? @db.DateTime(6)
+  cancelReason String? @db.VarChar(255)
+  cancelledById BigInt? @db.UnsignedBigInt
+  cancelledBy User? @relation("StockWriteOff_cancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([cancelledById])
+  @@index([businessDate])
+  stockMovement_writeOff StockMovement[] @relation("StockMovement_writeOff")
 }
 
 model StockMovement {
@@ -543,6 +586,10 @@ model StockMovement {
   adjustmentId BigInt? @db.UnsignedBigInt
   adjustment StockAdjustment? @relation("StockMovement_adjustment", fields: [adjustmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([adjustmentId])
+  /// F2.6: la baja por merma (y su anulación) que originó el movimiento.
+  writeOffId BigInt? @db.UnsignedBigInt
+  writeOff StockWriteOff? @relation("StockMovement_writeOff", fields: [writeOffId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([writeOffId])
 }
 
 model CustomerOpening {

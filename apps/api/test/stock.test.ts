@@ -41,9 +41,9 @@ test('D-109/D-112: sin base de stock (ni apertura ni lote recibido), el faltante
 test('RF-VTO-09 / RN-VTO-03: advierte vencido o vence pronto según la fecha del comprobante, sin bloquear; sin fecha, nada', () => {
   assert.deepEqual(plain(planFefo([lot(1, '2026-10-31', '1'), lot(2, '2026-11-05', '1'), lot(3, '2026-12-31', '1')], D(3), '2026-11-01', 7)), [[1, '1', 'EXPIRED'], [2, '1', 'NEAR'], [3, '1', null]]);
   assert.equal(lotWarning(null, '2026-11-01', 7), null);
-  // "No vence" (D-87): sin umbral, nunca NEAR; una fecha pasada igual avisa.
+  // "No vence" (D-87): sin umbral, nunca NEAR; D-121: una fecha pasada tampoco avisa "vencido".
   assert.equal(lotWarning('2026-11-02', '2026-11-01', null), null);
-  assert.equal(lotWarning('2026-10-01', '2026-11-01', null), 'EXPIRED');
+  assert.equal(lotWarning('2026-10-01', '2026-11-01', null), null);
   // Venta importada (MIG-11) con fecha anterior: se evalúa con la fecha del comprobante, no la de hoy.
   assert.equal(lotWarning('2026-11-03', '2026-11-01', 7), 'NEAR');
 });

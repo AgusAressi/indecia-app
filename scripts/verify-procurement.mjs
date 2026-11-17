@@ -5,6 +5,7 @@ import { buildApp } from '../apps/api/src/app.ts';
 import { createDatabase } from '../apps/api/src/database.ts';
 import { assertLotConsistency } from './lot-consistency.mjs';
 import { runDailyReview } from '../apps/api/src/inventory/daily-review.ts';
+import { openStock } from '../apps/api/src/inventory/stock.ts';
 import { hashPassword } from '../apps/api/src/auth/routes.ts';
 import { prismaAuthStore } from '../apps/api/src/auth/store.ts';
 import { prismaPeopleStore } from '../apps/api/src/people.ts';
@@ -220,6 +221,32 @@ try {
  // D-120: la fecha de una tarea manual va de hoy a un año adelante.
  await call('POST','/tasks',actors.seller,{ title: 'Tarea con fecha pasada', taskDate: '2020-01-01', idempotencyKey: key() },400);
  await call('POST','/tasks',actors.seller,{ title: 'Tarea de hoy', idempotencyKey: key() },201);
+ // F2.6: baja por merma y ajuste por conteo por HTTP, con permisos y concurrencia.
+ const woReceipt=(await call('POST','/procurement/receipts',actors.admin,mutation({supplierId,reference:'PUR-WRITE-OFF',receivedOn:today,lines:[{skuId:String(unit.id),quantity:'5',unitCost:'200',expiresOn:'2027-02-01'}]}),201)).receipt;
+ const woLot=String((await db.receiptLine.findFirstOrThrow({where:{receiptId:BigInt(woReceipt.id)}})).lotId);
+ // CP-SEG-01: un costo mandado por la vendedora da 400; su respuesta no trae costos.
+ await call('POST','/stock/write-offs',actors.seller,{lotId:woLot,quantity:'1',reason:'BROKEN',unitCost:'1',idempotencyKey:key()},400);
+ // Dos bajas de 3 sobre un lote de 5, a la vez: una sola entra, la otra da 409 y el lote nunca queda negativo.
+ const racing=await Promise.all([response('POST','/stock/write-offs',actors.seller,{lotId:woLot,quantity:'3',reason:'EXPIRED',idempotencyKey:key()}),response('POST','/stock/write-offs',actors.admin,{lotId:woLot,quantity:'3',reason:'BROKEN',idempotencyKey:key()})]);
+ assert.deepEqual(racing.map(r=>r.statusCode).sort(),[201,409],racing.map(r=>r.body).join(' | '));
+ if(racing[0].statusCode===201) assert.equal(/cost/i.test(racing[0].body),false,'La vendedora (racing[0]) no recibe costos'); else assert.match(racing[1].body,/unitCost/,'Administración sí recibe el costo');
+ // CP-SEG-01 fuera de la carrera (`revisor` M-4): una baja de la vendedora nunca trae costos.
+ const sellerLot=String((await db.receiptLine.findFirstOrThrow({where:{receiptId:BigInt((await call('POST','/procurement/receipts',actors.admin,mutation({supplierId,reference:'PUR-WRITE-OFF-2',receivedOn:today,lines:[{skuId:String(unit.id),quantity:'2',unitCost:'50',expiresOn:'2027-02-01'}]}),201)).receipt.id)}})).lotId);
+ const sellerWriteOff=await response('POST','/stock/write-offs',actors.seller,{lotId:sellerLot,quantity:'1',reason:'BROKEN',idempotencyKey:key()});
+ assert.equal(sellerWriteOff.statusCode,201,sellerWriteOff.body); assert.equal(/cost/i.test(sellerWriteOff.body),false,'La vendedora no recibe costos');
+ for(const path of ['/stock/write-offs','/stock/control']) await call('GET',path,actors.seller,undefined,403);
+ assert.equal((await call('GET',`/stock/write-offs?month=${today.slice(0,7)}`,actors.admin)).writeOffs.length,2);
+ // Antes de la apertura de stock, el conteo no se puede usar (D-103); la vendedora recibe 403.
+ await call('POST','/stock/counts',actors.seller,{lines:[{skuId:String(unit.id),counted:'1'}],reason:'Conteo ficticio',idempotencyKey:key()},403);
+ await call('POST','/stock/counts',actors.admin,{lines:[{skuId:String(unit.id),counted:'1'}],reason:'Conteo ficticio',idempotencyKey:key()},409);
+ const warehouse=await db.warehouse.findUniqueOrThrow({where:{name:'Depósito principal'}});
+ await db.$transaction(tx=>openStock(tx,{skuId:kg.id,quantity:'2.5',cutoff:new Date(Date.now()-60000),sourceKey:'verify-procurement:kg',warehouseId:warehouse.id}));
+ // Un conteo y una baja del mismo producto a la vez: se serializan por el SKU y el total queda exacto.
+ const kgLot=String((await db.lot.findFirstOrThrow({where:{skuId:kg.id,origin:'OPENING'}})).id);
+ const both=await Promise.all([response('POST','/stock/counts',actors.admin,{lines:[{skuId:String(kg.id),counted:'2'}],reason:'Comparación semanal ficticia',idempotencyKey:key()}),response('POST','/stock/write-offs',actors.seller,{lotId:kgLot,quantity:'0.5',reason:'BROKEN',idempotencyKey:key()})]);
+ assert.equal(both[0].statusCode,201,both[0].body);
+ if(both[1].statusCode===201) assert.ok(['1.5','2'].includes(await stockSum(kg.id)),'Total después de conteo y baja'); else assert.equal(both[1].statusCode,409,both[1].body);
+ assert.ok(await db.auditEvent.count({where:{action:'stock.adjusted'}})>=1);
  await assertLotConsistency(db, 'verify-procurement.mjs');
  console.log('PASS: MySQL purchases/receipts/payables/expenses, no double stock/debt/cash, exact costs and quantities, linking, partial mixed payments, due agenda and ledger, reversed payments across closed cash shifts, compensating cancellation, concurrent settlement, rollback, historical supplier references, role/Origin/CSRF controls.');
 } finally {await app.close();await db.$disconnect();}

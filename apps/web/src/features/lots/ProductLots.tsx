@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Ban, CircleCheck, CircleHelp, CircleX, Clock, PackageX, RefreshCw, type LucideIcon } from 'lucide-react';
+import { Ban, CircleCheck, CircleHelp, CircleX, Clock, PackageMinus, PackageX, RefreshCw, type LucideIcon } from 'lucide-react';
 import { errorMessage } from '../../api';
 import { Alert, Badge, Button, Checkbox, Modal, type TagColor } from '../../ui';
 import { LOT_COLUMNS, lotRow, lotsEmptyText, visibleLots, type LotDateStatus, type LotState, type ProductLot, type StockUnit } from './lots';
 import { listProductLots } from './lotsApi';
+import { WriteOffForm, type WriteOffLot } from '../stock/WriteOffForm';
+import { positive } from '../stock/stock';
 import './lots.css';
 
 /** Lectura cancelable de los lotes de un producto; `reload` sirve para el reintento del error. */
@@ -36,14 +38,32 @@ function Tag({ color, icon: Icon, children }: { color: TagColor; icon: LucideIco
   return <Badge color={color}><span className="lots-tag"><Icon size={13} aria-hidden="true" />{children}</span></Badge>;
 }
 
-/** F2.3: stock por lote de un producto, para los tres roles y sin costo (RN-COM-04, D-104). Solo lectura. */
-export function ProductLotsModal({ product, onClose, onExpired }: { product: { id: string; name: string; unit: StockUnit }; onClose: () => void; onExpired: (error: unknown) => void }) {
+/**
+ * F2.3: stock por lote de un producto, para los tres roles y sin costo (RN-COM-04, D-104).
+ * F2.6: con `writeOff` (permiso `stock.writeoff`), cada lote activo con saldo tiene "Dar de baja" (RF-VTO-10). El
+ * formulario se abre dentro del mismo diálogo (no se apilan dos) y, al confirmar, la lista se vuelve a leer.
+ */
+export function ProductLotsModal({ product, onClose, onExpired, writeOff, onStockChanged }: { product: { id: string; name: string; unit: StockUnit }; onClose: () => void; onExpired: (error: unknown) => void; writeOff?: { csrfToken: string; showCost: boolean }; onStockChanged?: () => void }) {
   const { lots, loading, error, reload } = useProductLots(product.id, onExpired);
   const [showAll, setShowAll] = useState(false);
+  const [writing, setWriting] = useState<WriteOffLot | null>(null), [writeBusy, setWriteBusy] = useState(false), [notice, setNotice] = useState('');
+  const lastLot = useRef<string | null>(null), noticeRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (notice) noticeRef.current?.focus(); }, [notice]);
   const rows = lots ? visibleLots(lots, showAll).map(lot => lotRow(lot, product.unit)) : [];
   const hidden = lots ? lots.length - visibleLots(lots, false).length : 0;
+  const writableLot = (id: string) => writeOff ? lots?.find(lot => lot.id === id && lot.state === 'ACTIVE' && positive(lot.balance)) : undefined;
+  function closeWriteOff() {
+    setWriting(null);
+    // El foco vuelve al botón "Dar de baja" de ese lote, si sigue en la lista.
+    requestAnimationFrame(() => { if (lastLot.current) document.getElementById(`lot-writeoff-${lastLot.current}`)?.focus(); });
+  }
+  if (writing && writeOff) return <Modal open width={860} className="lots-modal" title={`Dar de baja · ${product.name}`} preventClose={writeBusy} onClose={closeWriteOff}>
+    <WriteOffForm key={writing.id} lot={writing} showCost={writeOff.showCost} csrfToken={writeOff.csrfToken} onExpired={onExpired} onBusyChange={setWriteBusy} onCancel={closeWriteOff}
+      onDone={message => { setWriting(null); setNotice(message); reload(); onStockChanged?.(); }} />
+  </Modal>;
   return <Modal open width={860} className="lots-modal" title={`Lotes de ${product.name}`} onClose={onClose} footer={<Button onClick={onClose}>Cerrar</Button>}>
-    <p className="lots-help">El sistema descuenta solo del lote que vence primero; los lotes sin fecha salen antes. Acá se consulta, no se elige.</p>
+    <p className="lots-help">El sistema descuenta solo del lote que vence primero; los lotes sin fecha salen antes. Acá se consulta, no se elige.{writeOff ? ' Si un lote está vencido o roto, dalo de baja desde su fila.' : ''}</p>
+    {notice && <p className="message stock-notice" role="status" tabIndex={-1} ref={noticeRef}>{notice}</p>}
     <div className="lots-toolbar">
       <Checkbox label={`Ver también agotados y dados de baja${hidden ? ` (${hidden})` : ''}`} checked={showAll} disabled={loading || !!error} onChange={event => setShowAll(event.target.checked)} />
     </div>
@@ -52,7 +72,7 @@ export function ProductLotsModal({ product, onClose, onExpired }: { product: { i
         : error ? <Alert tone="danger" title="No se pudieron cargar los lotes" actions={<Button onClick={reload}><RefreshCw size={16} aria-hidden="true" />Reintentar</Button>}><p>{error}</p></Alert>
         : rows.length === 0 ? <p className="lots-state lots-empty"><PackageX size={18} aria-hidden="true" />{lotsEmptyText(lots?.length ?? 0, showAll)}</p>
         : <div className="table-scroll lots-scroll" tabIndex={0} aria-label="Tabla de lotes, se desplaza horizontalmente"><table className="lots-table"><caption className="sr-only">Lotes de {product.name}</caption>
-          <thead><tr>{LOT_COLUMNS.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
+          <thead><tr>{LOT_COLUMNS.map(column => <th key={column} scope="col">{column}</th>)}{writeOff && <th scope="col">Acción</th>}</tr></thead>
           <tbody>{rows.map(row => <tr key={row.id}>
             <td className={row.codeKind === 'supplier' || row.codeKind === 'internal' ? 'lots-code' : 'lots-code lots-code-muted'}>{row.code}</td>
             <td className="lots-nowrap">{row.expires}</td>
@@ -60,6 +80,10 @@ export function ProductLotsModal({ product, onClose, onExpired }: { product: { i
             <td className="lots-number">{row.balance}</td>
             <td><Tag {...STATE_TAGS[row.state]}>{row.stateLabel}</Tag></td>
             <td><Tag {...DATE_TAGS[row.dateStatus]}>{row.dateLabel}</Tag></td>
+            {writeOff && <td>{(() => {
+              const lot = writableLot(row.id);
+              return lot && <Button id={`lot-writeoff-${row.id}`} aria-label={`Dar de baja el lote ${row.code}`} onClick={() => { lastLot.current = row.id; setNotice(''); setWriting({ id: row.id, code: row.code, productName: product.name, balance: lot.balance, unit: product.unit, expires: row.expires }); }}><PackageMinus size={16} aria-hidden="true" />Dar de baja</Button>;
+            })()}</td>}
           </tr>)}</tbody></table></div>}
       {lots && lots.length >= 200 && <p className="lots-cap">Se muestran los 200 lotes más nuevos.</p>}
     </div>

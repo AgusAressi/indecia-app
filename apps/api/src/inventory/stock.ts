@@ -42,6 +42,9 @@ export function fefoCompare(a: LotCandidate, b: LotCandidate): number {
 
 /** Advertencia por lote descontado (RF-VTO-09): vencido o vence pronto según la fecha del comprobante. Sin fecha, ninguna. */
 export function lotWarning(expiresOn: string | null, saleDate: string, nearDays: number | null): StockWarning | null {
+  // D-121: un producto "no vence" (sin umbral) no avisa al vender, ni siquiera "vencido" si el lote tiene una fecha pasada
+  // (coherente con D-119 en la revisión diaria).
+  if (nearDays === null) return null;
   const status = dateStatus(expiresOn, saleDate, nearDays);
   return status === 'EXPIRED' ? 'EXPIRED' : status === 'NEAR' ? 'NEAR' : null;
 }

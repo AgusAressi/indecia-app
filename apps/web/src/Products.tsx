@@ -9,6 +9,7 @@ import { ExpiryValue } from './features/expiry/ExpiryValue';
 import { useAuditedChange } from './features/settings/useAuditedChange';
 import { canViewLots } from './features/lots/lots';
 import { ProductLotsModal } from './features/lots/ProductLots';
+import { canSeeWriteOffCost, canWriteOff } from './features/stock/stock';
 
 export type ProductSummary = {
   id: string;
@@ -67,6 +68,9 @@ export function Products({ session, onExpired, onPendingChange }: Props) {
   // F2.3: los lotes los ven los tres roles (`inventory.read`), sin costo; el servidor vuelve a controlar el permiso.
   const canLots = canViewLots(session.permissions);
   const [lotsOf, setLotsOf] = useState<ProductSummary | null>(null);
+  // F2.6: "Dar de baja" desde los lotes (`stock.writeoff`, los tres roles). Si se dio de baja algo, al cerrar se relee el stock.
+  const writeOff = canWriteOff(session.permissions) ? { csrfToken: session.csrfToken, showCost: canSeeWriteOffCost(session.permissions) } : undefined;
+  const lotsChanged = useRef(false);
   // F2.1: la excepción de vencimiento del producto (solo A y S, `inventory.manage`; el servidor lo vuelve a controlar).
   const expiryChange = useAuditedChange(session.csrfToken, onExpired, onPendingChange);
   const [expiryEditing, setExpiryEditing] = useState<(ProductSummary & { expiry: ProductExpiry }) | null>(null), [expiryForm, setExpiryForm] = useState<ExpiryForm>({ type: 'INHERIT', days: '' }), [expiryReason, setExpiryReason] = useState('');
@@ -212,7 +216,7 @@ export function Products({ session, onExpired, onPendingChange }: Props) {
       </form>
       {expiryChange.error && <p className="error-message" role="alert"><TriangleAlert size={14} aria-hidden="true" /> {expiryChange.error}</p>}
     </Modal>}
-    {lotsOf && canLots && <ProductLotsModal product={{ id: lotsOf.id, name: lotsOf.name, unit: lotsOf.unit }} onClose={() => setLotsOf(null)} onExpired={onExpired} />}
+    {lotsOf && canLots && <ProductLotsModal product={{ id: lotsOf.id, name: lotsOf.name, unit: lotsOf.unit }} writeOff={writeOff} onStockChanged={() => { lotsChanged.current = true; }} onClose={() => { setLotsOf(null); if (lotsChanged.current) { lotsChanged.current = false; setRefresh(value => value + 1); } }} onExpired={onExpired} />}
     {editing && canEditBarcode && <Modal open width={640} title="Editar código de barras" preventClose={saving} onClose={() => { if (!saving) setEditing(null); }}>{error && <p className="error-message" role="alert">{error}</p>}<section className="form-panel narrow-panel products-edit" aria-labelledby="product-barcode-title"><h2 id="product-barcode-title">Código de barras de {editing.name}</h2><p className="form-description">Ingresá el código que corresponde a este producto. Los códigos compartidos del catálogo original se dejaron vacíos para revisarlos manualmente.</p>{editing.barcodes.length > 1 && <p className="message">Al guardar se reemplazarán los códigos actuales por el único código ingresado.</p>}<form onSubmit={event => void saveBarcode(event)} aria-busy={saving}><fieldset disabled={saving}><label htmlFor="product-barcode">Código de barras</label><input ref={barcodeInput} id="product-barcode" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={100} value={barcode} onChange={event => setBarcode(event.target.value)} aria-describedby="product-barcode-help" /><small id="product-barcode-help" className="products-edit-help">Se conservan los ceros iniciales. Dejalo vacío para quitar el código. No se puede usar un código asignado a otro producto.</small><div className="form-actions"><button type="submit" className="primary-button">{saving ? 'Guardando…' : 'Guardar código'}</button><button type="button" className="secondary-button" onClick={() => { setEditing(null); setBarcode(''); }}>Cancelar</button></div></fieldset></form></section></Modal>}
   </>;
 }

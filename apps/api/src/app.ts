@@ -7,6 +7,7 @@ import { registerPeople, type PeopleStore } from './people.js';
 import { registerProducts, type ProductsStore } from './products.js';
 import { registerExpiry, type ExpiryStore } from './inventory/expiry-store.js';
 import { registerTasks } from './tasks.js';
+import { registerStockControl } from './stock-control.js';
 import { registerTreasury, type TreasuryStore } from './treasury/routes.js';
 import { registerCommerce, type CommerceStore } from './commerce/index.js';
 import { DomainError } from './treasury/money.js';
@@ -40,6 +41,8 @@ export function buildApp({ checkDatabase, logger = false, auth, people, products
   if (tasksDatabase) {
     if (!currentUser) throw new Error('Task routes require authentication');
     registerTasks(app, { db: tasksDatabase, currentUser: request => currentUser(request) ?? undefined });
+    // F2.6: bajas, conteo y control de stock, con la misma base que las tareas.
+    registerStockControl(app, { db: tasksDatabase, currentUser: request => currentUser(request) ?? undefined });
   }
   if (expiry) {
     if (!currentUser) throw new Error('Expiry routes require authentication');
