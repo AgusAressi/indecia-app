@@ -12,6 +12,7 @@ import { registerTreasury, type TreasuryStore } from './treasury/routes.js';
 import { registerCommerce, type CommerceStore } from './commerce/index.js';
 import { DomainError } from './treasury/money.js';
 import { CommerceError } from './commerce/calculation.js';
+import { loadWebDist, registerWeb, rewriteForWeb } from './web.js';
 
 export interface AppOptions {
   checkDatabase: () => Promise<void>;
@@ -25,10 +26,14 @@ export interface AppOptions {
   commerce?: CommerceStore;
   correctionDatabase?: PrismaClient;
   procurement?: ProcurementStore;
+  /** OPS-04a: carpeta de la web compilada. Con esto, la API sirve la web y queda bajo `/api`. */
+  webDist?: string;
 }
 
-export function buildApp({ checkDatabase, logger = false, auth, people, products, expiry, tasksDatabase, treasury, commerce, correctionDatabase, procurement }: AppOptions) {
-  const app = Fastify({ bodyLimit: 4096, logger: logger ? { serializers: { req: request => ({ method: request.method, url: request.url?.split('?')[0] }) }, redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] } : false });
+export function buildApp({ checkDatabase, logger = false, auth, people, products, expiry, tasksDatabase, treasury, commerce, correctionDatabase, procurement, webDist }: AppOptions) {
+  // OPS-04a: la lista cerrada de la web se arma antes de levantar; si falta la carpeta o index.html, no arranca.
+  const webFiles = webDist ? loadWebDist(webDist) : null;
+  const app = Fastify({ rewriteUrl: request => webFiles ? rewriteForWeb(request.url ?? '/') : request.url ?? '/', bodyLimit: 4096, logger: logger ? { serializers: { req: request => ({ method: request.method, url: request.url?.split('?')[0] }) }, redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] } : false });
   const currentUser = auth ? registerAuth(app, auth) : undefined;
   if (people) {
     if (!currentUser) throw new Error('People routes require authentication');
@@ -69,6 +74,7 @@ export function buildApp({ checkDatabase, logger = false, auth, people, products
     app.log.error({ code: error.code }, 'Request failed');
     return reply.code(error.statusCode && error.statusCode < 500 ? error.statusCode : 503).send({ message: 'No se pudo completar la solicitud.' });
   });
+  if (webFiles) registerWeb(app, webFiles);
   app.get('/health', async () => ({ status: 'ok', service: 'indecia-api' }));
   app.get('/ready', async (_request, reply) => {
     try {

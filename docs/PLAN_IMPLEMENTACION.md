@@ -271,7 +271,7 @@ Se puede preparar en paralelo. Tener GitHub, una PC funcionando o un entorno pub
 | OPS-01 | Elegir hosting/dominio, base y presupuesto total con impuestos y respaldos | P0 | Pendiente; máximo tope mensual definido por la dueña, sin proveedor elegido |
 | OPS-02 | Evaluar PC vieja frente a hosting: recursos, energía, internet y mantenimiento | P1 | Pendiente; no seleccionada como producción |
 | OPS-03 | Producción y pruebas separadas; secretos privados; HTTPS y TLS verificado a DB remota | P0 | Pendiente |
-| OPS-04 | Despliegue repetible, migraciones controladas y verificación de salud | P0 | Parcial: CI/base local; despliegue pendiente |
+| OPS-04 | Despliegue repetible, migraciones controladas y verificación de salud | P0 | Parcial: CI/base local. OPS-04a terminado (17/11/2026): la API sirve la web compilada (`WEB_DIST`) y queda bajo `/api`. Falta OPS-04b (servicio de Windows, script de instalación, Tailscale Serve, D-136) |
 | OPS-05 | Copias cifradas fuera del servidor, retención y responsables | P0 | Pendiente |
 | OPS-06 | Restauración ensayada, tiempo de recuperación y pérdida tolerable definidos | P0 | Pendiente; copia sin restauración no cumple |
 | OPS-07 | Monitoreo/alertas, errores sin datos sensibles y procedimiento de incidente | P0 | Parcial: logs/redacción; operación pendiente |
@@ -345,6 +345,7 @@ Si falta una condición P0, no declarar listo el reemplazo total. Agustín y la 
 |---|---|---|
 | 01/11/2026 | Consolidación de plan maestro y alcance completo | Base/acceso/maestros implementados; clasificación documentada; cuentas/turnos→venta/cobros es el bloque en curso |
 | 01/11/2026 | Reglas monetarias y caja confirmadas por el usuario | Total HALF_UP una vez; mayor descuento por renglón; caja compartida; diferencias con motivo de ambas; retiros a mayor solo administración; sin anticipos en primera versión; descuento por medio solo si todo el pago califica |
+| 17/11/2026 | OPS-04a: la API sirve la web compilada con el prefijo `/api` (`06` §2, un solo proceso), sin dependencias nuevas | typecheck, `npm test` (API 175, web 142), build, 5 `verify-*.mjs`, arranque compilado y navegador; `changes/2026-11-servir-web/review.md` |
 | 17/11/2026 | TP2 F2.6, ajustes de Agus: D-126 (costo del lote de conteo y "Cargar costo" A S), D-127 (409 al anular una recepción con bajas), D-129 ("No aplica" en lotes y tareas) y D-130b | typecheck, `npm test` (API 171, web 142), build, 5 `verify-*.mjs`, tests de MySQL (24) y navegador. Sin migración; `changes/2026-11-bajas-ajustes/review-d126-d130.md` |
 | 17/11/2026 | TP2 F2.6: baja por merma, informe de pérdida, control de stock y ajuste por conteo (RF-VTO-10, RF-VTO-15; D-16, D-17, D-113, D-121, D-122) | typecheck, `npm test` (API 169 + 8 de MySQL omitidos; web 141), build, 5 `verify-*.mjs` (con bajas y conteo concurrentes), tests de MySQL (22) y navegador; migración y rollback ida y vuelta. Migración aditiva `202611160003_write_offs_counts`; `changes/2026-11-bajas-ajustes/review.md` |
 | 16/11/2026 | TP2 F2.4: tareas y revisión diaria (RF-TAR-01, RF-VTO-06; D-112, D-114, D-115) | typecheck, `npm test`, build, 5 `verify-*.mjs` (con dos revisiones simultáneas), tests de MySQL y navegador; `changes/2026-11-tareas-revision-diaria/review.md` |
