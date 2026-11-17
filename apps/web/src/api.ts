@@ -180,6 +180,7 @@ export function errorMessage(error: unknown, login = false): string {
     LOT_NOT_IN_PRODUCT: 'Ese lote no es de ese producto. Actualizá la pantalla.',
     INVALID_REASON: 'Elegí el motivo: vencido o roto.',
     WRITE_OFF_COST_SET: 'Esa baja ya tiene costo. Actualizá el informe.',
+    WRITE_OFF_COST_FROM_RECEIPT: 'El costo de esta baja se completa al cargar el costo de su recepción, en Compras y proveedores.',
     WRITE_OFF_ALREADY_CANCELLED: 'Esa baja ya está anulada. Actualizá el informe.',
     WRITE_OFF_NOT_FOUND: 'Esa baja ya no existe. Actualizá el informe.',
     STOCK_NOT_OPENED: 'Todavía no se cargó la apertura de stock (el conteo inicial). El ajuste por conteo se usa después.',

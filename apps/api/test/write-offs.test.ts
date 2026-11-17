@@ -237,7 +237,12 @@ test('MySQL: baja por merma, costo pendiente, anulación, FEFO y ajuste por cont
       assert.deepEqual([sc.writeOff.unitCost, sc.writeOff.totalCost, sc.writeOff.costPending], ['300', '300', false]);
       assert.equal(await tx.auditEvent.count({ where: { action: 'stock.write_off.cost.set', entityId: wc.writeOff.id, actorId: admin.id } }), 1);
       await assert.rejects(setWriteOffCost(scoped, wc.writeOff.id, { unitCost: '1', reason: 'Otra vez', idempotencyKey: `${marker}-sc2` }, A), code('WRITE_OFF_COST_SET'));
+      // D-132: la baja pendiente de un lote de recepción no se completa a mano (409); su costo viene del renglón.
+      const wr = await writeOff(A, r5b.lotId, '1', 'BROKEN', 'wr');
+      assert.equal(wr.writeOff.costPending, true);
+      await assert.rejects(setWriteOffCost(scoped, wr.writeOff.id, { unitCost: '1', reason: 'A mano', idempotencyKey: `${marker}-sc3` }, A), code('WRITE_OFF_COST_FROM_RECEIPT'));
       await setLineCost(scoped, r5b.receiptId, r5b.lineId, { unitCost: '450', reason: 'Llegó la factura', idempotencyKey: `${marker}-cost5b` }, A);
+      assert.equal((await tx.stockWriteOff.findUniqueOrThrow({ where: { id: BigInt(wr.writeOff.id) } })).unitCost?.toString(), '450', 'se completa desde la recepción');
       const wc2 = await writeOff(A, countLot.id, '1', 'EXPIRED', 'wc2');
       assert.deepEqual([wc2.writeOff.unitCost, wc2.writeOff.totalCost], ['450', '450']);
 

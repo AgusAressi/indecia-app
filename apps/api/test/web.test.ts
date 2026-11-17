@@ -98,7 +98,12 @@ test('con WEB_DIST: la web sin sesión, la API solo bajo /api y con sesión, sin
     const login = await app.inject({ method: 'POST', url: '/api/auth/login', headers: { origin }, payload: { login: 'seller', password } });
     assert.equal(login.statusCode, 200);
     const cookie = String(login.headers['set-cookie']).split(';')[0]!;
-    assert.deepEqual((await app.inject({ url: '/api/products-test', headers: { cookie } })).json(), { products: ['dato del negocio'] });
+    const data = await app.inject({ url: '/api/products-test', headers: { cookie } });
+    assert.deepEqual(data.json(), { products: ['dato del negocio'] });
+    // D-137: toda respuesta de /api va sin caché (también los errores); la web conserva la suya.
+    assert.equal(data.headers['cache-control'], 'no-store');
+    for (const url of ['/api/health', '/api/products-test', '/api/no-existe']) assert.equal((await app.inject(url)).headers['cache-control'], 'no-store', url);
+    assert.equal((await app.inject('/')).headers['cache-control'], 'no-cache');
   } finally { await app.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -108,5 +113,6 @@ test('sin WEB_DIST: todo sigue como hoy (rutas sin prefijo, sin web)', async () 
     assert.equal((await app.inject('/health')).json().status, 'ok');
     assert.equal((await app.inject('/')).statusCode, 404);
     assert.equal((await app.inject('/api/health')).statusCode, 404);
+    assert.equal((await app.inject('/health')).headers['cache-control'], 'no-store', 'D-137 también sin WEB_DIST');
   } finally { await app.close(); }
 });
