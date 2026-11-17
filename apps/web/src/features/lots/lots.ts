@@ -13,9 +13,10 @@ export type SaleLineLot = { lotCode: string | null; expiresOn: string | null; qu
 
 /** Lo que trae `GET /products/:id/lots`. */
 export type LotState = 'ACTIVE' | 'EXHAUSTED' | 'WRITTEN_OFF';
-export type LotDateStatus = 'UNKNOWN' | 'VALID' | 'NEAR' | 'EXPIRED';
+/** NOT_APPLICABLE (D-129): producto "no vence". */
+export type LotDateStatus = 'UNKNOWN' | 'VALID' | 'NEAR' | 'EXPIRED' | 'NOT_APPLICABLE';
 export type ProductLot = {
-  id: string; code: string | null; internal: boolean; origin: 'RECEIPT' | 'OPENING';
+  id: string; code: string | null; internal: boolean; origin: 'RECEIPT' | 'OPENING' | 'COUNT';
   expiresOn: string | null; receivedOn: string | null; balance: string; state: LotState; dateStatus: LotDateStatus;
 };
 
@@ -88,7 +89,7 @@ export function saleLotLines(lots: readonly SaleLineLot[] | undefined, unit: Sto
 }
 
 export const LOT_STATE_LABELS: Record<LotState, string> = { ACTIVE: 'Activo', EXHAUSTED: 'Agotado', WRITTEN_OFF: 'Dado de baja' };
-export const LOT_DATE_LABELS: Record<LotDateStatus, string> = { VALID: 'Vigente', NEAR: 'Vence pronto', EXPIRED: 'Vencido', UNKNOWN: 'Sin fecha' };
+export const LOT_DATE_LABELS: Record<LotDateStatus, string> = { VALID: 'Vigente', NEAR: 'Vence pronto', EXPIRED: 'Vencido', UNKNOWN: 'Sin fecha', NOT_APPLICABLE: 'No aplica' };
 
 /** Por defecto, solo los lotes con saldo; el interruptor suma los agotados y los dados de baja. */
 export function visibleLots<T extends { state: LotState }>(lots: readonly T[], showAll: boolean): T[] {
@@ -99,7 +100,7 @@ export function visibleLots<T extends { state: LotState }>(lots: readonly T[], s
 export type LotRowView = { id: string; code: string; codeKind: 'supplier' | 'internal' | 'opening' | 'none'; expires: string; received: string; balance: string; state: LotState; stateLabel: string; dateStatus: LotDateStatus; dateLabel: string };
 export function lotRow(lot: ProductLot, unit: StockUnit): LotRowView {
   const codeKind = lot.code === null ? (lot.origin === 'OPENING' ? 'opening' : 'none') : lot.internal ? 'internal' : 'supplier';
-  const code = lot.code === null ? (lot.origin === 'OPENING' ? 'Apertura' : 'Sin código') : lot.internal ? `Interno ${lot.code}` : lot.code;
+  const code = lot.code === null ? (lot.origin === 'OPENING' ? 'Apertura' : lot.origin === 'COUNT' ? 'Conteo' : 'Sin código') : lot.internal ? `Interno ${lot.code}` : lot.code;
   const dateStatus = lot.dateStatus in LOT_DATE_LABELS ? lot.dateStatus : 'UNKNOWN';
   const state = lot.state in LOT_STATE_LABELS ? lot.state : 'ACTIVE';
   return {

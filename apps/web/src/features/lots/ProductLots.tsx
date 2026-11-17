@@ -29,7 +29,7 @@ function useProductLots(productId: string, onExpired: (error: unknown) => void) 
 
 // Ícono y texto siempre juntos: el estado no se comunica solo con color (DESIGN.md §7).
 const DATE_TAGS: Record<LotDateStatus, { color: TagColor; icon: LucideIcon }> = {
-  VALID: { color: 'green', icon: CircleCheck }, NEAR: { color: 'yellow', icon: Clock }, EXPIRED: { color: 'red', icon: CircleX }, UNKNOWN: { color: 'gray', icon: CircleHelp },
+  VALID: { color: 'green', icon: CircleCheck }, NEAR: { color: 'yellow', icon: Clock }, EXPIRED: { color: 'red', icon: CircleX }, UNKNOWN: { color: 'gray', icon: CircleHelp }, NOT_APPLICABLE: { color: 'gray', icon: Ban },
 };
 const STATE_TAGS: Record<LotState, { color: TagColor; icon: LucideIcon }> = {
   ACTIVE: { color: 'blue', icon: CircleCheck }, EXHAUSTED: { color: 'gray', icon: PackageX }, WRITTEN_OFF: { color: 'gray', icon: Ban },

@@ -61,3 +61,9 @@ export function dateStatus(expiryDate: string | null, today: string, nearDays: n
   if (nearDays !== null && left <= nearDays) return 'NEAR';
   return 'VALID';
 }
+
+/** D-129: lo que se muestra de un lote. Un producto "no vence" (sin umbral, D-87) muestra "no aplica", tenga o no fecha. */
+export type LotDateStatus = DateStatus | 'NOT_APPLICABLE';
+export function lotDateStatus(expiryDate: string | null, today: string, nearDays: number | null): LotDateStatus {
+  return nearDays === null ? 'NOT_APPLICABLE' : dateStatus(expiryDate, today, nearDays);
+}

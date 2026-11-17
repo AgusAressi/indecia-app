@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canAdjustStock, canSeeWriteOffCost, canWriteOff, checkCountQuantity, checkCountRows, checkWriteOffQuantity, countChange, cancelWriteOffChange, differenceText, monthLabel, normalizeQuantity, noteError, pendingCostText, reasonError, reportRow, signedQuantity, sourceTexts, splitReport, toMilli, withoutLotHint, writeOffChange, writeOffDoneText, type ControlProduct, type CountRow, type WriteOff, type WriteOffReportRow } from '../src/features/stock/stock.ts';
+import { checkUnitCost, writeOffCostChange, canAdjustStock, canSeeWriteOffCost, canWriteOff, checkCountQuantity, checkCountRows, checkWriteOffQuantity, countChange, cancelWriteOffChange, differenceText, monthLabel, normalizeQuantity, noteError, pendingCostText, reasonError, reportRow, signedQuantity, sourceTexts, splitReport, toMilli, withoutLotHint, writeOffChange, writeOffDoneText, type ControlProduct, type CountRow, type WriteOff, type WriteOffReportRow } from '../src/features/stock/stock.ts';
 import { ApiError, errorMessage, errorProduct } from '../src/api.ts';
 
 // Datos ficticios. El costo, el saldo, la diferencia del conteo y los totales los calcula la API (F2.6); la web solo
@@ -155,4 +155,22 @@ test('conteo: el error de un renglón dice de qué producto es, tomando solo el 
   // El resto del mensaje es el texto fijo del código, nunca el del servidor.
   assert.equal(errorMessage(new ApiError(409, 'PRODUCT_UNAVAILABLE', undefined, 'GRA-01')), 'Producto GRA-01: Ese producto no está vigente o no lleva stock.');
   assert.match(errorMessage(new ApiError(400, 'INVALID_COUNT', undefined, 'ALM.KG_2')), /^Producto ALM.KG_2: Lo contado/);
+});
+
+test('D-126: cargar el costo de una baja pendiente, costo sin float y cuerpo con costo, motivo y clave', () => {
+  assert.deepEqual(checkUnitCost('1000'), { value: '1000', error: null });
+  assert.deepEqual(checkUnitCost(' $ 1000,50 '), { value: '1000.50', error: null });
+  assert.deepEqual(checkUnitCost('0'), { value: '0', error: null });
+  assert.deepEqual(checkUnitCost('0,123456'), { value: '0.123456', error: null });
+  // Con más de 6 decimales no se redondea: se rechaza.
+  assert.match(checkUnitCost('0.1234567').error!, /seis decimales/);
+  assert.match(checkUnitCost('-1').error!, /de 0 en adelante/);
+  assert.match(checkUnitCost('1.000,50').error!, /sin separador de miles/);
+  assert.match(checkUnitCost('abc').error!, /de 0 en adelante/);
+  assert.match(checkUnitCost('').error!, /Ingresá el costo/);
+  const change = writeOffCostChange('9', '1000.50', ' costo de la factura ', 'key-00000005');
+  assert.deepEqual(change, { method: 'POST', path: '/stock/write-offs/9/cost', body: { unitCost: '1000.50', reason: 'costo de la factura', idempotencyKey: 'key-00000005' } });
+  assert.ok(Object.values(change.body).every(value => typeof value === 'string'));
+  assert.equal(errorMessage(new ApiError(409, 'WRITE_OFF_COST_SET')), 'Esa baja ya tiene costo. Actualizá el informe.');
+  assert.match(errorMessage(new ApiError(400, 'INVALID_COST')), /seis decimales/);
 });

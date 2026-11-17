@@ -215,6 +215,10 @@ export async function cancelReceipt(db: PrismaClient, value: string, input: Muta
     const before = await tx.receipt.findUniqueOrThrow({ where: { id: receiptId } });
     if (before.cancelledAt || !before.confirmed) fail(409, 'RECEIPT_ALREADY_CANCELLED', 'La recepción ya está anulada o no está confirmada.');
     if (before.purchaseDocumentId !== hint!.purchaseDocumentId) fail(409, 'RECEIPT_CHANGED', 'Cambió el vínculo de la recepción. Actualizá y volvé a revisar.');
+    // D-127: con bajas vigentes en sus lotes, la recepción no se anula: primero se anulan las bajas. El SKU ya está
+    // bloqueado, así que una baja nueva del mismo lote espera a que esto termine o ya está registrada acá.
+    const lotIds = hint!.receiptLine_receipt.map(line => line.lotId).filter((lotId): lotId is bigint => lotId !== null);
+    if (lotIds.length && await tx.stockWriteOff.count({ where: { lotId: { in: lotIds }, cancelledAt: null } })) fail(409, 'RECEIPT_HAS_WRITE_OFFS', 'Esa recepción tiene bajas por merma vigentes. Primero anulá las bajas.');
     const movements = await tx.stockMovement.findMany({ where: { receiptLine: { receiptId } } });
     // F2.3 (D-106): si el lote ya se vendió en parte, se compensa del lote solo hasta su saldo (ningún lote queda
     // negativo) y el resto sale sin lote, con NO_STOCK y el lote de origen, para el control de stock (F2.6). El total
