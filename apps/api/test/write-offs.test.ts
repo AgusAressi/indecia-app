@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { monthRange, writeOffCost, writeOffDto, writeOffQuantity, registerWriteOff, cancelWriteOff, writeOffReport } from '../src/inventory/write-offs.js';
+import { monthRange, writeOffCost, writeOffDto, writeOffQuantity, writeOffUnitCost, registerWriteOff, cancelWriteOff, setWriteOffCost, writeOffReport } from '../src/inventory/write-offs.js';
+import { lotDateStatus } from '../src/inventory/expiry.js';
+import { cancelReceipt } from '../src/procurement/receipts.js';
 import { countQuantity, parseCount, planProductCount, registerCount, stockControl } from '../src/inventory/counts.js';
 import type { LotCandidate } from '../src/inventory/stock.js';
 import { openStock, stockOf } from '../src/inventory/stock.js';
@@ -24,14 +26,18 @@ test('baja: cantidad mayor que 0, entera para unidades y con hasta 3 decimales p
 });
 
 test('D-16: el costo de la baja sale del renglón de la recepción, del sourceCost (apertura o conteo) o queda pendiente', () => {
-  const cost = (origin: string, receipt: string | null, source: string | null, quantity: string) => {
-    const result = writeOffCost(origin, receipt === null ? null : D(receipt), source === null ? null : D(source), D(quantity));
+  const cost = (origin: string, receipt: string | null, source: string | null, quantity: string, last: string | null = null) => {
+    const result = writeOffCost(origin, receipt === null ? null : D(receipt), source === null ? null : D(source), D(quantity), last === null ? null : D(last));
     return [result.unitCost?.toString() ?? null, result.totalCost?.toString() ?? null];
   };
   // CA-VTO-10: 3 budines a $1.000 = $3.000.
   assert.deepEqual(cost('RECEIPT', '1000', '999', '3'), ['1000', '3000']);
   assert.deepEqual(cost('OPENING', null, '250.5', '2'), ['250.5', '501']);
   assert.deepEqual(cost('COUNT', null, '10', '1'), ['10', '10']);
+  // D-126: lote de conteo → último costo de recepción del producto, después sourceCost, después pendiente.
+  assert.deepEqual(cost('COUNT', null, '10', '2', '7.5'), ['7.5', '15']);
+  assert.deepEqual(cost('COUNT', null, null, '2'), [null, null]);
+  assert.deepEqual(cost('OPENING', null, '10', '1', '7.5'), ['10', '10'], 'la apertura sigue con el sourceCost (D-16)');
   assert.deepEqual(cost('RECEIPT', null, '999', '3'), [null, null], 'costo pendiente: no usa el sourceCost para un lote recibido');
   assert.deepEqual(cost('OPENING', null, null, '1'), [null, null]);
   assert.deepEqual(cost('RECEIPT', '0.333333', null, '0.125'), ['0.333333', '0.04'], 'el total se redondea a 2 decimales');
@@ -71,6 +77,18 @@ test('conteo: lo contado no es negativo, cada producto va una vez y hasta 100 re
   assert.throws(() => parseCount({ lines: Array.from({ length: 101 }, (_, i) => ({ skuId: String(i + 1), counted: '1' })), reason: 'Comparación semanal', idempotencyKey: 'k' }), code('INVALID_LINES'));
   assert.throws(() => parseCount({ lines: [{ skuId: '1', counted: '2' }], reason: ' ', idempotencyKey: 'k' }), code('REASON_REQUIRED'));
   assert.throws(() => parseCount({ lines: [{ skuId: '1', counted: 2 as never }], reason: 'Comparación', idempotencyKey: 'k' }), code('INVALID_FIELDS'));
+});
+
+test('D-126: el costo que completa A y S no es negativo y tiene hasta 6 decimales', () => {
+  assert.equal(writeOffUnitCost('1250.5').toString(), '1250.5');
+  for (const value of ['-1', '1.1234567', '1e3', '', 5]) assert.throws(() => writeOffUnitCost(value), code('INVALID_COST'));
+});
+
+test('D-129: un producto "no vence" muestra "no aplica", tenga o no fecha; los demás, su estado', () => {
+  assert.equal(lotDateStatus('2026-10-01', '2026-11-01', null), 'NOT_APPLICABLE');
+  assert.equal(lotDateStatus(null, '2026-11-01', null), 'NOT_APPLICABLE');
+  assert.equal(lotDateStatus('2026-10-01', '2026-11-01', 7), 'EXPIRED');
+  assert.equal(lotDateStatus(null, '2026-11-01', 7), 'UNKNOWN');
 });
 
 test('informe: el mes va del primer día al primero del mes siguiente', () => {
@@ -200,6 +218,28 @@ test('MySQL: baja por merma, costo pendiente, anulación, FEFO y ajuste por cont
       assert.deepEqual([k2.adjustments[1].system, k2.adjustments[1].net, (await lotSum(r2.lotId)).toString()], ['3', '-1', '2']);
       // Contar un lote dado de baja: 409 (se cuenta el producto entero).
       await assert.rejects(count(A, [{ skuId: String(yogur.id), lotId: String(r4.lotId), counted: '1' }], 'k3'), (error: { code?: string; message?: string }) => error.code === 'LOT_WRITTEN_OFF' && error.message!.startsWith(`Producto ${marker}-yogur:`));
+
+      // D-127: una recepción con bajas vigentes no se anula (409); anulada la baja, sí.
+      const tostada = await newSku('tostada');
+      const r6 = await receive(tostada.id, '4', 'r6', plus(30), '90');
+      const w6 = await writeOff(A, r6.lotId, '1', 'BROKEN', 'w6');
+      await assert.rejects(cancelReceipt(scoped, r6.receiptId, { reason: 'Recepción duplicada', idempotencyKey: `${marker}-cr6` }, A), code('RECEIPT_HAS_WRITE_OFFS'));
+      await cancelWriteOff(scoped, w6.writeOff.id, { reason: 'Error de carga', idempotencyKey: `${marker}-cw6` }, A);
+      await cancelReceipt(scoped, r6.receiptId, { reason: 'Recepción duplicada', idempotencyKey: `${marker}-cr6b` }, A);
+      assert.equal((await lotSum(r6.lotId)).toString(), '0');
+
+      // D-126: la baja de un lote de conteo sin ningún costo queda pendiente; A y S la completan con motivo (la vendedora
+      // recibe 403), una sola vez. Con un costo de recepción del producto, la siguiente lo toma.
+      const wc = await writeOff(A, countLot.id, '1', 'BROKEN', 'wc');
+      assert.equal(wc.writeOff.costPending, true);
+      await assert.rejects(setWriteOffCost(scoped, wc.writeOff.id, { unitCost: '300', reason: 'Costo de la factura', idempotencyKey: `${marker}-sc0` }, V), code('OPERATION_PERMISSION_REQUIRED'));
+      const sc: any = await setWriteOffCost(scoped, wc.writeOff.id, { unitCost: '300', reason: 'Costo de la factura', idempotencyKey: `${marker}-sc1` }, A);
+      assert.deepEqual([sc.writeOff.unitCost, sc.writeOff.totalCost, sc.writeOff.costPending], ['300', '300', false]);
+      assert.equal(await tx.auditEvent.count({ where: { action: 'stock.write_off.cost.set', entityId: wc.writeOff.id, actorId: admin.id } }), 1);
+      await assert.rejects(setWriteOffCost(scoped, wc.writeOff.id, { unitCost: '1', reason: 'Otra vez', idempotencyKey: `${marker}-sc2` }, A), code('WRITE_OFF_COST_SET'));
+      await setLineCost(scoped, r5b.receiptId, r5b.lineId, { unitCost: '450', reason: 'Llegó la factura', idempotencyKey: `${marker}-cost5b` }, A);
+      const wc2 = await writeOff(A, countLot.id, '1', 'EXPIRED', 'wc2');
+      assert.deepEqual([wc2.writeOff.unitCost, wc2.writeOff.totalCost], ['450', '450']);
 
       // Consistencia (D-104): EXHAUSTED ⇒ saldo 0; ACTIVE ⇒ saldo > 0; WRITTEN_OFF ⇒ saldo 0; ningún lote negativo.
       for (const l of await tx.lot.findMany({ where: { sku: { code: { startsWith: marker } } } })) {

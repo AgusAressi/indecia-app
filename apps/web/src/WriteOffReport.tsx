@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Ban, CircleDollarSign, CircleX, PackageMinus, RefreshCw, Undo2 } from 'lucide-react';
+import { ArrowLeft, Ban, CircleDollarSign, CircleX, PackageMinus, RefreshCw, Undo2 } from 'lucide-react';
 import { errorMessage, type Session } from './api';
 import { Alert, Badge, Button, Modal, ModuleHeader, TextInput } from './ui';
 import { useAuditedChange } from './features/settings/useAuditedChange';
 import { businessToday, salesMoney } from './features/sales/salesPresentation';
-import { cancelWriteOffChange, isMonth, monthLabel, monthOf, pendingCostText, reasonError, splitReport, type ReportRowView, type WriteOffReport as Report } from './features/stock/stock';
+import { cancelWriteOffChange, checkUnitCost, isMonth, writeOffCostChange, type WriteOff, monthLabel, monthOf, pendingCostText, reasonError, splitReport, type ReportRowView, type WriteOffReport as Report } from './features/stock/stock';
 import { readWriteOffReport } from './features/stock/stockApi';
 import './features/stock/stock.css';
 
@@ -35,6 +35,8 @@ export function WriteOffReport({ session, onExpired, onPendingChange }: Props) {
   const [month, setMonth] = useState(thisMonth);
   const report = useReport(month, onExpired);
   const [cancelling, setCancelling] = useState<ReportRowView | null>(null), [notice, setNotice] = useState('');
+  // D-126: completar el costo de una baja con costo pendiente (A y S, con motivo).
+  const [costing, setCosting] = useState<ReportRowView | null>(null);
   const [pending, setPending] = useState(false);
   const noticeRef = useRef<HTMLParagraphElement>(null), lastCancel = useRef('');
   useEffect(() => { if (notice) noticeRef.current?.focus(); }, [notice]);
@@ -42,6 +44,10 @@ export function WriteOffReport({ session, onExpired, onPendingChange }: Props) {
   useEffect(() => () => onPendingChange?.(false), [onPendingChange]);
   const groups = report.data ? splitReport(report.data.writeOffs) : null;
 
+  function closeCost() {
+    setCosting(null);
+    requestAnimationFrame(() => { if (lastCancel.current) document.getElementById(`cost-${lastCancel.current}`)?.focus(); });
+  }
   function closeCancel() {
     setCancelling(null);
     requestAnimationFrame(() => { if (lastCancel.current) document.getElementById(`cancel-${lastCancel.current}`)?.focus(); });
@@ -59,7 +65,7 @@ export function WriteOffReport({ session, onExpired, onPendingChange }: Props) {
       <td>{row.author}</td>
       <td>{row.cancelled
         ? <span className="stock-cancelled"><Badge color="gray"><span className="stock-tag"><Ban size={12} aria-hidden="true" />Anulada</span></Badge>{row.cancelReason && <small>Motivo: {row.cancelReason}</small>}</span>
-        : <Button id={`cancel-${row.id}`} disabled={pending} aria-label={`Anular la baja de ${row.product}, lote ${row.lot}, del ${row.date}`} onClick={() => { lastCancel.current = row.id; setNotice(''); setCancelling(row); }}><Undo2 size={16} aria-hidden="true" />Anular</Button>}</td>
+        : <span className="stock-actions">{row.costPending && <Button id={`cost-${row.id}`} disabled={pending} aria-label={`Cargar el costo de la baja de ${row.product}, lote ${row.lot}, del ${row.date}`} onClick={() => { lastCancel.current = row.id; setNotice(''); setCosting(row); }}><CircleDollarSign size={16} aria-hidden="true" />Cargar costo</Button>}<Button id={`cancel-${row.id}`} disabled={pending} aria-label={`Anular la baja de ${row.product}, lote ${row.lot}, del ${row.date}`} onClick={() => { lastCancel.current = row.id; setNotice(''); setCancelling(row); }}><Undo2 size={16} aria-hidden="true" />Anular</Button></span>}</td>
     </tr>)}</tbody></table></div>;
 
   return <div className="stock-page">
@@ -99,6 +105,8 @@ export function WriteOffReport({ session, onExpired, onPendingChange }: Props) {
       {report.data && report.loading && <p className="ui-sr-only" role="status">Actualizando el informe…</p>}
     </section>
 
+    {costing && <CostModal row={costing} csrfToken={session.csrfToken} onExpired={onExpired} onPendingChange={setPending} onClose={closeCost}
+      onDone={writeOff => { setCosting(null); setNotice(`Costo cargado: ${costing.quantity} de ${costing.product} (lote ${costing.lot})${typeof writeOff?.totalCost === 'string' ? `, pérdida ${salesMoney(writeOff.totalCost)}` : ''}. Ahora suma al total del mes.`); report.reload(); }} />}
     {cancelling && <CancelModal row={cancelling} csrfToken={session.csrfToken} onExpired={onExpired} onPendingChange={setPending} onClose={closeCancel}
       onDone={() => { setCancelling(null); setNotice(`Baja anulada: ${cancelling.quantity} de ${cancelling.product} (lote ${cancelling.lot}). Quedó registrada con tu nombre y el motivo.`); report.reload(); }} />}
   </div>;
@@ -138,5 +146,65 @@ function CancelModal({ row, csrfToken, onExpired, onPendingChange, onClose, onDo
         <Button disabled={change.busy} onClick={onClose}>{change.uncertain ? 'Cerrar sin reintentar' : 'Cancelar'}</Button>
       </div>
     </form>
+  </Modal>;
+}
+
+/**
+ * D-126: "Cargar costo" de una baja con costo pendiente. Costo unitario y motivo obligatorio, confirmación y reintento con
+ * la misma clave si la respuesta no llegó. El total de la baja lo calcula el servidor.
+ */
+function CostModal({ row, csrfToken, onExpired, onPendingChange, onClose, onDone }: { row: ReportRowView; csrfToken: string; onExpired: Props['onExpired']; onPendingChange: (pending: boolean) => void; onClose: () => void; onDone: (writeOff: WriteOff | null) => void }) {
+  const change = useAuditedChange(csrfToken, onExpired, onPendingChange);
+  const [cost, setCost] = useState(''), [reason, setReason] = useState(''), [formError, setFormError] = useState('');
+  const [checked, setChecked] = useState<string | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (checked !== null) headingRef.current?.focus(); }, [checked]);
+  function review(event: FormEvent) {
+    event.preventDefault();
+    const check = checkUnitCost(cost);
+    if (check.error !== null) { setFormError(check.error); return; }
+    const problem = reasonError(reason);
+    if (problem) { setFormError(problem); return; }
+    setFormError(''); setChecked(check.value);
+  }
+  async function confirm() {
+    if (checked === null) return;
+    const done: { value: WriteOff | null } = { value: null };
+    if (await change.apply(() => writeOffCostChange(row.id, checked, reason, crypto.randomUUID()), result => { done.value = (result as { writeOff?: WriteOff }).writeOff ?? null; })) onDone(done.value);
+  }
+  return <Modal open width={560} title="Cargar costo de la baja" preventClose={change.pending} onClose={onClose}>
+    <dl className="stock-summary">
+      <div><dt>Fecha</dt><dd>{row.date}</dd></div>
+      <div><dt>Producto</dt><dd>{row.product}</dd></div>
+      <div><dt>Lote</dt><dd>{row.lot}</dd></div>
+      <div><dt>Cantidad</dt><dd className="stock-number">{row.quantity}</dd></div>
+      <div><dt>Motivo de la baja</dt><dd>{row.reason}</dd></div>
+    </dl>
+    {checked === null ? <form className="stock-form" onSubmit={review} noValidate>
+      <p className="stock-help">La baja quedó sin costo porque el sistema no tenía uno para ese lote. Cargá el costo por unidad (o por kg); el total lo calcula el sistema. Si el lote es de una recepción, el costo que cargues acá queda aunque después se cargue el de la factura.</p>
+      <TextInput label="Costo unitario ($)" inputMode="decimal" autoComplete="off" autoFocus maxLength={20} placeholder="Ej.: 1000,50" description="De 0 en adelante, hasta seis decimales, sin separador de miles." value={cost} onChange={event => { setCost(event.target.value); setFormError(''); }} />
+      <TextInput label="Motivo" required minLength={3} maxLength={255} placeholder="Ej.: costo de la factura del proveedor" description="No anotes datos de clientes." value={reason} onChange={event => { setReason(event.target.value); setFormError(''); }} />
+      {formError && <p className="stock-error" role="alert"><CircleX size={16} aria-hidden="true" />{formError}</p>}
+      <div className="stock-actions">
+        <Button type="submit" variant="primary">Continuar</Button>
+        <Button onClick={onClose}>Cancelar</Button>
+      </div>
+    </form> : <div className="stock-form" aria-busy={change.busy}>
+      <h3 className="stock-form-title" tabIndex={-1} ref={headingRef}>¿Confirmás el costo?</h3>
+      <dl className="stock-summary stock-summary-strong">
+        <div><dt>Costo unitario</dt><dd className="stock-number">{salesMoney(checked)}</dd></div>
+        <div><dt>Motivo</dt><dd>{reason.trim()}</dd></div>
+      </dl>
+      <p className="stock-help">Queda registrado con tu nombre y el motivo, y la baja pasa a sumar al total del mes.</p>
+      {change.error && (change.uncertain
+        ? <Alert tone="danger" title="No sabemos si se cargó el costo"><p>{change.error} Si cerrás sin reintentar, actualizá el informe y fijate si la baja ya tiene costo antes de volver a cargarlo.</p></Alert>
+        : <p className="stock-error" role="alert"><CircleX size={16} aria-hidden="true" />{change.error}</p>)}
+      <div className="stock-actions">
+        <Button variant="primary" disabled={change.busy} onClick={() => void confirm()}>{change.uncertain ? <RefreshCw size={16} aria-hidden="true" /> : <CircleDollarSign size={16} aria-hidden="true" />}{change.busy ? 'Guardando…' : change.uncertain ? 'Reintentar el mismo costo' : 'Confirmar costo'}</Button>
+        {change.uncertain
+          ? <Button disabled={change.busy} onClick={onClose}>Cerrar sin reintentar</Button>
+          : <Button disabled={change.busy} onClick={() => { change.clear(); setChecked(null); }}><ArrowLeft size={16} aria-hidden="true" />Volver a editar</Button>}
+      </div>
+    </div>}
   </Modal>;
 }

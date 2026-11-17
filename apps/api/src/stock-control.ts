@@ -3,12 +3,12 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isRole } from './auth/policy.js';
 import type { Actor } from './treasury/operation.js';
 import { businessDate } from './commerce/calculation.js';
-import { cancelWriteOff, registerWriteOff, writeOffReport, type CancelWriteOffInput, type WriteOffInput } from './inventory/write-offs.js';
+import { cancelWriteOff, registerWriteOff, setWriteOffCost, writeOffReport, type CancelWriteOffInput, type WriteOffCostInput, type WriteOffInput } from './inventory/write-offs.js';
 import { MAX_COUNT_LINES, registerCount, stockControl, type CountInput } from './inventory/counts.js';
 
 // F2.6 (RF-VTO-10, RF-VTO-15; `08` §4.2; D-122). Permisos en el servidor, en cada ruta (RNF-04):
 // - `stock.writeoff` (V A S): registrar una baja; la vendedora sin costo (lista blanca en write-offs.ts);
-// - `stock.adjust` (A S): anular una baja, el informe de pérdida (con costos), el control de stock y el ajuste por conteo.
+// - `stock.adjust` (A S): anular una baja, completar su costo pendiente (D-126), el informe de pérdida (con costos), el control de stock y el ajuste por conteo.
 // `runOperation` vuelve a leer el rol de la base dentro de la transacción.
 
 interface Options { db: PrismaClient; currentUser: (request: FastifyRequest) => { id: bigint; role: { code: string } } | undefined }
@@ -46,6 +46,13 @@ export function registerStockControl(app: FastifyInstance, { db, currentUser }: 
     reply.header('Cache-Control', 'no-store');
     const actor = actorOf(request, reply); if (!actor) return;
     return cancelWriteOff(db, request.params.id, request.body, actor);
+  });
+  // D-126: A y S completan el costo de una baja pendiente, con motivo.
+  app.post<{ Params: { id: string }; Body: WriteOffCostInput }>('/stock/write-offs/:id/cost', { config: { permission: 'stock.adjust' }, preValidation: strict(['unitCost', 'reason', 'idempotencyKey']), schema: { params, body: { type: 'object', additionalProperties: false, required: ['unitCost', 'reason', 'idempotencyKey'], properties: {
+    unitCost: { type: 'string', maxLength: 20 }, reason: { type: 'string', maxLength: 255 }, idempotencyKey: key } } } }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const actor = actorOf(request, reply); if (!actor) return;
+    return setWriteOffCost(db, request.params.id, request.body, actor);
   });
   app.get<{ Querystring: { month?: string } }>('/stock/write-offs', { config: { permission: 'stock.adjust' }, schema: { querystring: { type: 'object', additionalProperties: false, properties: { month: { type: 'string', pattern: '^\\d{4}-\\d{2}$' } } } } }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');

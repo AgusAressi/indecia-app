@@ -36,14 +36,24 @@ export function writeOffQuantity(value: unknown, unit: string): Decimal {
 }
 
 /**
- * D-16: el costo de la baja. Lote de una recepción: el costo de su renglón. Lote de apertura (stock migrado) o del
- * sobrante de un conteo (COUNT, D-17): el `sourceCost` del SKU. Sin costo: pendiente (null), y se completa al cargarlo.
- * El total se redondea a 2 decimales (medio hacia arriba): es una medición de pérdida, no un cobro (RN-VEN-01 no aplica).
+ * D-16 y D-126: el costo de la baja.
+ * - Lote de una recepción: el costo de su renglón.
+ * - Lote de apertura (stock migrado): el `sourceCost` del SKU.
+ * - Lote del sobrante de un conteo (COUNT, D-17): el último costo de recepción del producto; si no hay, el `sourceCost`.
+ * Sin costo: pendiente (null); se completa al cargar el del renglón o, A y S, en la misma baja (D-126).
+ * El total se redondea a 2 decimales, medio hacia arriba (D-128): es una medición de pérdida, no un cobro.
  */
-export function writeOffCost(origin: string, receiptCost: Decimal | null, sourceCost: Decimal | null, quantity: Decimal): { unitCost: Decimal | null; totalCost: Decimal | null } {
-  const unitCost = origin === 'RECEIPT' ? receiptCost : sourceCost;
+export function writeOffCost(origin: string, receiptCost: Decimal | null, sourceCost: Decimal | null, quantity: Decimal, lastReceiptCost: Decimal | null = null): { unitCost: Decimal | null; totalCost: Decimal | null } {
+  const unitCost = origin === 'RECEIPT' ? receiptCost : origin === 'COUNT' ? lastReceiptCost ?? sourceCost : sourceCost;
   if (unitCost === null) return { unitCost: null, totalCost: null };
-  return { unitCost: new Decimal(unitCost), totalCost: quantity.times(unitCost).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) };
+  return { unitCost: new Decimal(unitCost), totalCost: writeOffTotal(quantity, unitCost) };
+}
+
+/** Cantidad × costo, a 2 decimales medio hacia arriba (D-128). Si no entra en la columna (16 enteros), 400 (`seguridad`). */
+export function writeOffTotal(quantity: Decimal, unitCost: Decimal): Decimal {
+  const total = quantity.times(unitCost).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  if (total.abs().gte('1e16')) fail(400, 'INVALID_COST', 'El costo total de la baja es demasiado grande. Revisá el costo.');
+  return total;
 }
 
 type WriteOffRow = Prisma.StockWriteOffGetPayload<{ include: { lot: { select: { actionState: true } } } }>;
@@ -53,6 +63,12 @@ export function writeOffDto(row: WriteOffRow, role: string) {
     businessDate: day(row.businessDate), lotState: row.lot.actionState, cancelled: row.cancelledAt !== null };
   if (role === 'SELLER') return base;
   return { ...base, unitCost: row.unitCost?.toString() ?? null, totalCost: row.totalCost?.toString() ?? null, costPending: row.unitCost === null };
+}
+
+/** D-126: el último costo de recepción del producto (recepción vigente, con costo cargado), o null. */
+export async function lastReceiptCost(tx: Tx, skuId: bigint): Promise<Decimal | null> {
+  const line = await tx.receiptLine.findFirst({ where: { skuId, unitCost: { not: null }, receipt: { cancelledAt: null, confirmed: true } }, orderBy: [{ receipt: { receivedAt: 'desc' } }, { id: 'desc' }], select: { unitCost: true } });
+  return line?.unitCost ?? null;
 }
 
 async function lockSku(tx: Tx, skuId: bigint): Promise<void> {
@@ -74,7 +90,7 @@ export async function registerWriteOff(db: PrismaClient, input: WriteOffInput, a
     const quantity = writeOffQuantity(input.quantity, lot.sku.unit);
     const balance = await lotBalance(tx, lotId);
     if (quantity.gt(balance)) fail(409, 'WRITE_OFF_EXCEEDS_BALANCE', `El lote tiene ${balance.toString()}. No se puede dar de baja más que eso.`);
-    const cost = writeOffCost(lot.origin, lot.receiptLine_lot[0]?.unitCost ?? null, lot.sku.sourceCost, quantity);
+    const cost = writeOffCost(lot.origin, lot.receiptLine_lot[0]?.unitCost ?? null, lot.sku.sourceCost, quantity, lot.origin === 'COUNT' ? await lastReceiptCost(tx, lot.skuId) : null);
     const today = businessDate();
     const writeOff = await tx.stockWriteOff.create({ data: { skuId: lot.skuId, lotId, quantity, reason: input.reason, unitCost: cost.unitCost, totalCost: cost.totalCost, businessDate: dateOf(today), note, authorId: ctx.actor.id } });
     const warehouse = await tx.warehouse.findUniqueOrThrow({ where: { name: 'Depósito principal' } });
@@ -121,6 +137,37 @@ export async function cancelWriteOff(db: PrismaClient, value: string, input: Can
   }, 'stock.adjust');
 }
 
+export interface WriteOffCostInput { unitCost: string; reason: string; idempotencyKey: string }
+/** Costo unitario: no negativo, hasta 6 decimales (como el de la recepción). */
+export function writeOffUnitCost(value: unknown): Decimal {
+  if (typeof value !== 'string' || !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,6})?$/.test(value)) fail(400, 'INVALID_COST', 'Ingresá un costo no negativo con hasta seis decimales.');
+  return new Decimal(value as string);
+}
+
+/**
+ * D-126: A y S completan el costo de una baja que quedó pendiente, con motivo y auditoría. Solo si está pendiente y no
+ * anulada; corregir un costo ya cargado no entra (como D-92 en la recepción).
+ */
+export async function setWriteOffCost(db: PrismaClient, value: string, input: WriteOffCostInput, actor: Actor) {
+  const writeOffId = requireId(value);
+  const reason = validReason(input.reason)!;
+  const unitCost = writeOffUnitCost(input.unitCost);
+  return runOperation(db, actor, 'stock.writeoff.cost', input.idempotencyKey, { id: value, ...input }, async (tx, ctx) => {
+    const hint = await tx.stockWriteOff.findUnique({ where: { id: writeOffId }, select: { skuId: true } });
+    if (!hint) fail(404, 'WRITE_OFF_NOT_FOUND', 'Baja no encontrada.');
+    await lockSku(tx, hint!.skuId);
+    await tx.$queryRaw`SELECT id FROM StockWriteOff WHERE id=${writeOffId} FOR UPDATE`;
+    const writeOff = await tx.stockWriteOff.findUniqueOrThrow({ where: { id: writeOffId } });
+    if (writeOff.cancelledAt) fail(409, 'WRITE_OFF_ALREADY_CANCELLED', 'Esa baja está anulada.');
+    if (writeOff.unitCost !== null) fail(409, 'WRITE_OFF_COST_SET', 'Esa baja ya tiene costo.');
+    const totalCost = writeOffTotal(writeOff.quantity, unitCost);
+    await tx.stockWriteOff.update({ where: { id: writeOffId }, data: { unitCost, totalCost } });
+    await tx.auditEvent.create({ data: { actorId: ctx.actor.id, action: 'stock.write_off.cost.set', entity: 'StockWriteOff', entityId: value, reason, changes: { from: null, to: unitCost.toString(), totalCost: totalCost.toString() } } });
+    const row = await tx.stockWriteOff.findUniqueOrThrow({ where: { id: writeOffId }, include: { lot: { select: { actionState: true } } } });
+    return { writeOff: writeOffDto(row, ctx.actor.role.code) };
+  }, 'stock.adjust');
+}
+
 /**
  * D-16: al cargar el costo pendiente de un renglón de recepción (F2.2), se completan en la misma transacción las bajas
  * de su lote que quedaron con costo pendiente. Quien la llama ya bloqueó el SKU (setLineCost lo bloquea antes que la
@@ -129,7 +176,7 @@ export async function cancelWriteOff(db: PrismaClient, value: string, input: Can
 export async function completePendingWriteOffCosts(tx: Tx, lotId: bigint, unitCost: Decimal): Promise<number> {
   const pending = await tx.stockWriteOff.findMany({ where: { lotId, unitCost: null }, select: { id: true, quantity: true } });
   for (const row of pending) {
-    await tx.stockWriteOff.update({ where: { id: row.id }, data: { unitCost, totalCost: row.quantity.times(unitCost).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) } });
+    await tx.stockWriteOff.update({ where: { id: row.id }, data: { unitCost, totalCost: writeOffTotal(row.quantity, unitCost) } });
   }
   return pending.length;
 }

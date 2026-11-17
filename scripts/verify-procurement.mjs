@@ -235,6 +235,13 @@ try {
  const sellerWriteOff=await response('POST','/stock/write-offs',actors.seller,{lotId:sellerLot,quantity:'1',reason:'BROKEN',idempotencyKey:key()});
  assert.equal(sellerWriteOff.statusCode,201,sellerWriteOff.body); assert.equal(/cost/i.test(sellerWriteOff.body),false,'La vendedora no recibe costos');
  for(const path of ['/stock/write-offs','/stock/control']) await call('GET',path,actors.seller,undefined,403);
+ // D-126 por HTTP: completar el costo de una baja es de A y S; campos de más o un costo que no es texto dan 400; una baja
+ // que ya tiene costo da 409.
+ const costedId=JSON.parse(sellerWriteOff.body).writeOff.id;
+ await call('POST',`/stock/write-offs/${costedId}/cost`,actors.seller,{unitCost:'1',reason:'Costo ficticio',idempotencyKey:key()},403);
+ await call('POST',`/stock/write-offs/${costedId}/cost`,actors.admin,{unitCost:'1',reason:'Costo ficticio',totalCost:'1',idempotencyKey:key()},400);
+ await call('POST',`/stock/write-offs/${costedId}/cost`,actors.admin,{unitCost:1,reason:'Costo ficticio',idempotencyKey:key()},400);
+ await call('POST',`/stock/write-offs/${costedId}/cost`,actors.admin,{unitCost:'1',reason:'Costo ficticio',idempotencyKey:key()},409);
  assert.equal((await call('GET',`/stock/write-offs?month=${today.slice(0,7)}`,actors.admin)).writeOffs.length,2);
  // Antes de la apertura de stock, el conteo no se puede usar (D-103); la vendedora recibe 403.
  await call('POST','/stock/counts',actors.seller,{lines:[{skuId:String(unit.id),counted:'1'}],reason:'Conteo ficticio',idempotencyKey:key()},403);

@@ -4,7 +4,7 @@ import { isRole, type RoleCode } from './auth/policy.js';
 import { resolveExpiry, type ExpiryType, type ResolvedExpiry } from './inventory/expiry.js';
 import { categoryLevels, generalNearDays } from './inventory/expiry-store.js';
 import { nearDaysBySku, stockBase, stockOf } from './inventory/stock.js';
-import { dateStatus } from './inventory/expiry.js';
+import { lotDateStatus } from './inventory/expiry.js';
 import { businessDate } from './commerce/calculation.js';
 
 export interface ProductsActor { id: bigint; role: { code: RoleCode }; }
@@ -24,7 +24,7 @@ export interface ProductsStore {
   replaceBarcode(id: bigint, barcode: string | null, actor: ProductsActor): Promise<BarcodeResult>;
   lots?(id: bigint, actor: ProductsActor): Promise<{ lots: ProductLot[] } | null>;
 }
-export interface ProductLot { id: string; code: string | null; internal: boolean; origin: string; expiresOn: string | null; receivedOn: string | null; balance: string; state: string; dateStatus: 'UNKNOWN' | 'VALID' | 'NEAR' | 'EXPIRED' }
+export interface ProductLot { id: string; code: string | null; internal: boolean; origin: string; expiresOn: string | null; receivedOn: string | null; balance: string; state: string; dateStatus: 'UNKNOWN' | 'VALID' | 'NEAR' | 'EXPIRED' | 'NOT_APPLICABLE' }
 const baseSelection = {
   id: true, code: true, unit: true, sourceStock: true, active: true,
   product: { select: { name: true, brandName: true, expiryType: true, nearExpiryDays: true, category: { select: { name: true, expiryType: true, nearExpiryDays: true, parent: { select: { name: true, expiryType: true, nearExpiryDays: true } } } } } },
@@ -130,7 +130,7 @@ export function prismaProductsStore(db: PrismaClient): ProductsStore {
       const balance = new Map(sums.map(row => [String(row.lotId), (row._sum.quantity ?? 0).toString()]));
       const nearDays = (await nearDaysBySku(db as unknown as Prisma.TransactionClient, [id])).get(String(id)) ?? null, today = businessDate();
       return { lots: rows.map(row => { const expiresOn = row.expiresOn?.toISOString().slice(0, 10) ?? null; return { id: String(row.id), code: row.supplierCode ?? row.internalCode, internal: row.supplierCode === null && row.internalCode !== null, origin: row.origin,
-        expiresOn, receivedOn: row.receivedOn?.toISOString().slice(0, 10) ?? null, balance: balance.get(String(row.id)) ?? '0', state: row.actionState, dateStatus: dateStatus(expiresOn, today, nearDays) }; }) };
+        expiresOn, receivedOn: row.receivedOn?.toISOString().slice(0, 10) ?? null, balance: balance.get(String(row.id)) ?? '0', state: row.actionState, dateStatus: lotDateStatus(expiresOn, today, nearDays) }; }) };
     },
     async replaceBarcode(id, barcode, actor) {
       try {

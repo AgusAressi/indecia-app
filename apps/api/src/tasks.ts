@@ -4,7 +4,7 @@ import { isRole } from './auth/policy.js';
 import { runOperation, type Actor } from './treasury/operation.js';
 import { DomainError } from './treasury/money.js';
 import { businessDate } from './commerce/calculation.js';
-import { dateStatus } from './inventory/expiry.js';
+import { lotDateStatus } from './inventory/expiry.js';
 import { nearDaysBySku } from './inventory/stock.js';
 import { lastDailyReview, runDailyReview } from './inventory/daily-review.js';
 
@@ -45,7 +45,7 @@ export async function listTasks(db: Db, query: TaskQuery) {
       doneBy: personName(row.doneBy), doneAt: row.doneAt?.toISOString() ?? null,
       lots: row.taskLot_task.map(link => { const expiresOn = day(link.lot.expiresOn); return {
         lotId: String(link.lot.id), productName: link.lot.sku.product.name, productCode: link.lot.sku.code, unit: link.lot.sku.unit, lotCode: link.lot.supplierCode ?? link.lot.internalCode,
-        expiresOn, noticeStatus: link.dateStatus, dateStatus: dateStatus(expiresOn, today, nearDays.get(String(link.lot.skuId)) ?? null),
+        expiresOn, noticeStatus: link.dateStatus, dateStatus: lotDateStatus(expiresOn, today, nearDays.get(String(link.lot.skuId)) ?? null),
         balance: balance.get(String(link.lot.id)) ?? '0', state: link.lot.actionState }; }),
     })),
     total, page: query.page, pageSize: query.pageSize,

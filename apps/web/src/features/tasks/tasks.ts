@@ -83,7 +83,8 @@ export const lotUnit = (unit: unknown): StockUnit => unit === 'UNIT' || unit ===
 export function taskLotRow(lot: TaskLot): TaskLotRow {
   const lotKind = lot.lotCode === null ? 'none' : INTERNAL_CODE.test(lot.lotCode) ? 'internal' : 'supplier';
   const known = lot.dateStatus in LOT_DATE_LABELS ? lot.dateStatus : 'UNKNOWN';
-  const dateStatus: LotDateStatus = lot.noticeStatus === 'EXPIRED' || known === 'EXPIRED' ? 'EXPIRED' : known;
+  // D-129: un producto "no vence" muestra "no aplica", aunque se haya avisado como vencido antes de cambiarle el tipo.
+  const dateStatus: LotDateStatus = known === 'NOT_APPLICABLE' ? known : lot.noticeStatus === 'EXPIRED' || known === 'EXPIRED' ? 'EXPIRED' : known;
   return {
     id: lot.lotId,
     product: `${lot.productName} (${lot.productCode})`,

@@ -9,6 +9,7 @@ const decimal = (value: string) => new Prisma.Decimal(value);
 const input: ReceiptInput = { supplierId: '20', reference: 'REMITO-1', receivedOn: '2026-01-01', reason: 'Recepción física de prueba', idempotencyKey: 'receipt-test-0001', lines: [{ skuId: '30', quantity: '0.125', unitCost: '123.456789' }] };
 function fixture() {
   const actor = { id: 1n, role: { code: 'ADMIN' as const } };
+  const writeOffs = { active: 0 };
   const user = { id: 1n, active: true, mustChangePassword: false, role: { code: 'ADMIN' } };
   const supplier = { id: 20n, personId: 21n, active: true, person: { id: 21n, name: 'Proveedor', active: true, deletedAt: null as Date | null } };
   const sku = { id: 30n, code: 'KG-30', unit: 'KG', active: true, deletedAt: null, tracksStock: true, sourceStock: decimal('10.123456'), sourceCost: decimal('12.345678'), product: { name: 'Granel', active: true, expiryType: 'NONE', nearExpiryDays: null, category: null } }; // F2.2: "no vence", así la fecha puede faltar (CA-VTO-02b).
@@ -33,9 +34,11 @@ function fixture() {
     // F2.3: la anulación mira el saldo del lote (aggregate) y deja su estado al día (lot.findUniqueOrThrow / update).
     stockMovement: { async aggregate({ where }: any) { return { _sum: { quantity: movements.filter(m => m.lotId === where.lotId).reduce((sum, m) => sum.plus(m.quantity), decimal('0')) } }; }, async create({ data }: any) { const row = { id: BigInt(movements.length + 1), ...data }; movements.push(row); return row; }, async findMany({ where }: any) { return movements.filter(m => lines.some(line => line.id === m.receiptLineId && line.receiptId === where.receiptLine.receiptId)); } },
     auditEvent: { async create({ data }: any) { audits.push(data); } },
+    // D-127: las bajas vigentes de los lotes de la recepción (por defecto, ninguna).
+    stockWriteOff: { async count() { return writeOffs.active; } },
   };
   const db = { async $transaction<T>(work: (tx: typeof tx) => Promise<T>) { return work(tx); } } as unknown as PrismaClient;
-  return { db, actor, supplier, sku, documents, receipts, lines, lots, movements, audits, user };
+  return { db, actor, supplier, sku, documents, receipts, lines, lots, movements, audits, user, writeOffs };
 }
 test('receipt quantity and acquisition cost keep exact precision and reject coercion/fractional units', () => {
   assert.equal(receiptQuantity('0.125', 'KG').toString(), '0.125'); assert.equal(receiptUnitCost('123.456789').toString(), '123.456789');
@@ -56,6 +59,10 @@ test('receipt linking does not recreate stock/debt and cancellation appends comp
   assert.equal(linked.receipt.purchaseDocumentId, '100'); assert.equal(f.movements.length, 1);
   await assert.rejects(linkReceipt(f.db, id, { purchaseDocumentId: '101', reason: 'Documento ajeno', idempotencyKey: 'receipt-link-wrong' }, f.actor), code('DOCUMENT_UNAVAILABLE'));
   f.supplier.person.active = false;
+  // D-127: con una baja vigente en su lote, la recepción no se anula.
+  f.writeOffs.active = 1;
+  await assert.rejects(cancelReceipt(f.db, id, { reason: 'Corregir recepción duplicada', idempotencyKey: 'receipt-cancel-blocked' }, f.actor), code('RECEIPT_HAS_WRITE_OFFS'));
+  f.writeOffs.active = 0;
   const correction = { reason: 'Corregir recepción duplicada', idempotencyKey: 'receipt-cancel-0001' }; const cancelled = await cancelReceipt(f.db, id, correction, f.actor); assert.deepEqual(await cancelReceipt(f.db, id, correction, f.actor), cancelled);
   assert.equal(f.movements.length, 2); assert.equal(f.movements[0].quantity.toString(), '0.125'); assert.equal(f.movements[1].quantity.toString(), '-0.125'); assert.equal(f.movements.reduce((sum, row) => sum.plus(row.quantity), decimal('0')).toString(), '0');
   assert.equal(f.lines.length, 1); assert.equal(f.lines[0].unitCost.toString(), '123.456789'); assert.equal(f.receipts[0].reference, input.reference); assert.equal(f.audits.at(-1).changes.debtUnchanged, true);

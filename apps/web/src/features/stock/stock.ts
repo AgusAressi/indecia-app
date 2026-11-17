@@ -117,6 +117,20 @@ export function writeOffChange(input: { lotId: string; quantity: string; reason:
 export function cancelWriteOffChange(id: string, reason: string, key: string): AuditedChange {
   return { method: 'POST', path: `/stock/write-offs/${encodeURIComponent(id)}/cancel`, body: { reason: reason.trim(), idempotencyKey: key } };
 }
+/**
+ * D-126: costo unitario de una baja con costo pendiente (A y S). En pesos, no negativo, hasta 6 decimales, como valida la
+ * API (INVALID_COST). Se acepta coma decimal y el signo "$"; no se pasa por float.
+ */
+export function checkUnitCost(raw: string): { value: string; error: null } | { value: null; error: string } {
+  const value = raw.trim().replace(/^\$\s*/, '').replace(',', '.').replace(/^0+(?=\d)/, '');
+  if (!value) return { value: null, error: 'Ingresá el costo unitario.' };
+  if (!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,6})?$/.test(value)) return { value: null, error: 'Ingresá un costo de 0 en adelante, con hasta seis decimales y sin separador de miles.' };
+  return { value, error: null };
+}
+/** "Cargar costo": solo el costo unitario, el motivo y la clave. El total lo calcula el servidor. */
+export function writeOffCostChange(id: string, unitCost: string, reason: string, key: string): AuditedChange {
+  return { method: 'POST', path: `/stock/write-offs/${encodeURIComponent(id)}/cost`, body: { unitCost, reason: reason.trim(), idempotencyKey: key } };
+}
 export type CountLine = { skuId: string; lotId?: string | null; counted: string };
 export const MAX_COUNT_LINES = 100;
 /** Ajuste por conteo: renglones con el producto, el lote (si se contó uno) y lo contado; un motivo general obligatorio. */
@@ -138,7 +152,7 @@ export function writeOffDoneText(writeOff: WriteOff, lot: { code: string; unit: 
   let text = `Baja registrada: ${quantityWithUnit(writeOff.quantity, lot.unit)} del lote ${lot.code} por ${reason.toLocaleLowerCase('es-AR')}.`;
   if (writeOff.lotState === 'WRITTEN_OFF') text += ' El lote quedó dado de baja y ya no se vende.';
   if (showCost) {
-    if (writeOff.costPending === true) text += ' Costo pendiente: se completa cuando se cargue el costo de la recepción.';
+    if (writeOff.costPending === true) text += ' Costo pendiente: se completa con el costo de la recepción o con "Cargar costo" en Pérdida por mermas.';
     else if (typeof writeOff.totalCost === 'string') text += ` Pérdida: ${salesMoney(writeOff.totalCost)}.`;
   }
   return text;
@@ -173,8 +187,8 @@ export function splitReport(rows: readonly WriteOffReportRow[]): { withCost: Rep
   return { withCost: views.filter(row => !row.costPending), pending: views.filter(row => row.costPending) };
 }
 export function pendingCostText(count: number): string {
-  if (count === 1) return '1 baja con costo pendiente: no suma al total hasta que se cargue el costo de su recepción.';
-  return `${count} bajas con costo pendiente: no suman al total hasta que se cargue el costo de su recepción.`;
+  if (count === 1) return '1 baja con costo pendiente: no suma al total hasta que se cargue su costo (con su recepción o con "Cargar costo").';
+  return `${count} bajas con costo pendiente: no suman al total hasta que se cargue su costo (con su recepción o con "Cargar costo").`;
 }
 
 // ---- Control de stock y conteo ----

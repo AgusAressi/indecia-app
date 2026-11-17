@@ -34,7 +34,7 @@ function useTaskPage(status: TaskStatus, page: number, onExpired: Props['onExpir
 
 // Ícono y texto siempre juntos: el estado no se comunica solo con color (DESIGN.md §7). Mismos colores que los lotes de Productos.
 const DATE_TAGS: Record<LotDateStatus, { color: TagColor; icon: LucideIcon }> = {
-  VALID: { color: 'green', icon: CircleCheck }, NEAR: { color: 'yellow', icon: Clock }, EXPIRED: { color: 'red', icon: CircleX }, UNKNOWN: { color: 'gray', icon: CircleHelp },
+  VALID: { color: 'green', icon: CircleCheck }, NEAR: { color: 'yellow', icon: Clock }, EXPIRED: { color: 'red', icon: CircleX }, UNKNOWN: { color: 'gray', icon: CircleHelp }, NOT_APPLICABLE: { color: 'gray', icon: Ban },
 };
 function Tag({ color, icon: Icon, children }: { color: TagColor; icon: LucideIcon; children: string }) {
   return <Badge color={color}><span className="tasks-tag"><Icon size={13} aria-hidden="true" />{children}</span></Badge>;
@@ -60,7 +60,8 @@ export function Tasks({ session, onExpired }: Props) {
   const [notice, setNotice] = useState('');
   // F2.6: "Dar de baja" cada lote activo con saldo de una tarea de vencimientos (`stock.writeoff`, los tres roles; RF-VTO-10).
   const writeOffAllowed = canWriteOff(session.permissions), showCost = canSeeWriteOffCost(session.permissions);
-  const [writing, setWriting] = useState<WriteOffLot | null>(null);
+  // D-130b: `expired` decide si el formulario abre con todo el saldo (lote vencido) o vacío.
+  const [writing, setWriting] = useState<(WriteOffLot & { expired: boolean }) | null>(null);
   const writeOffFocus = useRef('');
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const today = businessToday();
@@ -175,7 +176,7 @@ export function Tasks({ session, onExpired }: Props) {
                   <div><dt>Saldo</dt><dd className="tasks-number">{row.balance}</dd></div>
                 </dl>
                 <span className="tasks-lot-tags"><Tag {...DATE_TAGS[row.dateStatus]}>{row.dateLabel}</Tag>{row.stateLabel && <Tag color="gray" icon={row.stateLabel === 'Agotado' ? PackageX : Ban}>{row.stateLabel}</Tag>}</span>
-                {writeOffAllowed && lot.state === 'ACTIVE' && positive(lot.balance) && <div className="tasks-actions"><Button id={writeOffId(task.id, row.id)} disabled={locked} aria-label={`Dar de baja el lote ${row.lot} de ${lot.productName}`} onClick={() => { setNotice(''); writeOffFocus.current = writeOffId(task.id, row.id); setWriting({ id: lot.lotId, code: row.lot, productName: lot.productName, balance: lot.balance, unit: lotUnit(lot.unit), expires: row.expires }); }}><PackageMinus size={16} aria-hidden="true" />Dar de baja</Button></div>}
+                {writeOffAllowed && lot.state === 'ACTIVE' && positive(lot.balance) && <div className="tasks-actions"><Button id={writeOffId(task.id, row.id)} disabled={locked} aria-label={`Dar de baja el lote ${row.lot} de ${lot.productName}`} onClick={() => { setNotice(''); writeOffFocus.current = writeOffId(task.id, row.id); setWriting({ id: lot.lotId, code: row.lot, productName: lot.productName, balance: lot.balance, unit: lotUnit(lot.unit), expires: row.expires, expired: row.dateStatus === 'EXPIRED' }); }}><PackageMinus size={16} aria-hidden="true" />Dar de baja</Button></div>}
               </li>; })}</ul>
             </details>}
 
@@ -196,7 +197,7 @@ export function Tasks({ session, onExpired }: Props) {
       {list.data && list.loading && <p className="ui-sr-only" role="status">Actualizando tareas…</p>}
     </section>
 
-    {writing && <WriteOffModal lot={writing} showCost={showCost} csrfToken={session.csrfToken} onExpired={onExpired} defaultReason="EXPIRED" initialQuantity={writing.balance}
+    {writing && <WriteOffModal lot={writing} showCost={showCost} csrfToken={session.csrfToken} onExpired={onExpired} defaultReason={writing.expired ? 'EXPIRED' : undefined} initialQuantity={writing.expired ? writing.balance : ''}
       onClose={() => { setWriting(null); requestAnimationFrame(() => document.getElementById(writeOffFocus.current)?.focus()); }}
       onDone={message => { setWriting(null); setNotice(message); list.reload(); }} />}
 
