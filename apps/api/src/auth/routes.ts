@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { WEB_ROUTE } from '../web.js';
 import * as argon2 from 'argon2';
 import cookie from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -36,6 +37,8 @@ export function registerAuth(app: FastifyInstance, options: AuthOptions) {
     if (request.url.startsWith('/auth') || request.url.startsWith('/admin')) reply.header('Cache-Control', 'no-store');
     const path = request.routeOptions.url;
     if (!path) return; // Unknown routes remain 404 and expose no business data.
+    // OPS-04a: la web compilada (HTML y archivos, sin datos del negocio) se sirve sin sesión. Solo GET y HEAD.
+    if (path === WEB_ROUTE) return;
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
       if (request.headers.origin !== publicOrigin) return reply.code(403).send({ message: 'Origen no permitido.' });
     }
