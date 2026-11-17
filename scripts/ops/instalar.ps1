@@ -68,7 +68,7 @@ Ejecutar 'git fetch' { & git -C $raiz fetch --quiet --tags origin }
 $commit = (& git -C $raiz rev-parse --verify --quiet "$Version^{commit}")
 if (-not $commit) { Frenar "no existe la versión '$Version'." }
 & git -C $raiz merge-base --is-ancestor $commit "origin/$RamaAprobada"
-if ($LASTEXITCODE -ne 0) { Frenar "la versión '$Version' no está en $RamaAprobada: no está aprobada." }
+if ($LASTEXITCODE -ne 0) { Frenar "la versión '$Version' no está en ${RamaAprobada}: no está aprobada." }
 
 $anterior = $null
 if (Test-Path $versionFile) { $anterior = Get-Content $versionFile -Raw | ConvertFrom-Json }
