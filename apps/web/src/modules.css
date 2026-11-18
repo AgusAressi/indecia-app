@@ -1,9 +1,21 @@
 @layer components {
   /* UI-T (DESIGN.md §3.5): fondo con dos degradés suaves, fijos al hacer scroll. */
   .ui-app-shell,.ui-app-shell>.ui-workspace,.ui-main{background:radial-gradient(900px 520px at 88% -8%, #FBFDF9, transparent 62%),radial-gradient(760px 520px at -4% 104%, #DFE9DA, transparent 60%),var(--color-background-app);background-attachment:fixed}
-  .ui-main{width:100%;max-width:none;margin:0;padding:32px;font-family:var(--font-inter);font-size:var(--text-base);line-height:1.5;color:var(--color-gray-12)}
-  .ui-module-header{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin:0 0 28px}.ui-module-header>div:first-child{min-width:0}.ui-module-header h1,.ui-main .page-heading h1{margin:0;font-family:var(--font-inter);font-size:20px;font-weight:600;line-height:1.4;letter-spacing:-.3px;color:var(--color-gray-12)}
-  .ui-module-header p,.ui-main .page-heading>p:last-child{margin:6px 0 0;font-size:var(--text-md);line-height:1.5;color:var(--color-gray-11)}.ui-module-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;flex-shrink:0}.ui-main .page-heading{margin-bottom:28px}.ui-main .eyebrow{display:none}
+  /* G2 (DESIGN.md §3.6): relleno del módulo, 24 px arriba y 28 px a los lados. */
+  .ui-main{width:100%;max-width:none;margin:0;padding:24px 28px 28px;font-family:var(--font-inter);font-size:var(--text-base);line-height:1.5;color:var(--color-gray-12)}
+  /* G2 (DESIGN.md §3.2 y §4): encabezado sin borde ni fondo; antetítulo verde 12,5 px, título 28/700, metadato y acciones
+     a la derecha, ruta arriba del título en los detalles. Vale también para los encabezados viejos (.page-heading) y para
+     el h1 de Cambiar contraseña, que todavía usaban Georgia o 20 px. Acotado: el saludo del ticket (ticket.css) conserva el suyo. */
+  .ui-module-header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 24px;margin:0 0 20px}
+  .ui-module-breadcrumb{width:100%;margin:0 0 -6px;font-size:12px;line-height:1.5;color:var(--color-text-2)}
+  .ui-module-breadcrumb :where(a,button){display:inline-block;margin:0;padding:3px 0;min-height:24px;border:0;background:none;font:inherit;color:var(--color-accent);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+  .ui-module-heading{flex:1 1 320px;min-width:0}
+  .ui-module-eyebrow,.ui-main .eyebrow{display:block;margin:0 0 2px;font-family:var(--font-inter);font-size:12.5px;font-weight:600;line-height:1.5;letter-spacing:0;text-transform:none;color:var(--color-accent)}
+  .ui-module-header h1,.ui-main .page-heading h1,.ui-main .form-panel>h1{margin:0;font-family:var(--font-inter);font-size:var(--text-display);font-weight:700;line-height:1.2;letter-spacing:-.02em;color:var(--color-text)}
+  .ui-module-description,.ui-main .page-heading>p:last-child{margin:6px 0 0;font-size:var(--text-md);line-height:1.5;color:var(--color-text-2)}
+  .ui-module-side{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;min-width:0}
+  .ui-module-meta{font-size:13px;line-height:1.5;color:var(--color-text-2);font-variant-numeric:tabular-nums}
+  .ui-module-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;flex-shrink:0}.ui-main .page-heading{margin-bottom:20px}
   :where(.ui-main,.ui-module-modal) h2{margin:0 0 16px;font-family:var(--font-inter);font-size:16px;font-weight:600;line-height:1.5;letter-spacing:0;color:var(--color-gray-12)}
   :where(.ui-main,.ui-module-modal) :where(input:not([type="checkbox"]),select,textarea){font-family:var(--font-inter);font-size:var(--text-base);font-weight:400;line-height:1.5;min-height:32px;margin:0;padding:6px 10px;border:1px solid var(--color-gray-5);border-radius:4px;background:white;color:var(--color-gray-12)}
   :where(.ui-main,.ui-module-modal) :where(input,select,textarea):focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}
@@ -35,6 +47,6 @@
   .ui-sidebar-content[data-tone="accent"] .ui-sidebar-item[aria-current="page"],.ui-sidebar-content[data-tone="accent"] .ui-sidebar-item:hover:not(:disabled),.ui-sidebar-content[data-tone="accent"] .ui-sidebar-user:hover,.ui-sidebar-content[data-tone="accent"] .ui-button:hover{background:rgba(255,255,255,.12);color:white}.ui-sidebar-content[data-tone="accent"] .ui-sidebar-item:disabled{color:#a9bfae}
   .ui-sidebar-content[data-tone="accent"] .ui-sidebar-footer{border-color:rgba(255,255,255,.15)}.ui-sidebar-content[data-tone="accent"] .ui-avatar{background:rgba(255,255,255,.15);color:white}
   .ui-sidebar-content[data-tone="accent"] :where(button):focus-visible,.ui-mobile-bar[data-tone="accent"] button:focus-visible{outline-color:white}.ui-nav-drawer-accent .ui-panel-header{background:var(--color-accent);border-color:rgba(255,255,255,.12)}.ui-nav-drawer-accent :where(.ui-panel-title,.ui-panel-header .ui-button){color:white}.ui-nav-drawer-accent .ui-panel-body{padding:0;background:var(--color-accent)}.ui-nav-drawer-accent .ui-sidebar-content{padding:16px}
-  @media(max-width:767px){.ui-main{padding:24px 16px}.ui-module-header{flex-direction:column;gap:16px;margin-bottom:24px}.ui-module-actions{width:100%;justify-content:flex-end;flex-wrap:wrap}.ui-panel-shell[data-presentation="modal"]{padding:0}.ui-panel-shell[data-presentation="modal"]>.ui-panel{height:100dvh;max-height:100dvh;width:100%;border-radius:0}.ui-module-modal .user-form{grid-template-columns:1fr}.ui-main .form-panel{padding:16px}.ui-main .ui-data-panel{padding:0}.ui-main .form-actions button{flex:0 1 auto}}
+  @media(max-width:767px){.ui-main{padding:20px 16px 24px}.ui-module-header{flex-direction:column;align-items:stretch;gap:12px;margin-bottom:20px}.ui-module-heading{flex:none}.ui-module-side{width:100%;justify-content:space-between}.ui-module-actions{width:100%;justify-content:flex-end;flex-wrap:wrap}.ui-panel-shell[data-presentation="modal"]{padding:0}.ui-panel-shell[data-presentation="modal"]>.ui-panel{height:100dvh;max-height:100dvh;width:100%;border-radius:0}.ui-module-modal .user-form{grid-template-columns:1fr}.ui-main .form-panel{padding:16px}.ui-main .ui-data-panel{padding:0}.ui-main .form-actions button{flex:0 1 auto}}
   @media(prefers-reduced-motion:reduce){.ui-panel-shell[data-presentation="modal"]>.ui-panel{transition:none}}
 }

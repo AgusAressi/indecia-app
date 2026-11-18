@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { House, Users, Package, Settings, Search, Mail, Phone, Type, Tags, Plus, RefreshCw, Pencil, Trash2, Ellipsis, LogOut, LockKeyhole } from 'lucide-react';
-import { Alert, Badge, BadgeCell, Button, Checkbox, Dropdown, EmailCell, PhoneCell, RecordTable, SelectDropdown, Sidebar, SidePanel, TextCell, TextInput, filterRows, sortRows, type ColumnDef, type DropdownItem, type SortState, type TagColor } from './index';
+import { Alert, Badge, ModuleHeader, BadgeCell, Button, Checkbox, Dropdown, EmailCell, PhoneCell, RecordTable, SelectDropdown, Sidebar, SidePanel, TextCell, TextInput, filterRows, sortRows, type ColumnDef, type DropdownItem, type SortState, type TagColor } from './index';
 import './playground.css';
 
 type Row = { id: string; name: string; email: string | null; phone: string | null; category: 'blue' | 'purple' | 'green' };
@@ -60,6 +60,9 @@ export function Playground() {
       <main className="ui-playground-main">
         <div className="ui-playground-heading"><p>INDECIA / UI</p><h1>Un espacio para cada registro</h1><span>Componentes propios, datos de muestra y estados controlados.</span></div>
         {notice && <p className="ui-playground-notice" role="status">{notice}</p>}
+        <section className="ui-playground-section" aria-label="Encabezado de módulo">
+          <ModuleHeader breadcrumb={<><button type="button" onClick={() => setNotice('Ruta de muestra.')}>Productos y stock</button> › Budín de limón</>} eyebrow="Lo que pasa hoy en el local" title="Encabezado de muestra" description="Descripción breve de la pantalla." meta="Miércoles 18 de noviembre · turno mañana" actions={<><Button>Secundaria</Button><Button variant="primary">Primaria</Button></>} />
+        </section>
         <section className="ui-playground-section" aria-labelledby="demo-records"><div className="ui-playground-section-header"><div><h2 id="demo-records">Registros</h2><p>Ordená los datos completos desde los encabezados.</p></div><Button variant="primary" onClick={() => edit()}><Plus size={16} strokeWidth={1.6} aria-hidden="true" />Nuevo registro</Button></div>
           <div className="ui-playground-toolbar"><TextInput label="Buscar en la muestra" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar por nombre…" icon={<Search size={16} strokeWidth={1.6} />} />
             <SelectDropdown label="Grupo" value={category} onChange={setCategory} clearable placeholder="Todos" options={(['blue', 'purple', 'green'] as const).map(color => ({ value: color, label: categories[color], color }))} />

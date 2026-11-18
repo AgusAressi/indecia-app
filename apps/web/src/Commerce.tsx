@@ -356,7 +356,7 @@ export function Collections({ session, onExpired, onPendingChange }: Props) {
     setNotice(`El cobro pendiente quedó registrado y aplicado.${done.payment?.change && done.payment.change !== '0.00' ? ` Vuelto: ${money(done.payment.change)}.` : ''}`);
   });
   const selectedTotal = collectibles.reduce((sum, item) => sum + (cents(amounts[item.id] ?? '') ?? 0n), 0n);
-  const heading = <div className="page-heading"><p className="eyebrow">CUENTAS CORRIENTES</p><h1>Nuevo cobro</h1><p>Aplicá un cobro a una o varias ventas del mismo cliente, sin duplicar ingresos.</p></div>;
+  const heading = <div className="page-heading"><p className="eyebrow">Cuentas corrientes</p><h1>Nuevo cobro</h1><p>Aplicá un cobro a una o varias ventas del mismo cliente, sin duplicar ingresos.</p></div>;
   if (recovery.blocking) return <>{heading}<PendingRecoveryNotice recovery={recovery} /></>;
   return <>
     {heading}<PendingRecoveryNotice recovery={recovery} /><ContextStatus context={context} disabled={locked} />{error && <p className="error-message" role="alert">{error}</p>}{notice && <p className="message" role="status">{notice}</p>}
