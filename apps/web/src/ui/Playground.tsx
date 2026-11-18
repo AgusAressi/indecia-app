@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { House, Users, Package, Settings, Search, Mail, Phone, Type, Tags, Plus, RefreshCw, Pencil, Trash2, Ellipsis, LogOut, LockKeyhole, ChartColumn, Wallet, ListChecks } from 'lucide-react';
-import { Alert, Badge, Card, EmptyState, KpiCard, LockNote, ModuleHeader, BadgeCell, Button, Checkbox, Dropdown, EmailCell, PhoneCell, RecordTable, SelectDropdown, Sidebar, SidePanel, TextCell, TextInput, filterRows, sortRows, type ColumnDef, type DropdownItem, type SortState, type TagColor } from './index';
+import { House, Users, Package, Settings, Search, Mail, Phone, Type, Tags, Plus, RefreshCw, Pencil, Trash2, Ellipsis, LogOut, LockKeyhole, ChartColumn, Wallet, ListChecks, CalendarClock, Snowflake, Truck, BadgePercent } from 'lucide-react';
+import { Alert, AttentionList, Badge, Card, CheckList, SegmentedControl, EmptyState, KpiCard, LockNote, ModuleHeader, BadgeCell, Button, Checkbox, Dropdown, EmailCell, PhoneCell, RecordTable, SelectDropdown, Sidebar, SidePanel, TextCell, TextInput, filterRows, sortRows, type ColumnDef, type DropdownItem, type SortState, type TagColor } from './index';
 import './playground.css';
 
 type Row = { id: string; name: string; email: string | null; phone: string | null; category: 'blue' | 'purple' | 'green' };
@@ -22,6 +22,8 @@ const colors: TagColor[] = ['gray', 'green', 'blue', 'purple', 'red', 'orange', 
 
 /** Muestra interactiva con datos locales; su importación se limita a DEV. */
 export function Playground() {
+  const [stage, setStage] = useState<'opening' | 'closing' | 'transfer'>('closing');
+  const [ticks, setTicks] = useState<Record<string, boolean>>({ granola: true });
   const [collapsed, setCollapsed] = useState(false);
   const [activeId, setActiveId] = useState('records');
   const [query, setQuery] = useState('');
@@ -84,6 +86,25 @@ export function Playground() {
           <div className="ui-playground-cards">
             <Card headingLevel={3} title="Tarjeta con acciones" description="Una línea de descripción." actions={<Button size="sm">Acción</Button>}><p>Contenido de la tarjeta.</p><LockNote>Solo la administración puede cambiar el precio.</LockNote></Card>
             <Card headingLevel={3} title="Tareas"><EmptyState icon={ListChecks} title="No hay tareas pendientes">Cuando la revisión de las 6:00 encuentre algo para hacer, va a aparecer acá.</EmptyState></Card>
+          </div>
+        </section>
+        <section className="ui-playground-section" aria-labelledby="demo-lists"><h2 id="demo-lists">Listas y selector</h2>
+          <div className="ui-playground-cards">
+            <AttentionList eyebrow="Hoy · revisión de las 06:00" onViewAll={() => setNotice('Ver todas las tareas (muestra).')} items={[
+              { id: 'expiring', icon: CalendarClock, tone: 'warning', title: '3 lotes por vencer esta semana', detail: 'Revisalos y decidí si van a promoción (dato ficticio).', onOpen: () => setNotice('Abre vencimientos (muestra).') },
+              { id: 'freeze', icon: Snowflake, tone: 'pending', title: 'Pan de molde para freezar', detail: 'Vence mañana: freezalo hoy.', onOpen: () => setNotice('Abre el lote (muestra).') },
+              { id: 'order', icon: Truck, tone: 'info', title: 'Cerrar el pedido a Lácteos del Sur', detail: 'Llega al mínimo de compra.', onOpen: () => setNotice('Abre compras (muestra).') },
+              { id: 'prices', icon: BadgePercent, tone: 'neutral', title: 'Precios a confirmar', detail: 'Sin pantalla todavía: renglón sin botón.' },
+            ]} />
+            <AttentionList eyebrow="Hoy · revisión de las 06:00" items={[]} emptyText="Todo al día: la revisión de las 06:00 no encontró pendientes." />
+          </div>
+          <div className="ui-playground-cards">
+            <Card headingLevel={3} title="Pedido para tildar"><CheckList label="Pedido de muestra" onToggle={(id, checked) => setTicks(value => ({ ...value, [id]: checked }))} items={[
+              { id: 'granola', title: 'Granola con frutos rojos', detail: 'Proveedor ficticio', trailing: '6 u', checked: Boolean(ticks.granola) },
+              { id: 'almonds', title: 'Almendras', detail: 'Granel', trailing: '2 kg', checked: Boolean(ticks.almonds) },
+              { id: 'oats', title: 'Avena instantánea', trailing: '12 u', checked: Boolean(ticks.oats) },
+            ]} /></Card>
+            <Card headingLevel={3} title="Selector segmentado" description="Con las flechas se cambia la opción."><SegmentedControl label="Etapa de la caja" value={stage} onChange={setStage} options={[{ value: 'opening', label: 'Apertura' }, { value: 'closing', label: 'Cierre' }, { value: 'transfer', label: 'Traslado', disabled: true }]} /></Card>
           </div>
         </section>
         <section className="ui-playground-section" aria-labelledby="demo-alerts"><h2 id="demo-alerts">Avisos</h2>
