@@ -1,6 +1,6 @@
 # Interfaz al estilo del prototipo (DESIGN.md §11, pasos 2 a 6) · plan general
 
-> Estado: **propuesto, falta el ok de Agus** · 18/11/2026 · Rama `tp2/ui-plan-prototipo`
+> Estado: **aprobado por Agus (18/11/2026) con las recomendaciones de §9 y el cambio de textos de §6.1** · Rama `tp2/ui-plan-prototipo`
 > Pedido de Agus (18/11/2026): la interfaz al estilo del prototipo pasa a ser la prioridad hasta que él pueda dedicarle
 > horas al local. **F3.8 queda en pausa.** Cuando avise que puede ir al local, se retoman F3.8, F3.1 y F3.7, que tienen
 > que estar antes de la apertura.
