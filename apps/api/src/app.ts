@@ -28,15 +28,24 @@ export interface AppOptions {
   procurement?: ProcurementStore;
   /** OPS-04a: carpeta de la web compilada. Con esto, la API sirve la web y queda bajo `/api`. */
   webDist?: string;
+  /** OPS-04b (D-136): detrás de Tailscale Serve, la IP del cliente sale de `X-Forwarded-For` solo si la conexión viene de 127.0.0.1. */
+  trustLoopbackProxy?: boolean;
+  /** OPS-04b (D-136): `Strict-Transport-Security` en toda respuesta (solo producción, si Serve no lo agrega). */
+  hsts?: boolean;
+  /** OPS-04b: versión instalada (la escribe el script de instalación); se informa en `/health`. */
+  version?: { commit: string; ref: string; installedAt: string };
 }
 
-export function buildApp({ checkDatabase, logger = false, auth, people, products, expiry, tasksDatabase, treasury, commerce, correctionDatabase, procurement, webDist }: AppOptions) {
+export function buildApp({ checkDatabase, logger = false, auth, people, products, expiry, tasksDatabase, treasury, commerce, correctionDatabase, procurement, webDist, trustLoopbackProxy = false, hsts = false, version }: AppOptions) {
   // OPS-04a: la lista cerrada de la web se arma antes de levantar; si falta la carpeta o index.html, no arranca.
   const webFiles = webDist ? loadWebDist(webDist) : null;
-  const app = Fastify({ rewriteUrl: request => webFiles ? rewriteForWeb(request.url ?? '/') : request.url ?? '/', bodyLimit: 4096, logger: logger ? { serializers: { req: request => ({ method: request.method, url: request.url?.split('?')[0] }) }, redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] } : false });
+  const app = Fastify({ trustProxy: trustLoopbackProxy ? '127.0.0.1' : false, rewriteUrl: request => webFiles ? rewriteForWeb(request.url ?? '/') : request.url ?? '/', bodyLimit: 4096, logger: logger ? { serializers: { req: request => ({ method: request.method, url: request.url?.split('?')[0] }) }, redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] } : false });
   // D-137: ninguna respuesta de la API se guarda en la caché del navegador (ni en el historial ni en el bfcache), así
   // una pantalla con costos no reaparece después de cerrar sesión en una PC compartida (RN-COM-04). La web tiene la suya.
-  app.addHook('onRequest', async (request, reply) => { if (request.routeOptions.url !== WEB_ROUTE) reply.header('Cache-Control', 'no-store'); });
+  app.addHook('onRequest', async (request, reply) => { if (request.routeOptions.url !== WEB_ROUTE) reply.header('Cache-Control', 'no-store');
+    // D-136: sin includeSubDomains ni preload (el dominio ts.net no es nuestro).
+    if (hsts) reply.header('Strict-Transport-Security', 'max-age=31536000');
+  });
   const currentUser = auth ? registerAuth(app, auth) : undefined;
   if (people) {
     if (!currentUser) throw new Error('People routes require authentication');
@@ -78,7 +87,7 @@ export function buildApp({ checkDatabase, logger = false, auth, people, products
     return reply.code(error.statusCode && error.statusCode < 500 ? error.statusCode : 503).send({ message: 'No se pudo completar la solicitud.' });
   });
   if (webFiles) registerWeb(app, webFiles);
-  app.get('/health', async () => ({ status: 'ok', service: 'indecia-api' }));
+  app.get('/health', async () => ({ status: 'ok', service: 'indecia-api', ...(version ? { version } : {}) }));
   app.get('/ready', async (_request, reply) => {
     try {
       await checkDatabase();

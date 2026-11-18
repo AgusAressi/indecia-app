@@ -9,3 +9,6 @@ coverage/
 
 # Private source exports and import previews stay outside version control.
 imports-private/
+
+# OPS-04b: la versión instalada la escribe el script de instalación en cada PC.
+apps/api/version.json

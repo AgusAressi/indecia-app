@@ -1,6 +1,7 @@
 import { prismaProcurementStore } from './procurement/index.js';
 import { createDatabase } from './database.js';
 import { buildApp } from './app.js';
+import { readInstalledVersion } from './version.js';
 import { prismaAuthStore } from './auth/store.js';
 import { prismaPeopleStore } from './people.js';
 import { prismaProductsStore } from './products.js';
@@ -18,7 +19,11 @@ const ticketMailer = createTicketMailer();
 const ticketWorker = ticketEmailWorker(database,ticketMailer,()=>app.log.warn('Ticket email queue unavailable'));
 const publicOrigin = process.env.PUBLIC_ORIGIN ?? (process.env.NODE_ENV === 'production' ? '' : 'http://127.0.0.1:5173');
 if (!publicOrigin) throw new Error('PUBLIC_ORIGIN required in production');
-const app = buildApp({ logger: true, procurement: prismaProcurementStore(database), correctionDatabase: database, treasury: prismaTreasuryStore(database), commerce: prismaCommerceStore(database,!!ticketMailer), people: prismaPeopleStore(database), products: prismaProductsStore(database), expiry: prismaExpiryStore(database), tasksDatabase: database, webDist: process.env.WEB_DIST || undefined, auth: { store: prismaAuthStore(database), publicOrigin, secureCookies: process.env.NODE_ENV === 'production' }, checkDatabase: async () => { await database.$queryRaw`SELECT 1`; await database.role.count(); } });
+// D-136: en producción la API no arranca sin la web; así no queda una instalación que responde la API pero no la web.
+const production = process.env.NODE_ENV === 'production';
+if (production && !process.env.WEB_DIST) throw new Error('WEB_DIST required in production');
+const version = readInstalledVersion();
+const app = buildApp({ logger: true, procurement: prismaProcurementStore(database), correctionDatabase: database, treasury: prismaTreasuryStore(database), commerce: prismaCommerceStore(database,!!ticketMailer), people: prismaPeopleStore(database), products: prismaProductsStore(database), expiry: prismaExpiryStore(database), tasksDatabase: database, webDist: process.env.WEB_DIST || undefined, trustLoopbackProxy: process.env.TRUST_PROXY_LOOPBACK === 'true', hsts: production && process.env.SEND_HSTS === 'true', version, auth: { store: prismaAuthStore(database), publicOrigin, secureCookies: process.env.NODE_ENV === 'production' }, checkDatabase: async () => { await database.$queryRaw`SELECT 1`; await database.role.count(); } });
 // F2.4: el programador de la revisión diaria se detiene antes de cerrar la conexión (`revisor`).
 const dailyReview = dailyReviewScheduler(database, detail => app.log.warn({ detail }, 'Daily review failed'));
 app.addHook('onClose', async () => { dailyReview.stop(); await ticketWorker.stop(); await database.$disconnect(); });
