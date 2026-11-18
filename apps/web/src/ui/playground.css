@@ -9,4 +9,5 @@
   .ui-playground-table-footer{display:flex;gap:16px;align-items:center;justify-content:flex-end;flex-wrap:wrap;padding:12px 0;color:var(--color-gray-11);font-size:12px}.ui-playground-table-footer>span{margin-right:auto}.ui-playground-table-footer .ui-checkbox-label{font-size:12px}
   .ui-playground-form{display:flex;flex-direction:column;gap:20px}.ui-playground-form>.ui-button{align-self:flex-start}.ui-playground-muted{font-size:12px;color:var(--color-gray-11);margin:0 0 12px}.ui-playground-notice{padding:8px 12px;border:1px solid var(--color-gray-5);border-radius:4px;background:var(--color-gray-2);margin:0 0 20px;font-size:var(--text-md)}
   @media(max-width:767px){.ui-playground{display:block}.ui-playground-main{padding:28px 16px}.ui-playground-topbar{padding:0 16px}.ui-playground-heading>h1{font-size:20px}.ui-playground-section-header{align-items:flex-start}.ui-playground-toolbar{flex-wrap:wrap}.ui-playground-toolbar>.ui-field{flex-basis:100%;max-width:none}.ui-playground-table-footer{justify-content:flex-start}}
+  .ui-playground-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;margin-bottom:18px}
 }

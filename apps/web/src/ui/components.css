@@ -109,3 +109,27 @@
   .ui-alert-success{background:var(--color-tag-green-bg);border-color:var(--color-tag-green)}.ui-alert-success .ui-alert-icon{color:var(--color-tag-green)}
   @media(max-width:640px),(pointer:coarse){.ui-alert-actions .ui-button{min-height:44px;height:auto;padding:0 14px}}
 }
+/* G6 (DESIGN.md §5): tarjeta, tarjeta de número, bloqueo por rol y estado vacío. */
+@layer components {
+  .ui-card{display:flex;flex-direction:column;gap:12px;min-width:0;padding:18px 20px;border:1px solid var(--color-border);border-radius:var(--radius-xl);background:var(--color-surface);box-shadow:var(--shadow-soft);font-family:var(--font-inter);font-size:var(--text-base);line-height:1.5;color:var(--color-text)}
+  .ui-card-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.ui-card-heading{min-width:0;flex:1 1 200px}
+  .ui-card .ui-card-title{margin:0;font-family:var(--font-inter);font-size:15px;font-weight:600;line-height:1.4;letter-spacing:0;color:var(--color-text)}
+  .ui-card-description{margin:2px 0 0;font-size:12.5px;line-height:1.5;color:var(--color-text-2)}.ui-card-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .ui-kpi{display:flex;flex-direction:column;gap:2px;min-width:0;padding:16px 18px;border:1px solid var(--color-border);border-radius:22px;background:var(--color-surface);box-shadow:var(--shadow-soft);font-family:var(--font-inter);color:var(--color-text)}
+  .ui-kpi-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  .ui-kpi-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--color-accent-soft);color:var(--color-accent)}
+  .ui-kpi-open{display:grid;place-items:center;width:34px;height:34px;margin:0;padding:0;border:1px solid var(--color-border-strong);border-radius:50%;background:var(--color-surface);color:var(--color-text);cursor:pointer;transition:background 100ms ease}
+  .ui-kpi-open:hover{background:var(--color-surface-3)}.ui-kpi-open:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}
+  .ui-kpi-label{font-size:13.5px;font-weight:500;line-height:1.4;color:var(--color-text-2)}
+  .ui-kpi-value{font-size:26px;font-weight:700;line-height:1.2;letter-spacing:-.01em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  .ui-kpi-detail{font-size:12.5px;line-height:1.4;color:var(--color-text-2)}
+  /* Destacada: una sola por grupo. Texto blanco al 80 %, que da más de 4,5:1 sobre todo el degradé (DESIGN.md §8). */
+  .ui-kpi-hero{border-color:transparent;background:linear-gradient(140deg,var(--color-ink) 0%,var(--color-ink-2) 100%);color:white;box-shadow:var(--shadow-raised)}
+  .ui-kpi-hero :where(.ui-kpi-label,.ui-kpi-detail){color:rgba(255,255,255,.8)}.ui-kpi-hero .ui-kpi-icon{background:rgba(255,255,255,.14);color:white}
+  .ui-kpi-hero .ui-kpi-open{border-color:white;background:white;color:var(--color-ink)}.ui-kpi-hero .ui-kpi-open:hover{background:var(--color-surface-3)}.ui-kpi-hero .ui-kpi-open:focus-visible{outline-color:white}
+  .ui-lock-note{display:flex;align-items:center;gap:8px;margin:0;padding:10px 12px;border-radius:var(--radius-lg);background:var(--color-surface-3);font-family:var(--font-inter);font-size:12.5px;line-height:1.5;color:var(--color-text-2)}.ui-lock-note svg{flex-shrink:0;color:var(--color-text-2)}
+  .ui-empty-state{display:flex;flex-direction:column;align-items:center;gap:6px;padding:28px 12px;text-align:center;font-family:var(--font-inter);color:var(--color-text-2)}
+  .ui-empty-state svg{color:var(--color-tag-green)}.ui-empty-state-title{font-size:var(--text-base);font-weight:600;color:var(--color-text)}.ui-empty-state-text{max-width:42ch;margin:0;font-size:12.5px;line-height:1.5}
+  @media(max-width:767px),(pointer:coarse){.ui-kpi-open{width:44px;height:44px}}
+  @media(prefers-reduced-motion:reduce){.ui-kpi-open{transition:none}}
+}

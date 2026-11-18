@@ -15,3 +15,7 @@ export { ModuleHeader, type ModuleHeaderProps } from './ModuleHeader';
 export { Sidebar, type SidebarProps, type SidebarItem, type SidebarSection } from './Sidebar';
 export { RecordTable, type RecordTableProps, type ColumnDef } from './RecordTable';
 export { sortRows, filterRows, nextSort, type SortState, type SortDirection, type SortColumn } from './tableState';
+export { Card, type CardProps } from './Card';
+export { KpiCard, type KpiCardProps } from './KpiCard';
+export { LockNote, type LockNoteProps } from './LockNote';
+export { EmptyState, type EmptyStateProps } from './EmptyState';

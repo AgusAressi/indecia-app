@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { House, Users, Package, Settings, Search, Mail, Phone, Type, Tags, Plus, RefreshCw, Pencil, Trash2, Ellipsis, LogOut, LockKeyhole } from 'lucide-react';
-import { Alert, Badge, ModuleHeader, BadgeCell, Button, Checkbox, Dropdown, EmailCell, PhoneCell, RecordTable, SelectDropdown, Sidebar, SidePanel, TextCell, TextInput, filterRows, sortRows, type ColumnDef, type DropdownItem, type SortState, type TagColor } from './index';
+import { House, Users, Package, Settings, Search, Mail, Phone, Type, Tags, Plus, RefreshCw, Pencil, Trash2, Ellipsis, LogOut, LockKeyhole, ChartColumn, Wallet, ListChecks } from 'lucide-react';
+import { Alert, Badge, Card, EmptyState, KpiCard, LockNote, ModuleHeader, BadgeCell, Button, Checkbox, Dropdown, EmailCell, PhoneCell, RecordTable, SelectDropdown, Sidebar, SidePanel, TextCell, TextInput, filterRows, sortRows, type ColumnDef, type DropdownItem, type SortState, type TagColor } from './index';
 import './playground.css';
 
 type Row = { id: string; name: string; email: string | null; phone: string | null; category: 'blue' | 'purple' | 'green' };
@@ -75,6 +75,17 @@ export function Playground() {
           <Button variant="primary" onClick={() => setNotice('Acción principal seleccionada.')}>Principal</Button><Button>Secundario</Button><Button variant="tertiary">Terciario</Button><Button variant="danger" onClick={() => setNotice('Acción de peligro de muestra.')}>Peligro</Button><Button size="sm">Pequeño</Button><Button variant="primary" size="lg">Grande (celular)</Button><Button disabled>Deshabilitado</Button><Button onClick={() => setLeftOpen(true)}>Panel desde la izquierda</Button>
         </div><div className="ui-playground-samples">{colors.map(color => <Badge key={color} color={color}>{color}</Badge>)}</div>
           <div className="ui-playground-samples"><TextInput label="Fecha de vencimiento" placeholder="dd/mm/aaaa" description="Obligatoria salvo que el producto no venza." error="Falta la fecha de vencimiento." /><TextInput label="Campo deshabilitado" value="Sin cambios" disabled readOnly /><Checkbox label="Casilla de muestra" defaultChecked /></div></section>
+        <section className="ui-playground-section" aria-labelledby="demo-cards"><h2 id="demo-cards">Tarjetas</h2>
+          <div className="ui-playground-cards">
+            <KpiCard variant="hero" icon={ChartColumn} label="Ventas de hoy" value="$ 386.400" detail="41 ventas (dato ficticio)" onOpen={() => setNotice('Detalle de ventas de muestra.')} />
+            <KpiCard icon={Wallet} label="Caja menor" value="$ 22.350" detail="turno abierto" onOpen={() => setNotice('Detalle de caja de muestra.')} />
+            <KpiCard label="Ticket promedio" value="$ 9.424" detail="sin ícono ni botón" />
+          </div>
+          <div className="ui-playground-cards">
+            <Card headingLevel={3} title="Tarjeta con acciones" description="Una línea de descripción." actions={<Button size="sm">Acción</Button>}><p>Contenido de la tarjeta.</p><LockNote>Solo la administración puede cambiar el precio.</LockNote></Card>
+            <Card headingLevel={3} title="Tareas"><EmptyState icon={ListChecks} title="No hay tareas pendientes">Cuando la revisión de las 6:00 encuentre algo para hacer, va a aparecer acá.</EmptyState></Card>
+          </div>
+        </section>
         <section className="ui-playground-section" aria-labelledby="demo-alerts"><h2 id="demo-alerts">Avisos</h2>
           <Alert title="Información">El sistema calcula los importes al revisar.</Alert>
           <Alert tone="warning" title="Advertencia" actions={<Button>Entendido</Button>}>La acción sigue disponible.</Alert>
