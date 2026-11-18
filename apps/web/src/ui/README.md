@@ -65,3 +65,26 @@ Son los componentes de DESIGN.md §5. No tienen estado ni reglas de negocio.
 - **`LockNote`:** franja con candado ("Solo la administración puede…"). Es solo aviso: el permiso lo controla el servidor.
 - **`EmptyState`:** ícono verde de 28 px, título y una línea de qué va a aparecer y cuándo. Para "Sin acceso", la
   pantalla pasa el candado como `icon`.
+
+## AttentionList, CheckList y SegmentedControl (G7)
+
+Son controlados por la pantalla y no tienen estado de negocio.
+
+- **`AttentionList`:** el bloque "Qué pide atención".
+  - **La pantalla decide qué pendientes pasa según el rol:** por ejemplo, la vendedora no ve precios a confirmar.
+  - Cada `item` lleva `icon`, `tone` (`warning`, `danger`, `info`, `pending`, `success` o `neutral`, con los colores
+    `tag-*`), `title` y `detail`.
+  - `onOpen` hace que el renglón sea un botón que lleva a su pantalla. Sin `onOpen`, no es clicable y no muestra
+    chevron.
+  - `onViewAll` agrega el pie "Ver todas las tareas".
+  - `emptyText` es el texto de la lista vacía.
+- **`CheckList`:** lista para tildar.
+  - `label` es obligatorio: es el nombre de la lista.
+  - `checked` viene del padre, y `onToggle(id, checked)` solo avisa: no guarda ni confirma nada.
+  - `detail` y `trailing` son texto, porque van dentro de la etiqueta de la casilla y no pueden llevar botones ni
+    enlaces.
+- **`SegmentedControl`:** selector segmentado con semántica de grupo de radios.
+  - Tab entra a la opción elegida; las flechas, Inicio y Fin cambian la opción, salteando las deshabilitadas.
+  - Se espera que `onChange` acepte el cambio: con el teclado, el foco ya pasa a la opción nueva.
+  - La lógica de teclado es `segmentKeyTarget` (`segmented.ts`), una función pura con su test en
+    `test/ui-segmented.test.ts`.

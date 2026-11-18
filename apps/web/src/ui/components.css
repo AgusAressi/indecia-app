@@ -133,3 +133,42 @@
   @media(max-width:767px),(pointer:coarse){.ui-kpi-open{width:44px;height:44px}}
   @media(prefers-reduced-motion:reduce){.ui-kpi-open{transition:none}}
 }
+/* G7 (DESIGN.md §5): "Qué pide atención", lista para tildar y selector segmentado. */
+@layer components {
+  .ui-attention{display:flex;flex-direction:column;gap:12px;padding:18px 18px 10px;border-radius:var(--radius-2xl);background:linear-gradient(140deg,var(--color-ink) 0%,var(--color-ink-2) 100%);box-shadow:0 14px 30px rgba(28,51,34,.18);font-family:var(--font-inter);color:white}
+  .ui-attention-header{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:2px 4px 0}
+  .ui-attention-eyebrow{margin:0;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.8)}
+  .ui-attention .ui-attention-title{margin:2px 0 0;font-family:var(--font-inter);font-size:22px;font-weight:700;line-height:1.3;letter-spacing:-.01em;color:white}
+  .ui-attention-count{flex-shrink:0;padding:5px 12px;border-radius:var(--radius-full);background:white;font-size:12.5px;font-weight:600;color:var(--color-ink);font-variant-numeric:tabular-nums}
+  .ui-attention-list{border-radius:20px;background:var(--color-surface);color:var(--color-text)}.ui-attention-list ul{margin:0;padding:4px 0;list-style:none}
+  .ui-attention-list li+li{border-top:1px solid var(--color-border)}
+  .ui-attention-item{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;margin:0;padding:12px 16px;border:0;border-radius:0;background:none;font-family:var(--font-inter);font-size:var(--text-base);line-height:1.4;text-align:left;color:var(--color-text)}
+  button.ui-attention-item{cursor:pointer;transition:background 100ms ease}button.ui-attention-item:hover{background:var(--color-surface-2)}
+  button.ui-attention-item:focus-visible{outline:2px solid var(--color-accent);outline-offset:-2px}
+  .ui-attention-list li:first-child>.ui-attention-item{border-radius:20px 20px 0 0}.ui-attention-list li:last-child>.ui-attention-item{border-radius:0 0 20px 20px}.ui-attention-list li:only-child>.ui-attention-item{border-radius:20px}
+  .ui-attention-icon{display:grid;place-items:center;flex-shrink:0;width:30px;height:30px;border-radius:50%;background:var(--color-surface-3);color:var(--color-text-2)}
+  .ui-attention-icon[data-tone="warning"]{background:var(--color-tag-yellow-bg);color:var(--color-tag-yellow)}.ui-attention-icon[data-tone="danger"]{background:var(--color-tag-red-bg);color:var(--color-tag-red)}
+  .ui-attention-icon[data-tone="info"]{background:var(--color-tag-blue-bg);color:var(--color-tag-blue)}.ui-attention-icon[data-tone="pending"]{background:var(--color-tag-orange-bg);color:var(--color-tag-orange)}
+  .ui-attention-icon[data-tone="success"]{background:var(--color-tag-green-bg);color:var(--color-tag-green)}
+  .ui-attention-text{display:flex;flex-direction:column;flex:1;min-width:0}.ui-attention-item-title{font-weight:600}.ui-attention-detail{font-size:12.5px;color:var(--color-text-2)}
+  .ui-attention-chevron{flex-shrink:0;color:var(--color-text-3)}
+  .ui-attention-empty{margin:0;padding:16px;font-size:var(--text-base);color:var(--color-text-2)}
+  .ui-attention-footer{display:flex;justify-content:flex-end;padding:0 4px}
+  .ui-attention-footer button{min-height:32px;margin:0;padding:4px 6px;border:0;border-radius:var(--radius-sm);background:none;font-family:var(--font-inter);font-size:12.5px;font-weight:500;color:white;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+  .ui-attention-footer button:focus-visible{outline:2px solid white;outline-offset:2px}
+  .ui-checklist{margin:0;padding:0;list-style:none;font-family:var(--font-inter);font-size:var(--text-base);color:var(--color-text)}
+  .ui-checklist-row+.ui-checklist-row{border-top:1px solid var(--color-border)}
+  .ui-checklist-label{display:flex;align-items:flex-start;gap:10px;margin:0;padding:10px 12px;font-family:var(--font-inter);font-size:var(--text-base);font-weight:400;line-height:1.4;color:var(--color-text);cursor:pointer}
+  .ui-checklist-box{flex-shrink:0;width:20px;height:20px;min-height:20px;margin:1px 0 0;padding:0;accent-color:var(--color-accent)}
+  .ui-checklist-box:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}
+  .ui-checklist-text{display:flex;flex-direction:column;flex:1;min-width:0}.ui-checklist-title{font-weight:500}.ui-checklist-detail{font-size:12.5px;color:var(--color-text-2)}
+  .ui-checklist-trailing{flex-shrink:0;font-variant-numeric:tabular-nums;color:var(--color-text-2)}
+  .ui-checklist-row[data-checked="true"] .ui-checklist-title{text-decoration:line-through;color:var(--color-text-3)}.ui-checklist-label:has(:disabled){cursor:default}
+  .ui-segmented{display:inline-flex;align-self:flex-start;width:fit-content;max-width:100%;gap:2px;padding:3px;border:1px solid var(--color-border);border-radius:var(--radius-full);background:var(--color-surface-3)}
+  .ui-segment{min-height:32px;margin:0;padding:6px 14px;border:0;border-radius:var(--radius-full);background:transparent;font-family:var(--font-inter);font-size:13px;font-weight:500;line-height:1.2;color:var(--color-text-2);cursor:pointer;transition:background 100ms ease}
+  .ui-segment:hover:not(:disabled):not([aria-checked="true"]){background:var(--color-surface);color:var(--color-text)}
+  .ui-segment[aria-checked="true"]{background:var(--color-ink);color:white;font-weight:600}
+  .ui-segment:disabled{color:var(--color-gray-8);cursor:default}.ui-segment:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}
+  @media(max-width:767px),(pointer:coarse){.ui-segment{min-height:44px}.ui-checklist-label{min-height:44px;align-items:center}.ui-attention-footer button{min-height:44px}}
+  @media(prefers-reduced-motion:reduce){button.ui-attention-item,.ui-segment{transition:none}}
+}
