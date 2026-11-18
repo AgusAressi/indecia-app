@@ -63,7 +63,6 @@
   @media(max-width:767px),(pointer:coarse) {
     .receiving .ui-button { min-height:44px; height:auto; padding:0 14px; }
     .receiving .ui-input, .receiving select { min-height:44px; }
-    .receiving .ui-input-icon { top:14px; }
     .receiving .ui-checkbox-label { min-height:44px; }
     .receiving .ui-checkbox { width:20px; height:20px; min-height:20px; }
   }

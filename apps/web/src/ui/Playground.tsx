@@ -64,7 +64,7 @@ export function Playground() {
           <ModuleHeader breadcrumb={<><button type="button" onClick={() => setNotice('Ruta de muestra.')}>Productos y stock</button> › Budín de limón</>} eyebrow="Lo que pasa hoy en el local" title="Encabezado de muestra" description="Descripción breve de la pantalla." meta="Miércoles 18 de noviembre · turno mañana" actions={<><Button>Secundaria</Button><Button variant="primary">Primaria</Button></>} />
         </section>
         <section className="ui-playground-section" aria-labelledby="demo-records"><div className="ui-playground-section-header"><div><h2 id="demo-records">Registros</h2><p>Ordená los datos completos desde los encabezados.</p></div><Button variant="primary" onClick={() => edit()}><Plus size={16} strokeWidth={1.6} aria-hidden="true" />Nuevo registro</Button></div>
-          <div className="ui-playground-toolbar"><TextInput label="Buscar en la muestra" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar por nombre…" icon={<Search size={16} strokeWidth={1.6} />} />
+          <div className="ui-playground-toolbar"><TextInput label="Buscar en la muestra" type="search" variant="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar por nombre…" icon={<Search size={16} strokeWidth={1.6} />} />
             <SelectDropdown label="Grupo" value={category} onChange={setCategory} clearable placeholder="Todos" options={(['blue', 'purple', 'green'] as const).map(color => ({ value: color, label: categories[color], color }))} />
             <Dropdown label="Acciones de muestra" items={actions} trigger={props => <Button {...props} aria-label="Abrir acciones de muestra"><Ellipsis size={16} strokeWidth={1.6} aria-hidden="true" /></Button>} />
           </div>
@@ -73,7 +73,8 @@ export function Playground() {
         </section>
         <section className="ui-playground-section" aria-labelledby="demo-controls"><h2 id="demo-controls">Acciones y etiquetas</h2><div className="ui-playground-samples">
           <Button variant="primary" onClick={() => setNotice('Acción principal seleccionada.')}>Principal</Button><Button>Secundario</Button><Button variant="tertiary">Terciario</Button><Button variant="danger" onClick={() => setNotice('Acción de peligro de muestra.')}>Peligro</Button><Button size="sm">Pequeño</Button><Button variant="primary" size="lg">Grande (celular)</Button><Button disabled>Deshabilitado</Button><Button onClick={() => setLeftOpen(true)}>Panel desde la izquierda</Button>
-        </div><div className="ui-playground-samples">{colors.map(color => <Badge key={color} color={color}>{color}</Badge>)}</div></section>
+        </div><div className="ui-playground-samples">{colors.map(color => <Badge key={color} color={color}>{color}</Badge>)}</div>
+          <div className="ui-playground-samples"><TextInput label="Fecha de vencimiento" placeholder="dd/mm/aaaa" description="Obligatoria salvo que el producto no venza." error="Falta la fecha de vencimiento." /><TextInput label="Campo deshabilitado" value="Sin cambios" disabled readOnly /><Checkbox label="Casilla de muestra" defaultChecked /></div></section>
         <section className="ui-playground-section" aria-labelledby="demo-alerts"><h2 id="demo-alerts">Avisos</h2>
           <Alert title="Información">El sistema calcula los importes al revisar.</Alert>
           <Alert tone="warning" title="Advertencia" actions={<Button>Entendido</Button>}>La acción sigue disponible.</Alert>
