@@ -155,7 +155,7 @@ export function Receiving({ session, onExpired, onPendingChange, onOpenPurchases
     <section className="receiving-card" aria-labelledby="receiving-origin-title">
       <h2 id="receiving-origin-title">De quién y cuándo</h2>
       {suppliers.error && <Alert tone="danger" title="No se pudieron consultar los proveedores" actions={<Button disabled={suppliers.loading} onClick={suppliers.reload}><RefreshCw size={16} aria-hidden="true" />Volver a intentar</Button>}><p>{suppliers.error}</p></Alert>}
-      {!suppliers.loading && !suppliers.error && !supplierList.length && <Alert tone="warning" title="No hay proveedores activos para elegir"><p>{withCost ? 'Cargá el proveedor desde Personas y volvé a esta pantalla.' : 'Pedile a la administración que cargue el proveedor.'}</p></Alert>}
+      {!suppliers.loading && !suppliers.error && !supplierList.length && <Alert tone="warning" title="No hay proveedores activos para elegir"><p>{withCost ? 'Cargá el proveedor desde Clientes y proveedores y volvé a esta pantalla.' : 'Pedile a la administración que cargue el proveedor.'}</p></Alert>}
       <fieldset className="receiving-origin" disabled={locked}>
         <div className="ui-field">
           <label className="ui-label" htmlFor="receiving-supplier">Proveedor</label>

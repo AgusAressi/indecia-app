@@ -63,7 +63,7 @@ try {
   await row(accountCode).getByRole('button', { name: 'Borrar', exact: true }).click(); await field('Motivo del cambio de cuenta').fill('Synthetic delete account'); await field('Confirmo que quiero borrar esta cuenta del listado y conservar su historial.').check(); await submit('Confirmar borrado de cuenta', 'DELETE', '/accounts/' + account.id); await row(accountCode).waitFor({ state: 'detached' });
   console.log('PASS: Chromium account lifecycle and BICA pending-to-bank keeps opening exactly.');
   // People.
-  await button('Personas').click(); await button('Crear persona').click(); const personName = 'UI Person ' + suffix;
+  await button('Clientes y proveedores').click(); await button('Crear persona').click(); const personName = 'UI Person ' + suffix;
   await field('Nombre').fill(personName); await field('Email').fill('synthetic@example.invalid'); await submit('Guardar persona', 'POST', '/people'); await row(personName).waitFor();
   const person = await db.person.findFirstOrThrow({ where: { name: personName } });
   await row(personName).getByRole('button', { name: 'Editar email de ' + personName, exact: true }).click(); await field('Teléfono').fill('123456789'); await submit('Guardar persona', 'PATCH', '/people/' + person.id);

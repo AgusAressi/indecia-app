@@ -106,11 +106,11 @@ function App() {
     // F2.2: "Recibir mercadería" pide `receipts.write` (vendedora, administración y superadmin): para la vendedora es su
     // única entrada de compras; el resto de la sección sigue con `procurement.manage`. El servidor vuelve a controlarlo.
     { id: 'procurement', title: 'Compras y gastos', items: [...navItem('receiving', 'Recibir mercadería', PackagePlus, RECEIVE_PERMISSION), ...navItem('purchases', 'Compras y proveedores', Truck, 'procurement.manage'), ...navItem('expenses', 'Gastos y pagos', Receipt, 'procurement.manage')] },
-    { id: 'data', title: 'Datos', items: [...navItem('people', 'Personas', Users, 'customers.write'), ...navItem('products', 'Productos y stock', Package, 'inventory.read'), ...navItem('accounts', 'Cuentas', Landmark, 'finance.read')] },
+    { id: 'data', title: 'Datos', items: [...navItem('people', 'Clientes y proveedores', Users, 'customers.write'), ...navItem('products', 'Productos y stock', Package, 'inventory.read'), ...navItem('accounts', 'Cuentas', Landmark, 'finance.read')] },
     // F1.4 (D-43): solo administración y superadmin tienen `commerce.manage`; el servidor vuelve a controlarlo en cada endpoint.
     // F2.1: "Vencimientos por categoría" pide `inventory.manage` (administración y superadmin), igual que su API.
     // F2.6: "Control de stock" y "Pérdida por mermas" piden `stock.adjust` (A y S, D-122); la vendedora da de baja desde los lotes y las tareas.
-    { id: 'admin', title: 'Administración', items: [...navItem('discounts', 'Descuentos y parámetros', BadgePercent, 'commerce.manage'), ...navItem('expiry', 'Vencimientos por categoría', CalendarClock, EXPIRY_PERMISSION), ...navItem('stockControl', 'Control de stock', ClipboardCheck, ADJUST_PERMISSION), ...navItem('writeOffs', 'Pérdida por mermas', PackageMinus, ADJUST_PERMISSION), ...navItem('users', 'Usuarios y accesos', ShieldCheck, 'users.manage')] },
+    { id: 'admin', title: 'Gestión', items: [...navItem('discounts', 'Descuentos y parámetros', BadgePercent, 'commerce.manage'), ...navItem('expiry', 'Vencimientos por categoría', CalendarClock, EXPIRY_PERMISSION), ...navItem('stockControl', 'Control de stock', ClipboardCheck, ADJUST_PERMISSION), ...navItem('writeOffs', 'Pérdida por mermas', PackageMinus, ADJUST_PERMISSION), ...navItem('users', 'Usuarios y accesos', ShieldCheck, 'users.manage')] },
     { id: 'soon', title: 'Próximamente', collapsible: true, items: [
       ...(session.permissions.includes('finance.read') ? [{ id: 'reports', label: 'Reportes', icon: ChartColumn, hint: 'En preparación', disabled: true }] : []),
       ...(session.permissions.includes('config.manage') ? [{ id: 'settings', label: 'Configuración', icon: Settings, hint: 'En preparación', disabled: true }] : []),
@@ -123,7 +123,7 @@ function App() {
   }
   return <div className="app-shell ui-app-shell">
     <a className="skip-link" href="#main">Ir al contenido</a>
-    <Sidebar tone="accent" brand={<Brand />} sections={navigation} activeId={section} onSelect={selectSection} collapsed={sidebarCollapsed} onCollapsedChange={changeSidebarCollapsed}
+    <Sidebar tone="neutral" brand={<Brand />} sections={navigation} activeId={section} onSelect={selectSection} collapsed={sidebarCollapsed} onCollapsedChange={changeSidebarCollapsed}
       user={{ name: session.user.login, caption: roleNames[session.user.role], initials: session.user.login.slice(0, 2).toLocaleUpperCase('es-AR') }}
       userActions={[{ id: 'password', label: 'Cambiar contraseña', icon: LockKeyhole, disabled: financialPending, onSelect: () => { if (!financialPending) setPasswordOpen(true); } }, { id: 'logout', label: logoutBusy ? 'Cerrando…' : 'Salir', icon: LogOut, disabled: logoutBusy || financialPending, onSelect: () => { if (!logoutBusy && !financialPending) void logout(); } }]} />
     <div className="workspace ui-workspace"><main id="main" className="ui-main" tabIndex={-1}>{notice && <p className="message" role="status">{notice}</p>}

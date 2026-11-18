@@ -50,7 +50,7 @@ export function Playground() {
     <Sidebar brand={<span className="ui-playground-brand">indecia<span>UI</span></span>} collapsed={collapsed} onCollapsedChange={setCollapsed} activeId={activeId} onSelect={setActiveId}
       sections={[
         { id: 'start', items: [{ id: 'home', label: 'Inicio', icon: House }] },
-        { id: 'data', title: 'Datos', items: [{ id: 'records', label: 'Registros', icon: Users }, { id: 'catalog', label: 'Catálogo', icon: Package }] },
+        { id: 'data', title: 'Datos', items: [{ id: 'records', label: 'Registros', icon: Users, count: 4 }, { id: 'catalog', label: 'Catálogo', icon: Package }] },
         { id: 'soon', title: 'Próximamente', collapsible: true, items: [{ id: 'settings', label: 'Configuración', icon: Settings, hint: 'En preparación', disabled: true }] },
       ]}
       user={{ name: 'Usuario de muestra', caption: 'Playground local', initials: 'UM' }}

@@ -17,6 +17,8 @@ export type SidebarItem = {
   hint?: string;
   /** Impide seleccionar, incluso por teclado. */
   disabled?: boolean;
+  /** Contador de pendientes (DESIGN.md §4). Solo se muestra si es mayor que cero; el padre decide de dónde sale. */
+  count?: number;
 };
 /** Grupo visual de entradas. */
 export type SidebarSection = {
@@ -61,9 +63,14 @@ function NavigationSection({ section, collapsed, activeId, onSelect }: { section
       </button>
       : !collapsed && <p className="ui-sidebar-section-title">{section.title}</p>)}
     <div id={itemsId} hidden={Boolean(section.collapsible && !expanded)}>
-      {section.items.map(item => <button key={item.id} type="button" className="ui-sidebar-item" aria-label={item.label} title={collapsed ? `${item.label}${item.hint ? ` · ${item.hint}` : ''}` : undefined} aria-current={activeId === item.id ? 'page' : undefined} disabled={item.disabled} onClick={() => onSelect(item.id)}>
-        <item.icon size={16} strokeWidth={1.6} aria-hidden="true" />{!collapsed && <><span className="ui-sidebar-item-label">{item.label}</span>{item.hint && <small className="ui-sidebar-hint">{item.hint}</small>}</>}
-      </button>)}
+      {section.items.map(item => {
+        // El contador entra en el nombre accesible: el número solo, sin la etiqueta, no se entiende con lector de pantalla.
+        const count = item.count !== undefined && item.count > 0 ? item.count : undefined;
+        const label = count === undefined ? item.label : `${item.label}, ${count} ${count === 1 ? 'pendiente' : 'pendientes'}`;
+        return <button key={item.id} type="button" className="ui-sidebar-item" aria-label={label} title={collapsed ? `${label}${item.hint ? ` · ${item.hint}` : ''}` : undefined} aria-current={activeId === item.id ? 'page' : undefined} disabled={item.disabled} onClick={() => onSelect(item.id)}>
+          <item.icon size={16} strokeWidth={1.6} aria-hidden="true" />{!collapsed && <><span className="ui-sidebar-item-text"><span className="ui-sidebar-item-label">{item.label}</span>{item.hint && <small className="ui-sidebar-hint">{item.hint}</small>}</span>{count !== undefined && <span className="ui-sidebar-count" aria-hidden="true">{count}</span>}</>}
+        </button>;
+      })}
     </div>
   </div>;
 }
