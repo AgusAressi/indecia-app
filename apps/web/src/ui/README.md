@@ -46,3 +46,22 @@ título en semibold. El texto va en gris oscuro, para contraste AA sobre cualqui
 ```
 
 Como el resto de `src/ui/`, no conoce sesiones ni reglas de negocio: la pantalla decide el texto y las acciones.
+
+## Card, KpiCard, LockNote y EmptyState (G6)
+
+Son los componentes de DESIGN.md §5. No tienen estado ni reglas de negocio.
+
+- **`Card`:** tarjeta con título, descripción y acciones opcionales.
+  - `headingLevel` elige `h2` (por defecto, debajo del `h1` del módulo) o `h3` (dentro de una sección que ya tiene `h2`).
+  - `as="section"` la anuncia como región. Por defecto es un `div`, para que una pantalla con muchas tarjetas no se
+    llene de regiones.
+- **`KpiCard`:** tarjeta de número.
+  - Recibe el valor ya formateado.
+  - `variant="hero"` es la destacada: **una sola por grupo** (DESIGN.md §10).
+  - `onOpen` muestra el botón circular para ir al detalle. Por ahora no hay `href`: la navegación de la app es por estado,
+    no por URL.
+  - **No decide quién ve el número:** la vendedora no recibe números del local, y eso lo controla el servidor
+    (RN-COM-04).
+- **`LockNote`:** franja con candado ("Solo la administración puede…"). Es solo aviso: el permiso lo controla el servidor.
+- **`EmptyState`:** ícono verde de 28 px, título y una línea de qué va a aparecer y cuándo. Para "Sin acceso", la
+  pantalla pasa el candado como `icon`.
