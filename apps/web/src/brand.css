@@ -11,6 +11,8 @@
   }
 
   .auth-layout > .indecia-logo { margin-bottom: 28px; }
-  .ui-sidebar-brand-content .indecia-logo { width: 144px; color: white; }
-  .ui-mobile-bar .indecia-logo { width: 112px; color: white; }
+  /* G1: con la barra clara, el logo va en verde Indecia (DESIGN.md §4); en blanco solo sobre la barra verde (tone="accent"). */
+  .ui-sidebar-brand-content .indecia-logo { width: 132px; margin-left: 10px; }
+  .ui-mobile-bar .indecia-logo { width: 112px; }
+  :where(.ui-sidebar-content[data-tone="accent"], .ui-mobile-bar[data-tone="accent"]) .indecia-logo { color: white; }
 }

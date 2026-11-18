@@ -85,7 +85,7 @@ export function People({ session, onExpired }: Props) {
   const actionVerb = action?.kind === 'delete' ? 'Borrar' : action?.person.active ? 'Deshabilitar' : 'Reactivar';
 
   return <div className="people-ui">
-    <ModuleHeader title="Personas" description={seller ? 'Consultá tus clientes y mantené actualizado su email de contacto.' : 'Clientes y proveedores, con sus datos de contacto en un solo lugar.'} actions={<>{!seller && <Button variant="primary" disabled={saving} onClick={create}><Plus size={16} strokeWidth={1.6} aria-hidden="true" />Crear persona</Button>}</>} />
+    <ModuleHeader title="Clientes y proveedores" description={seller ? 'Consultá tus clientes y mantené actualizado su email de contacto.' : 'Sus datos de contacto en un solo lugar.'} actions={<>{!seller && <Button variant="primary" disabled={saving} onClick={create}><Plus size={16} strokeWidth={1.6} aria-hidden="true" />Crear persona</Button>}</>} />
     <div className="people-toolbar">
       <form className="people-search-form" onSubmit={submitSearch} role="search" aria-label="Buscar personas">
         <TextInput id="people-search" label="Buscar persona" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Nombre, documento, teléfono o email" maxLength={100} disabled={saving} icon={<Search size={16} strokeWidth={1.6} />} />
@@ -96,7 +96,7 @@ export function People({ session, onExpired }: Props) {
     </div>
     {people.error && <p className="people-feedback people-feedback-error" role="alert">{people.error}</p>}
     {notice && <p className="people-feedback" role="status">{notice}</p>}
-    {(loading || result) && <RecordTable columns={peopleColumns} rows={result?.people ?? []} getRowId={person => person.id} onRowClick={edit} rowActions={rowActions} loading={loading} emptyMessage={query || kind ? 'No encontramos personas con esa búsqueda.' : 'Todavía no hay personas cargadas.'} caption="Personas y datos de contacto" />}
+    {(loading || result) && <RecordTable columns={peopleColumns} rows={result?.people ?? []} getRowId={person => person.id} onRowClick={edit} rowActions={rowActions} loading={loading} emptyMessage={query || kind ? 'No encontramos personas con esa búsqueda.' : 'Todavía no hay personas cargadas.'} caption="Clientes y proveedores, con sus datos de contacto" />}
     {result && <div className="people-table-footer"><p>{result.total} {result.total === 1 ? 'persona encontrada' : 'personas encontradas'}</p>
       <nav className="people-page-controls" aria-label="Páginas de personas"><Button disabled={page <= 1 || saving || loading} onClick={() => { setPage(value => value - 1); setEditing(null); actions.clearError(); }}>Anterior</Button><span>Página {page} de {pages}</span><Button disabled={page >= pages || saving || loading} onClick={() => { setPage(value => value + 1); setEditing(null); actions.clearError(); }}>Siguiente</Button></nav>
     </div>}
