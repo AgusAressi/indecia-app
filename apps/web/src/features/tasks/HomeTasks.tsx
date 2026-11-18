@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ListChecks, RefreshCw } from 'lucide-react';
 import { errorMessage } from '../../api';
-import { Alert, Button } from '../../ui';
-import { canReviewTasks, pendingCountText, REVIEW_NOTICE_TITLE, reviewProblem, reviewProblemText, reviewRunText, showReviewNotice, type ReviewStatus } from './tasks';
+import { Alert, AttentionList, Button, type AttentionItem } from '../../ui';
+import { homePendingLabel } from '../home/home';
+import { canReviewTasks, pendingCountText, REVIEW_HOUR, REVIEW_NOTICE_TITLE, reviewProblem, reviewProblemText, reviewRunText, showReviewNotice, type ReviewStatus } from './tasks';
 import { countPendingTasks, readReviewStatus, runReview } from './tasksApi';
 import './tasks.css';
 
@@ -54,26 +55,22 @@ export function HomeTasks({ permissions, csrfToken, onExpired, onOpenTasks }: Pr
   }
 
   const pending = count.data;
-  return <section className="home-tasks" aria-labelledby="home-tasks-title">
+  // P1 (DESIGN.md §5): el contador de tareas va como "Qué pide atención". Mismo contenido y misma carga que antes; los
+  // avisos de la revisión diaria (solo administración y superadmin) siguen arriba, sin bloquear.
+  const items: AttentionItem[] = pending ? [{ id: 'tasks', icon: ListChecks, tone: 'pending', title: pendingCountText(pending), detail: 'Lista compartida: la que hace una tarea la marca y queda registrado quién y cuándo.', onOpen: onOpenTasks }] : [];
+  return <div className="home-tasks">
     {reviewer && status && showReviewNotice(permissions, status) && problem && <Alert tone="warning" title={REVIEW_NOTICE_TITLE} aria-busy={running}
       actions={<Button variant="primary" disabled={running} onClick={() => void retry()}><RefreshCw size={16} aria-hidden="true" />{running ? 'Reintentando…' : 'Reintentar'}</Button>}>
       <p>{reviewProblemText(problem, status.lastRun)}</p>
     </Alert>}
     {reviewer && review.error && !status && <Alert tone="warning" title="No pudimos consultar la revisión diaria de vencimientos" actions={<Button onClick={review.reload}><RefreshCw size={16} aria-hidden="true" />Volver a consultar</Button>}><p>{review.error}</p></Alert>}
     {result && <Alert tone={result.tone} blocking={false}><p>{result.text}</p></Alert>}
+    {count.error && <Alert tone="warning" title="No pudimos contar las tareas pendientes" actions={<Button onClick={count.reload}><RefreshCw size={16} aria-hidden="true" />Reintentar</Button>}><p>{count.error}</p></Alert>}
 
-    <div className="home-tasks-card">
-      <span className="home-tasks-icon" aria-hidden="true"><ListChecks size={20} /></span>
-      <div className="home-tasks-text" aria-live="polite" aria-busy={count.loading}>
-        <h2 id="home-tasks-title">{pending !== null ? pendingCountText(pending) : 'Tareas'}</h2>
-        <p>{count.error ? <span className="home-tasks-error">No pudimos contar las tareas pendientes. {count.error}</span>
-          : pending === null ? 'Consultando tareas…'
-          : 'Lista compartida: la que hace una tarea la marca y queda registrado quién y cuándo.'}</p>
-      </div>
-      <div className="home-tasks-actions">
-        {count.error && <Button onClick={count.reload}><RefreshCw size={16} aria-hidden="true" />Reintentar</Button>}
-        <Button variant="primary" onClick={onOpenTasks}>Ver tareas</Button>
-      </div>
+    <div aria-live="polite" aria-busy={count.loading}>
+      <AttentionList eyebrow={`Hoy · revisión de las ${String(REVIEW_HOUR).padStart(2, '0')}:00`} items={items} countLabel={count.error ? 'sin datos' : homePendingLabel(pending) ?? 'consultando…'}
+        emptyText={count.error ? 'No pudimos consultar las tareas. Probá de nuevo con "Reintentar".' : pending === null ? 'Consultando tareas…' : `${pendingCountText(0)}. Cuando haya algo para hacer, va a aparecer acá.`}
+        onViewAll={onOpenTasks} viewAllLabel="Ver tareas" />
     </div>
-  </section>;
+  </div>;
 }

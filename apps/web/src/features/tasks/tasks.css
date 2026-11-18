@@ -57,14 +57,8 @@
   .tasks-pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:16px; font-size:var(--text-md); color:var(--color-text-2); }
 
   /* Inicio */
-  .home-tasks { display:flex; flex-direction:column; gap:12px; margin:0 0 24px; }
-  .home-tasks-card { display:flex; align-items:center; gap:14px; background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-lg); box-shadow:var(--shadow-soft); padding:16px 20px; }
-  .home-tasks-icon { display:grid; place-items:center; width:36px; height:36px; flex-shrink:0; border-radius:var(--radius-full); background:var(--color-accent-soft); color:var(--color-accent); }
-  .home-tasks-text { flex:1; min-width:0; }
-  .ui-main .home-tasks-text h2 { margin:0; font-size:16px; }
-  .home-tasks-text p { margin:2px 0 0; font-size:var(--text-md); color:var(--color-text-2); }
-  .home-tasks-error { color:var(--color-tag-red); }
-  .home-tasks-actions { display:flex; flex-wrap:wrap; gap:8px; }
+  .home-tasks { display:flex; flex-direction:column; gap:12px; margin:0 0 18px; }
+  .home-tasks .ui-alert { margin:0; }
 
   @media(max-width:767px) {
     .tasks-new { padding:14px 16px; }
@@ -72,9 +66,6 @@
     .tasks-new-actions>.ui-button, .tasks-actions>.ui-button { flex:1 1 auto; }
     .tasks-card { padding:14px 16px; }
     .tasks-filter>.ui-button { flex:1 1 0; }
-    .home-tasks-card { flex-wrap:wrap; }
-    .home-tasks-actions { width:100%; }
-    .home-tasks-actions>.ui-button { flex:1 1 auto; }
   }
   /* En el celular o con pantalla táctil: botones y campos de 44 px. */
   @media(max-width:767px),(pointer:coarse) {

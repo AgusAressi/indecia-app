@@ -27,6 +27,8 @@ export type AttentionListProps = {
   eyebrow?: string;
   title?: string;
   items: readonly AttentionItem[];
+  /** Texto de la píldora; por defecto, la cantidad de renglones ("3 pendientes" o "todo al día"). */
+  countLabel?: string;
   /** Texto de la lista vacía. */
   emptyText?: string;
   /** "Ver todas las tareas". Sin esto, no hay pie. */
@@ -35,9 +37,9 @@ export type AttentionListProps = {
   className?: string;
 };
 
-export function AttentionList({ eyebrow, title = 'Qué pide atención', items, emptyText = 'No hay nada pendiente por ahora.', onViewAll, viewAllLabel = 'Ver todas las tareas', className }: AttentionListProps) {
+export function AttentionList({ eyebrow, title = 'Qué pide atención', items, countLabel, emptyText = 'No hay nada pendiente por ahora.', onViewAll, viewAllLabel = 'Ver todas las tareas', className }: AttentionListProps) {
   const titleId = useId();
-  const count = items.length ? `${items.length} ${items.length === 1 ? 'pendiente' : 'pendientes'}` : 'todo al día';
+  const count = countLabel ?? (items.length ? `${items.length} ${items.length === 1 ? 'pendiente' : 'pendientes'}` : 'todo al día');
   return <section className={cx('ui-attention', className)} aria-labelledby={titleId}>
     <div className="ui-attention-header">
       <div>{eyebrow && <p className="ui-attention-eyebrow">{eyebrow}</p>}<h2 id={titleId} className="ui-attention-title">{title}</h2></div>
