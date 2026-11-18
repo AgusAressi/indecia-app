@@ -11,8 +11,9 @@
 
   <!-- Node 24 instalado con el .msi oficial. Ajustá la ruta si lo instalaste en otro lado (Get-Command node). -->
   <executable>C:\Program Files\nodejs\node.exe</executable>
-  <!-- Igual que `npm start` de apps/api: lee apps\api\.env (con DATABASE_URL del usuario de la app). -->
-  <arguments>--env-file-if-exists=.env dist/server.js</arguments>
+  <!-- Lee appspi\.env (DATABASE_URL del usuario de la app). Con --env-file (no -if-exists): si el .env falta o no se
+       puede leer, el servicio no arranca, en vez de arrancar sin la configuración de producción. -->
+  <arguments>--env-file=.env dist/server.js</arguments>
   <workingdirectory>C:\Indecia\apps\api</workingdirectory>
 
   <startmode>Automatic</startmode>
