@@ -77,7 +77,7 @@ try { $appUrl = [Uri](LeerEnv 'DATABASE_URL'); $appUser = [Uri]::UnescapeDataStr
 catch { Frenar 'DATABASE_URL de apps\api\.env está mal escrita (revisala sin mostrarla; guía, paso 7).' }
 if ($appUser -in @('root', $UsuarioMigraciones)) { Frenar "DATABASE_URL usa '$appUser'; la app va con su usuario de solo datos (D-136)." }
 if (& git -C $raiz status --porcelain --untracked-files=no) { Frenar 'hay cambios a mano en el código; la PC servidor no se edita a mano.' }
-if ($SinServicio -and -not $Ensayo -and (Get-Service $Servicio -ErrorAction SilentlyContinue)) { Frenar "ya existe el servicio ${Servicio}: corré el script sin -SinServicio." }
+if ($SinServicio -and (Get-Service $Servicio -ErrorAction SilentlyContinue)) { Frenar "ya existe el servicio ${Servicio}: corré el script sin -SinServicio." }
 
 # La versión: una etiqueta o un commit (nunca una rama), en la línea principal de origin/main.
 if ($Version -notmatch $patronVersion) { Frenar "'$Version' no es una versión válida (una etiqueta o un commit)." }

@@ -316,7 +316,7 @@ levantar solo. WinSW es un programa chico (un `.exe`) que convierte a Node en se
 5. **Con qué cuenta corre:** por defecto, la del sistema (`LocalSystem`), que tiene más permisos de los necesarios.
    Alcanza para esta instalación con datos ficticios; **antes del primer dato real** pasa a una cuenta de Windows sin
    administrador solo para el servicio (services.msc → Indecia → pestaña "Iniciar sesión": Windows guarda la clave
-   aparte, no en el `.xml`). Lo armamos juntos con `asesor-infra`.
+   aparte, no en el `.xml`). Lo armamos juntos con `asesor-infra`. Esa cuenta va a necesitar permiso de lectura sobre `C:\Indecia` y de escritura sobre `C:\Indecia-servicio\logs` (hoy solo los tienen Administradores y el sistema); lo hacemos en esa misma sesión.
 
 **Cómo sé que funcionó:**
 - **(admin)** `Get-Service Indecia` → `Running`.
