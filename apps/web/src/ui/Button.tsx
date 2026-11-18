@@ -6,8 +6,8 @@ import './components.css';
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   /** Apariencia de la acción; secundaria por defecto. */
   variant?: 'primary' | 'secondary' | 'tertiary' | 'danger';
-  /** Altura: sm = 24px, md = 32px. */
-  size?: 'sm' | 'md';
+  /** Altura: sm = 28 px, md = 38 px, lg = 44 px. En pantallas táctiles o angostas, md y lg miden al menos 44 px. */
+  size?: 'sm' | 'md' | 'lg';
 };
 
 export function Button({ variant = 'secondary', size = 'md', className, type = 'button', ...props }: ButtonProps) {
