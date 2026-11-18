@@ -29,3 +29,9 @@
   /* F1.6: casilla del ticket por email en la revisión; el correo enmascarado queda junto a la casilla. */
   .sale-ticket-email-choice { margin:12px 0 0; padding:10px 12px; border:1px solid var(--color-gray-5); border-radius:var(--radius-md); }.sale-ticket-email-choice .ui-checkbox-label { min-height:44px; display:flex; align-items:center; }.sale-ticket-email-choice .sale-hint { display:block; margin-top:2px; }
 }
+/* G4: los campos tienen 12 px de relleno lateral; en el carrito se achica para que la cantidad ("1,250") y el
+   descuento entren enteros. El descuento del pago, a 44 px en pantallas táctiles (DESIGN.md §8). */
+@layer components {
+  .sale-cart input { padding-left:8px; padding-right:8px; }
+  @media(max-width:767px),(pointer:coarse) { .sale-discount-control input { min-height:44px; } }
+}

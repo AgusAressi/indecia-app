@@ -22,15 +22,22 @@
   @media(max-width:767px),(pointer:coarse){.ui-button-md,.ui-button-lg{height:auto;min-height:44px}.ui-main .ui-button-sm,.ui-module-modal .ui-button-sm{height:auto;min-height:44px}.ui-table-actions .ui-button{min-width:44px}}
   .ui-button svg,.ui-sidebar svg,.ui-mobile-bar svg,.ui-popup svg{flex-shrink:0}
   .ui-field{display:flex;flex-direction:column;gap:8px;min-width:0}
-  .ui-label{display:block;margin:0;min-height:0;padding:0;border:0;background:transparent;font-family:var(--font-inter);font-size:12px;font-weight:500;line-height:1.5;color:var(--color-gray-11)}
+  .ui-label{display:block;margin:0;min-height:0;padding:0;border:0;background:transparent;font-family:var(--font-inter);font-size:12.5px;font-weight:500;line-height:1.5;color:var(--color-text-2)}
   .ui-input-wrap{position:relative;min-width:0}
-  .ui-input{display:block;width:100%;height:32px;min-height:32px;margin:0;padding:0 8px;border:1px solid var(--color-gray-5);border-radius:var(--radius-sm);background:var(--color-gray-1);font-family:var(--font-inter);font-size:var(--text-base);font-weight:400;line-height:1.5;color:var(--color-gray-12)}
-  .ui-input:hover:not(:disabled){border-color:var(--color-gray-6)}::placeholder{color:var(--color-text-3);font-style:italic;opacity:1}.ui-input:disabled{background:var(--color-gray-3);color:var(--color-gray-8)}
-  .ui-input-icon{position:absolute;left:8px;top:8px;height:16px;color:var(--color-gray-9);pointer-events:none}.ui-input-with-icon{padding-left:32px}
-  .ui-help{display:block;font-size:11px;line-height:1.5;color:var(--color-gray-11)}
+  /* G4 (DESIGN.md §5, Campo): radio lg, fondo surface-2, borde border-strong, 38 px (44 en pantallas táctiles o
+     angostas, como los botones). Error: borde y fondo rojos más mensaje con ícono. Buscador en píldora. */
+  .ui-input{display:block;width:100%;height:38px;min-height:38px;margin:0;padding:0 12px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface-2);font-family:var(--font-inter);font-size:var(--text-base);font-weight:400;line-height:1.5;color:var(--color-text)}
+  .ui-input:hover:not(:disabled){border-color:var(--color-text-3)}::placeholder{color:var(--color-text-3);font-style:italic;opacity:1}.ui-input:disabled{background:var(--color-gray-3);color:var(--color-gray-8)}
+  .ui-input-search{border-radius:var(--radius-full);padding-left:16px}.ui-input-search.ui-input-with-icon{padding-left:38px}
+  .ui-input[aria-invalid="true"]{border-color:var(--color-tag-red);background:var(--color-tag-red-bg)}
+  .ui-input-icon{position:absolute;left:12px;top:50%;height:16px;transform:translateY(-50%);color:var(--color-text-2);pointer-events:none}.ui-input-with-icon{padding-left:36px}.ui-input-wrap:has(.ui-input-search) .ui-input-icon{left:14px}
+  .ui-help{display:block;font-size:12px;line-height:1.5;color:var(--color-text-2)}
+  /* Texto en color principal e ícono rojo, como ui/Alert: el rojo de los tags no llega a 4,5:1 sobre el degradé del fondo. */
+  .ui-field-error{display:flex;align-items:flex-start;gap:6px;font-size:12.5px;font-weight:600;line-height:1.4;color:var(--color-text)}.ui-field-error svg{flex-shrink:0;margin-top:1px;color:var(--color-tag-red)}
   .ui-checkbox-label{display:flex;align-items:center;gap:8px;margin:0;min-height:0;padding:0;border:0;background:transparent;font-size:var(--text-base);font-weight:400}
-  .ui-checkbox{appearance:auto;display:inline-block;width:16px;height:16px;min-height:16px;margin:0;padding:0;border:1px solid var(--color-gray-5);border-radius:var(--radius-sm);background:white;accent-color:var(--color-accent);font-size:var(--text-base);flex-shrink:0}
-  .ui-badge{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:var(--radius-sm);font-size:12px;font-weight:400;line-height:1.1;white-space:nowrap}
+  .ui-checkbox{appearance:auto;display:inline-block;width:18px;height:18px;min-height:18px;margin:0;padding:0;border:1px solid var(--color-border-strong);border-radius:var(--radius-sm);background:white;accent-color:var(--color-accent);font-size:var(--text-base);flex-shrink:0}
+  @media(max-width:767px),(pointer:coarse){.ui-input{height:44px;min-height:44px}.ui-checkbox{width:20px;height:20px;min-height:20px}}
+  .ui-badge{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 9px;border-radius:var(--radius-full);font-size:11.5px;font-weight:600;line-height:1.1;white-space:nowrap}
   .ui-tag-gray{color:var(--color-tag-gray);background:var(--color-tag-gray-bg)}.ui-tag-green{color:var(--color-tag-green);background:var(--color-tag-green-bg)}.ui-tag-blue{color:var(--color-tag-blue);background:var(--color-tag-blue-bg)}.ui-tag-purple{color:var(--color-tag-purple);background:var(--color-tag-purple-bg)}.ui-tag-red{color:var(--color-tag-red);background:var(--color-tag-red-bg)}.ui-tag-orange{color:var(--color-tag-orange);background:var(--color-tag-orange-bg)}.ui-tag-yellow{color:var(--color-tag-yellow);background:var(--color-tag-yellow-bg)}
   .ui-empty{color:var(--color-text-3);font-weight:400}.ui-text-cell{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ui-contact-cell{display:flex;align-items:center;gap:8px;color:var(--color-gray-11);text-decoration:none;min-width:0}.ui-contact-cell:hover{text-decoration:underline}.ui-contact-cell svg{flex-shrink:0}
