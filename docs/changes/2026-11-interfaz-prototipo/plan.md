@@ -16,8 +16,11 @@
     `LockNote`.
   - **Las pantallas mezclan dos estilos:**
     - `ui-*`;
-    - clases viejas (`.primary-button`, `.secondary-button`, `input`, `table`, `.form-panel`, `h1` en Georgia), en
-      `styles.css`, `modules.css` y `login.css`. Las usan Commerce, Procurement, Products, Treasury y `main.tsx`.
+    - clases viejas (`.primary-button`, `.secondary-button`, `.text-button`, `input`, `table`, `.form-panel`,
+      `.message`, `.error-message`), en `styles.css`, `modules.css` y `login.css`. Las usan Commerce, Procurement,
+      Products, Treasury, UserManagement y `main.tsx`. `.message` y `.error-message` aparecen también en Sales,
+      SaleTicket, DiscountSettings, ExpirySettings, Tasks y WriteOffReport. Dentro de la app, `modules.css` ya las lleva
+      a Inter y a los tokens; Georgia queda solo en el ingreso.
 - **Las 36 capturas de `07-interfaz/capturas/`** que nombra DESIGN.md no están en el repo. Para comparar se usa el
   prototipo HTML (`docs/tp1/07-interfaz/prototipo/indecia-prototipo.html`), que tiene las 21 pantallas y el selector de
   rol.
@@ -36,8 +39,10 @@
   - capturas solo del después.
 - **Tope de 1 hora por PR** (regla del carril rápido). Por eso los PR son chicos: si uno se pasa, freno y aviso con lo
   que falta.
-- **Si algo toca lógica** (un componente con estado propio, la API, datos o permisos), ese PR va por el **carril
-  normal**. Abajo lo marco donde ya se ve venir.
+- **Si algo toca lógica**, ese PR va por el **carril normal**. Abajo lo marco donde ya se ve venir.
+  - **Carril rápido:** solo se mueve el markup y el CSS. No cambian el estado, los efectos, los handlers ni las llamadas
+    a la API, aunque la pantalla tenga estado.
+  - **Carril normal:** si cambia alguno de esos, o si el componente nuevo tiene estado propio.
 - **No se quita nada que la app ya hace.** Si el prototipo no lo tiene, se mantiene con el estilo nuevo.
 - **Lo que el prototipo muestra y la app todavía no tiene** (porque depende de datos o funciones de otras fases):
   - no se agrega en estos PR;
@@ -47,7 +52,8 @@
 
 ## 3. Cómo se compara (en cada PR)
 - **El prototipo:** en el navegador del panel, con la pantalla y el rol correspondientes.
-- **La app:** `npm run dev` contra `indecia_flow_ui_dev` en `indecia-test-db`, con datos ficticios.
+- **La app:** `npm run dev` contra `indecia_flow_ui_dev` en `indecia-test-db`, con datos ficticios. La base se usa
+  solo para tener datos en las capturas; la verificación del carril rápido sigue sin MySQL.
 - **Tamaños:**
   - escritorio, 1280 × 800;
   - celular, 390 × 844 (iPhone), y 375 × 812 cuando haga falta ver el caso más angosto.
@@ -57,19 +63,20 @@
 
 ## 4. PR, en orden
 
-Horas estimadas de trabajo mío, verificación y revisión incluidas. Total aproximado: **19 h en 18 PR**, o 17,5 h en 17 PR si `Toast` (G8) queda para después.
+Horas estimadas de trabajo mío, verificación y revisión incluidas. Total aproximado: **17 h en 17 PR**. `Toast` (G8) queda diferido (decisión 3): si una pantalla lo necesita, suma
+1,5 h.
 
 ### Cambios globales (pasos 2 a 4)
 | # | PR | Qué cambia | Carril | Horas |
 |---|---|---|---|---|
 | G1 | **Barra lateral** | `tone="neutral"`: fondo `sidebar`, ítem activo en píldora `ink` con texto blanco, hover `surface-3`, títulos de sección en mayúsculas `text-3`, avatar `ink`. Prop `count` en el ítem, **solo visual**: el contador se ve si alguien le pasa un número, y en este PR nadie le pasa ninguno (ver decisión 2). Barra superior y panel del celular con el mismo estilo | Rápido | 1 |
-| G2 | **Encabezado de módulo** | `ModuleHeader` con antetítulo, título 28/700, metadato a la derecha y breadcrumb opcional. Las clases viejas `.page-heading`, `h1` y `.eyebrow` pasan de Georgia a Inter con los mismos tamaños, y `main` toma el relleno de §3.6 | Rápido | 1 |
+| G2 | **Encabezado de módulo** | `ModuleHeader` con antetítulo, título 28/700, metadato a la derecha y breadcrumb opcional. Dentro de `.ui-main`, `.page-heading h1` pasa de 20/600 a 28/700 y `.eyebrow` (hoy oculto) vuelve como antetítulo verde. `main` toma el relleno de §3.6 | Rápido | 1 |
 | G3 | **Botones** | `Button`: píldora, primario `ink` con hover `accent`, secundario blanco con `border-strong`, peligro con borde y texto rojo, alto 38 px y tamaño nuevo `lg` de 44 px. Las clases viejas `.primary-button`, `.secondary-button` y `.text-button` toman los mismos valores | Rápido | 1 |
 | G4 | **Campos y etiquetas** | `TextInput`: radio `lg`, fondo `surface-2`, borde `border-strong`, error en rojo con ícono y variante `search` en píldora. `Badge` en píldora y `Checkbox`. Las reglas viejas de `input`, `select` y `label` toman lo mismo | Rápido | 1 |
-| G5 | **Tablas y superficies** | `RecordTable`: radio de 18 px, encabezado `surface-2` sin mayúsculas, hover. `Modal` (24 px, relleno de 22 px), `SidePanel`, popups de `Dropdown` (20 px). Las clases viejas `table`, `th`, `td`, `.form-panel` (como tarjeta), `.message` y `.error-message` toman lo mismo | Rápido | 1 |
+| G5 | **Tablas y superficies** | `RecordTable`: radio de 18 px, encabezado `surface-2` sin mayúsculas, hover. `Modal` (24 px, relleno de 22 px), `SidePanel`, popups de `Dropdown` (20 px). El 18 y el 20 van como px fijos, con DESIGN.md §3.3 citado, sin tokens nuevos. Las clases viejas `table`, `th`, `td`, `.form-panel` (como tarjeta), `.message` y `.error-message` toman lo mismo | Rápido | 1 |
 | G6 | **Componentes nuevos, parte 1** | `Card`, `KpiCard` (`default` y `hero`), `LockNote` y estado vacío (ícono 28 px más título más una línea). Sin estado, con su entrada en el Playground | Rápido | 1 |
 | G7 | **Componentes nuevos, parte 2** | `AttentionList`, `CheckList` y `SegmentedControl`, controlados por el padre y sin estado propio, con Playground y tests de teclado | Rápido | 1 |
-| G8 | **`Toast`** (si lo aprobás, decisión 3) | Tiene temporizador y foco, así que es un componente con estado | Normal (chico) | 1,5 |
+| G8 | **`Toast`** (diferido, decisión 3) | Tiene temporizador y foco, así que es un componente con estado. Se hace cuando lo necesite una pantalla | Normal (chico) | (1,5) |
 
 ### Pantallas (paso 5), en el orden del TP1
 | # | PR | Qué cambia | Carril | Horas |
@@ -88,7 +95,7 @@ Horas estimadas de trabajo mío, verificación y revisión incluidas. Total apro
 ### Cierre (paso 6)
 | # | PR | Qué cambia | Carril | Horas |
 |---|---|---|---|---|
-| C1 | **Verificación y docs** | Recorrida final de las pantallas del TP1 contra DESIGN.md en escritorio y celular. Lista consolidada de diferencias entre DESIGN.md y el prototipo para que decidas. `PLAN_IMPLEMENTACION.md`. Pantallas que quedan solo con el estilo global (§7) | Rápido (solo docs y capturas) | 1,5 |
+| C1 | **Verificación y docs** | Recorrida final de las pantallas del TP1 contra DESIGN.md en escritorio y celular. Lista consolidada de diferencias entre DESIGN.md y el prototipo para que decidas. `PLAN_IMPLEMENTACION.md`. Pantallas que quedan solo con el estilo global (§7) | Rápido (solo docs y capturas) | 1 |
 
 ## 5. Lo que el prototipo muestra y la app no tiene (no entra en estos PR)
 | Del prototipo | Por qué no entra | Cuándo |
@@ -123,11 +130,11 @@ Vencimientos por categoría, Control de stock, Pérdida por mermas y Usuarios:
 ## 8. Riesgos
 - **Las clases viejas** se usan en muchas pantallas. Un cambio global puede romper una disposición que no se mira.
   - **Mitigación:** en G2 a G5, captura del después de **todas** las secciones, en escritorio y celular, no solo de
-    las del PR.
+    las del PR. Si eso hace pasar el PR de la hora, aviso y no corto la revisión.
 - **El tope de 1 hora:** Vender y Cobrar son las pantallas más cargadas (`Sales.tsx`, `features/sales/`). Si P2 o P3 no
   entran en una hora, se dividen. Por ejemplo, la revisión antes de confirmar va aparte.
 - **Contraste:** el texto blanco sobre `ink` y sobre el degradé tiene que pasar 4,5:1. Se mide en G1 y en G6.
-- **Sin cambios de API, datos ni permisos** en ningún PR, salvo G8 y la decisión 4 si las aprobás.
+- **Sin cambios de API, datos ni permisos** en ningún PR. La decisión 4 (grilla de medios de pago) va aparte, por el carril normal.
 
 ## 9. Decisiones que necesito
 1. **El plan en general:** el orden, la división y las horas.
