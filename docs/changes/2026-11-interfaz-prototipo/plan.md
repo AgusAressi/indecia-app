@@ -83,7 +83,7 @@ Horas estimadas de trabajo mío, verificación y revisión incluidas. Total apro
 |---|---|---|---|---|
 | P1 | **Inicio** | Encabezado con antetítulo y fecha. `HomeTasks` toma la forma de "Qué pide atención" (`AttentionList`, el mismo contenido y la misma carga). El panel de bienvenida pasa a `Card` y conserva "Administrar usuarios". Dueña y vendedora | Rápido | 1 |
 | P2 | **Vender, escritorio** | Buscador en píldora arriba, tabla de renglones con avisos por renglón, panel derecho con cliente y total, y el primario "Cobrar $…" | Rápido | 1 |
-| P3 | **Cobrar** | Medios de pago, efectivo con "entregó" y vuelto, resumen con "Confirmar venta", modal de cambio de precio y comprobante | Rápido | 1 |
+| P3 | **Cobrar** | Medios de pago, efectivo con "entregó" y vuelto, resumen con "Confirmar venta", modal de cambio de precio y comprobante. El modal es lógica nueva: en P3 no entra y queda pendiente de la decisión de Agus para un PR aparte, por el carril normal (ver `p3/review.md`) | Rápido | 1 |
 | P4 | **Vender, celular** | Disposición de una columna, carrito y total fijos abajo, botones de 44 a 48 px. La grilla de medios de pago 2 × 3 del prototipo cambia la forma de elegir, así que va aparte (decisión 4) | Rápido | 1 |
 | P5 | **Recibir** | Celular primero: tarjeta por producto con lote y fecha, error si falta la fecha, "costo pendiente" para la vendedora. También el escritorio | Rápido | 1 |
 | P6 | **Vencimientos de un producto** | `ProductLots`: etiquetas del producto, tabla de lotes con su estado y sus acciones, y la baja con el estilo nuevo | Rápido | 1 |
