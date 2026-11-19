@@ -209,7 +209,7 @@ export function Receiving({ session, onExpired, onPendingChange, onOpenPurchases
             {form.rows.map((row, index) => <RowCard key={row.key} row={row} index={index} today={today} withCost={withCost} errors={problems.rows[row.key] ?? {}} serverError={failedKey === row.key ? change.error : ''} onChange={patch => editRow(row.key, patch)} onRemove={() => removeRow(row.key)} />)}
           </ol></fieldset>}
         <div className="receiving-actions">
-          <Button type="submit" variant="primary" disabled={change.busy || (!change.uncertain && blocked)} aria-describedby={missing && !change.uncertain ? 'receiving-missing' : undefined}>
+          <Button type="submit" variant="primary" size="lg" disabled={change.busy || (!change.uncertain && blocked)} aria-describedby={missing && !change.uncertain ? 'receiving-missing' : undefined}>
             {change.busy ? 'Confirmando…' : change.uncertain ? 'Reintentar la misma recepción' : 'Confirmar recepción'}
           </Button>
           {missing && !change.uncertain && <p id="receiving-missing" className="receiving-missing"><Info size={14} aria-hidden="true" />{missing}</p>}
