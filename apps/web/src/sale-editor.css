@@ -67,6 +67,37 @@
   /* F1.6: casilla del ticket por email en la revisión; el correo enmascarado queda junto a la casilla. */
   .sale-ticket-email-choice { margin:12px 0 0; padding:10px 12px; border:1px solid var(--color-gray-5); border-radius:var(--radius-md); }.sale-ticket-email-choice .ui-checkbox-label { min-height:44px; display:flex; align-items:center; }.sale-ticket-email-choice .sale-hint { display:block; margin-top:2px; }
 }
+/* P4 (Vender, celular): cada renglón pasa a una tarjeta, con la etiqueta de cada dato arriba (data-label), y el total y
+   "Cobrar" quedan fijos abajo, en una barra que solo existe en el celular. El botón de la tarjeta Total se oculta ahí
+   para que haya un solo "Cobrar". Botones de 44 px y el de cobrar, de 48 px (DESIGN.md §8). */
+@layer components {
+  .sale-mobile-bar { display:none; }
+  @media(max-width:767px) {
+    .ui-main .sale-detail .sale-cart-scroll { max-height:none; overflow:visible; border:0; border-radius:0; background:transparent; box-shadow:none; }
+    .ui-main .sale-cart { min-width:0; background:transparent; }
+    .sale-cart thead { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+    .sale-cart, .sale-cart tbody, .sale-cart td { display:block; }
+    .ui-main .sale-cart tr { position:relative; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px 12px; margin:0 0 10px; padding:12px 14px; border:1px solid var(--color-border); border-radius:var(--radius-xl); background:var(--color-surface); box-shadow:var(--shadow-soft); }
+    .ui-main .sale-cart td, .ui-main .sale-cart td:first-child, .ui-main .sale-cart td:nth-child(2), .ui-main .sale-cart td:nth-child(4), .ui-main .sale-cart td:last-child { width:auto; min-width:0; max-width:none; height:auto; padding:0; border:0; }
+    .ui-main .sale-cart td[colspan] { grid-column:1/-1; }
+    .ui-main .sale-cart td.sale-line-product { grid-column:1/-1; padding-right:48px; }
+    .ui-main .sale-cart td.sale-line-product strong { font-size:14px; font-weight:600; }
+    .ui-main .sale-cart td.sale-line-remove { position:absolute; top:6px; right:6px; }
+    .sale-cart td[data-label]::before { content:attr(data-label); display:block; margin-bottom:4px; font-size:12px; font-weight:500; color:var(--color-text-2); }
+    /* En las celdas con campo, la etiqueta visible ya está en el nombre del campo: el texto generado no se lee dos veces. */
+    .sale-cart td[data-label]:has(input)::before { content:attr(data-label); content:attr(data-label) / ""; }
+    .ui-main .sale-cart tr:hover { background:var(--color-surface); }
+    /* La barra fija no tapa el control con foco al tabular (WCAG 2.4.11). */
+    .sale-editor :is(input, select, textarea, button) { scroll-margin-bottom:96px; }
+    .ui-main .sale-cart td.sale-money { text-align:left; font-size:14px; }.ui-main .sale-cart td.sale-line-amount { font-weight:600; }
+    .sale-cart input { width:100%; min-height:44px; }
+    .sale-total-card .sale-charge { display:none; }
+    /* El margen negativo es el relleno de .ui-main en el celular (modules.css: 20px 16px 24px). */
+    .sale-mobile-bar { position:sticky; bottom:0; z-index:5; display:flex; align-items:center; justify-content:space-between; gap:12px; margin:16px -16px -24px; padding:12px 16px calc(12px + env(safe-area-inset-bottom)); border-top:1px solid var(--color-border); background:var(--color-surface); box-shadow:0 -6px 20px rgb(0 0 0 / .06); }
+    .sale-mobile-total { display:flex; flex-direction:column; min-width:0; }.sale-mobile-total span { font-size:12px; color:var(--color-text-2); }.sale-mobile-total strong { font-size:20px; font-weight:700; color:var(--color-text); font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .ui-main .sale-mobile-bar .ui-button { min-height:48px; justify-content:center; }
+  }
+}
 /* G4: los campos tienen 12 px de relleno lateral; en el carrito se achica para que la cantidad ("1,250") y el
    descuento entren enteros. El descuento del pago, a 44 px en pantallas táctiles (DESIGN.md §8). */
 @layer components {
