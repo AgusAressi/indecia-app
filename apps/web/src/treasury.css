@@ -1,3 +1,42 @@
-@layer legacy {
-.treasury-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.treasury-grid label{margin-top:0}.treasury-grid input,.treasury-grid select{width:100%}.treasury-wide{grid-column:1/-1}.treasury-help{display:block;color:#687660;font-size:var(--text-md);line-height:1.7;margin:10px 0 16px}.treasury-money{white-space:nowrap;font-variant-numeric:tabular-nums}.treasury-submit{margin-top:20px}.treasury-refresh{display:flex;justify-content:flex-end;margin-bottom:18px}.treasury-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:20px 0}.treasury-summary div{padding:15px;background:#f3f6ef;border-radius:8px}.treasury-summary dt{font-size:12px;color:#687660}.treasury-summary dd{margin:7px 0 0;font-size:16px;color:#284a34;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.treasury-grid .checkbox-label{display:flex;gap:9px;align-items:center}.treasury-grid .checkbox-label input{width:auto}textarea{display:block;box-sizing:border-box;width:100%;font:inherit;padding:12px;border:1px solid #d2ddc9;border-radius:7px;resize:vertical;color:#20372b;background:#fff}textarea:focus-visible{outline:2px solid #638362;outline-offset:2px}@media(max-width:640px){.treasury-grid,.treasury-summary{grid-template-columns:minmax(0,1fr)}.treasury-wide{grid-column:auto}.treasury-refresh>.secondary-button{width:100%}.treasury-summary div{padding:12px}}
+/* P8: Caja y turnos (y Cuentas, que usa el mismo archivo). Las reglas pasan de la capa legacy a components, con los
+   tokens de theme.css. */
+@layer components {
+  .treasury-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+  .treasury-grid label { margin-top:0; }
+  .treasury-grid input, .treasury-grid select { width:100%; }
+  .treasury-wide { grid-column:1/-1; }
+  .treasury-help { display:block; color:var(--color-text-2); font-size:12.5px; line-height:1.6; margin:8px 0 16px; }
+  .treasury-money { white-space:nowrap; font-variant-numeric:tabular-nums; }
+  /* Montos a la derecha, también en su encabezado (como en las demás tablas migradas). */
+  .ui-main :is(td, th).treasury-money { text-align:right; }
+  .treasury-submit { margin-top:20px; }
+  /* "Recontar" va al lado de "Abrir turno", con aire entre los dos. */
+  .treasury-submit ~ .secondary-button { margin:20px 0 0 8px; }
+  .treasury-refresh { display:flex; justify-content:flex-end; margin-bottom:18px; }
+  /* Resumen del turno: tarjetas chicas con el número grande, como el "kv" del prototipo. */
+  .treasury-summary { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin:16px 0; }
+  .treasury-summary div { padding:12px 14px; border:1px solid var(--color-border); border-radius:var(--radius-xl); background:var(--color-surface-2); min-width:0; }
+  .treasury-summary dt { font-size:12.5px; color:var(--color-text-2); }
+  .treasury-summary dd { margin:4px 0 0; font-size:17px; font-weight:600; color:var(--color-text); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .treasury-grid .checkbox-label { display:flex; gap:9px; align-items:center; }
+  .treasury-grid .checkbox-label input { width:auto; }
+  /* Solo la disposición: colores, borde, estados inválido y deshabilitado y foco los da modules.css (G4). */
+  :where(.ui-main, .ui-module-modal) :where(textarea) { display:block; box-sizing:border-box; width:100%; resize:vertical; }
+  .treasury-difference { margin:12px 0; }
+
+  /* Indicador de etapa: Apertura · Turno abierto · Cierre. No se elige (la etapa la decide el estado del turno), así que
+     no tiene botones: la etapa actual va en ink y las otras en gris, siempre con texto. */
+  .treasury-stage { display:inline-flex; flex-wrap:wrap; gap:4px; padding:4px; border:1px solid var(--color-border); border-radius:var(--radius-full); background:var(--color-surface-3); }
+  .treasury-stage>span { display:inline-flex; align-items:center; min-height:28px; padding:0 12px; border-radius:var(--radius-full); font-size:12.5px; font-weight:600; color:var(--color-text-2); }
+  .treasury-stage>span[aria-current=step] { background:var(--color-ink); color:#fff; }
+
+  @media(max-width:640px) {
+    .treasury-grid { grid-template-columns:minmax(0,1fr); }
+    /* En el celular, el resumen en dos columnas, con el número un poco más chico. */
+    .treasury-summary { grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
+    .treasury-summary dd { font-size:15px; }
+    .treasury-wide { grid-column:auto; }
+    .treasury-refresh>.secondary-button { width:100%; }
+    .treasury-summary div { padding:12px; }
+  }
 }
