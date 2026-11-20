@@ -1,16 +1,46 @@
-@layer legacy {
-.procurement-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:25px}.procurement-tabs button[aria-pressed=true]{background:#31533b;color:#fff}.procurement-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}.procurement-wide{grid-column:1/-1}.procurement-note{font-size:var(--text-md);line-height:1.7;color:#65745b}.procurement-lines{display:grid;gap:15px}.procurement-line{padding:16px;border:1px solid #dce5d4;border-radius:8px;background:#fafcf7}.procurement-line h3{font-size:14px;margin:0 0 8px}.procurement-line-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}.procurement-total{font-size:18px;font-weight:600;margin:20px 0}.procurement-controls{display:flex;gap:10px;align-items:end;flex-wrap:wrap}.procurement-controls>div{flex:1;min-width:180px}.procurement-list-actions{display:flex;gap:5px;flex-wrap:wrap}.procurement-check{display:flex;align-items:center;gap:8px}.procurement-check input{width:20px;min-height:20px;accent-color:#31533b}.procurement-summary{display:flex;gap:20px;flex-wrap:wrap}.procurement-summary div{padding:12px 18px;border:1px solid #dce5d4;border-radius:8px}.procurement-summary dt{font-size:12px;color:#6d7e62}.procurement-summary dd{margin:8px 0 0;font-size:20px;font-weight:600}.procurement-search{display:flex;align-items:end;gap:12px}.procurement-search>div{flex:1}.procurement-panel-heading{display:flex;justify-content:space-between;align-items:center;gap:14px}.procurement-panel-heading h2{margin-bottom:0}.procurement-panel-heading button{flex-shrink:0}.procurement-payment-input{min-width:130px}.procurement-state{font-size:12px;font-weight:600}.procurement-error{scroll-margin-top:20px}@media(max-width:760px){.procurement-grid,.procurement-line-grid{grid-template-columns:1fr}.procurement-wide{grid-column:auto}.procurement-search{flex-wrap:wrap}.procurement-search>div{flex-basis:100%}.procurement-panel-heading{align-items:flex-start}.procurement-summary{gap:8px}.procurement-summary div{flex:1}.procurement-tabs .secondary-button{padding:10px 12px;font-size:12px}.procurement-controls>div{min-width:140px}}
-
-@media(max-width:640px){.sidebar nav{flex-wrap:wrap}}
-}
+/* P7: las reglas de Compras y de Gastos y pagos pasan de la capa legacy a components, con los tokens de theme.css. */
 @layer components {
+  /* Pestañas como selector en píldora (el "Rol" del prototipo): fondo surface-3 y la elegida en ink. Siguen siendo
+     botones con aria-pressed; no cambia cómo se eligen. */
+  .ui-main .procurement-tabs { display:inline-flex; flex-wrap:wrap; gap:4px; align-self:flex-start; margin:24px 0 0; padding:4px; border:1px solid var(--color-border); border-radius:var(--radius-full); background:var(--color-surface-3); }
+  .ui-main .procurement-tabs button.secondary-button { min-height:36px; padding:0 16px; border:0; border-radius:var(--radius-full); background:transparent; color:var(--color-text-2); font-size:13px; font-weight:600; box-shadow:none; }
+  .ui-main .procurement-tabs button.secondary-button:hover:not(:disabled):not([aria-pressed=true]) { background:var(--color-surface); color:var(--color-text); }
+  .ui-main .procurement-tabs button.secondary-button[aria-pressed=true] { background:var(--color-ink); color:#fff; }
+  .procurement-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 20px; }
+  .procurement-wide { grid-column:1/-1; }
+  /* Mismo tamaño que las notas de los demás módulos (modules.css), con el color de texto secundario nuevo. */
+  .procurement-note { font-size:12px; line-height:1.5; color:var(--color-text-2); }
+  .procurement-lines { display:grid; gap:12px; }
+  .procurement-line { padding:14px 16px; border:1px solid var(--color-border); border-radius:var(--radius-xl); background:var(--color-surface-2); }
+  .ui-main .procurement-line h3 { font-size:13.5px; font-weight:600; margin:0 0 8px; }
+  .procurement-line-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 16px; }
+  .procurement-total { font-size:18px; font-weight:700; margin:20px 0; font-variant-numeric:tabular-nums; }
+  .procurement-list-actions { display:flex; gap:5px; flex-wrap:wrap; }
+  .procurement-check { display:flex; align-items:center; gap:8px; }
+  .procurement-check input { width:20px; min-height:20px; accent-color:var(--color-ink); }
+  .procurement-search { display:flex; align-items:end; gap:12px; }
+  .procurement-search>div { flex:1; }
+  .procurement-payment-input { min-width:130px; }
+  .procurement-error { scroll-margin-top:20px; }
+  /* Pantalla táctil más ancha que un celular: las pestañas también miden 44 px (DESIGN.md §8). */
+  @media(pointer:coarse) { .ui-main .procurement-tabs button.secondary-button { min-height:44px; } }
+  @media(max-width:760px) {
+    .procurement-grid, .procurement-line-grid { grid-template-columns:1fr; }
+    .procurement-wide { grid-column:auto; }
+    .procurement-search { flex-wrap:wrap; }
+    .procurement-search>div { flex-basis:100%; }
+    /* En el celular, 2 columnas: las 4 pestañas de Compras (o 3 de Gastos) no entran en una fila. */
+    .ui-main .procurement-tabs { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); border-radius:var(--radius-xl); }
+    .ui-main .procurement-tabs button.secondary-button { min-height:44px; padding:0 12px; border-radius:var(--radius-lg); }
+  }
+
   /* F2.2 · Recepciones: costo pendiente por recepción y por renglón, filtro y carga del costo. */
   .procurement-receipt-reference { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-weight:500; }
   .procurement-pending-tag { display:inline-flex; align-items:center; gap:4px; }
-  .procurement-receipt-lines { list-style:none; margin:6px 0 0; padding:0; display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--color-gray-11); }
+  .procurement-receipt-lines { list-style:none; margin:6px 0 0; padding:0; display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--color-text-2); }
   .procurement-receipt-lines li { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
   .procurement-line-cost { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; }
-  .procurement-pending-filter { margin:0 0 12px; font-size:var(--text-base); color:var(--color-gray-12); cursor:pointer; }
+  .procurement-pending-filter { margin:0 0 12px; font-size:var(--text-base); color:var(--color-text); cursor:pointer; }
   .procurement-cost-form>fieldset { display:flex; flex-direction:column; gap:16px; min-width:0; margin:0; padding:0; border:0; }
   .procurement-cost-form .procurement-note { margin:0 0 16px; }
   @media(max-width:640px),(pointer:coarse) {
