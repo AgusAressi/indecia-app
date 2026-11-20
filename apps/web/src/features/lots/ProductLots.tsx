@@ -71,18 +71,18 @@ export function ProductLotsModal({ product, onClose, onExpired, writeOff, onStoc
       {loading ? <p className="lots-state" role="status">Cargando lotes…</p>
         : error ? <Alert tone="danger" title="No se pudieron cargar los lotes" actions={<Button onClick={reload}><RefreshCw size={16} aria-hidden="true" />Reintentar</Button>}><p>{error}</p></Alert>
         : rows.length === 0 ? <p className="lots-state lots-empty"><PackageX size={18} aria-hidden="true" />{lotsEmptyText(lots?.length ?? 0, showAll)}</p>
-        : <div className="table-scroll lots-scroll" tabIndex={0} aria-label="Tabla de lotes, se desplaza horizontalmente"><table className="lots-table"><caption className="sr-only">Lotes de {product.name}</caption>
-          <thead><tr>{LOT_COLUMNS.map(column => <th key={column} scope="col">{column}</th>)}{writeOff && <th scope="col">Acción</th>}</tr></thead>
-          <tbody>{rows.map(row => <tr key={row.id}>
-            <td className={row.codeKind === 'supplier' || row.codeKind === 'internal' ? 'lots-code' : 'lots-code lots-code-muted'}>{row.code}</td>
-            <td className="lots-nowrap">{row.expires}</td>
-            <td className="lots-nowrap">{row.received}</td>
-            <td className="lots-number">{row.balance}</td>
-            <td><Tag {...STATE_TAGS[row.state]}>{row.stateLabel}</Tag></td>
-            <td><Tag {...DATE_TAGS[row.dateStatus]}>{row.dateLabel}</Tag></td>
-            {writeOff && <td>{(() => {
+        : <div className="table-scroll lots-scroll" tabIndex={0} aria-label="Tabla de lotes">{/* P6: roles explícitos porque en el celular la tabla se muestra como tarjetas (display:block) y VoiceOver puede dejar de anunciarla como tabla. */}<table className="lots-table" role="table"><caption className="sr-only">Lotes de {product.name}</caption>
+          <thead role="rowgroup"><tr role="row">{LOT_COLUMNS.map(column => <th key={column} scope="col" role="columnheader">{column}</th>)}{writeOff && <th scope="col" role="columnheader">Acción</th>}</tr></thead>
+          <tbody role="rowgroup">{rows.map(row => <tr key={row.id} role="row">
+            <td role="cell" data-label={LOT_COLUMNS[0]} className={row.codeKind === 'supplier' || row.codeKind === 'internal' ? 'lots-code' : 'lots-code lots-code-muted'}>{row.code}</td>
+            <td role="cell" data-label={LOT_COLUMNS[1]} className="lots-nowrap">{row.expires}</td>
+            <td role="cell" data-label={LOT_COLUMNS[2]} className="lots-nowrap">{row.received}</td>
+            <td role="cell" data-label={LOT_COLUMNS[3]} className="lots-number">{row.balance}</td>
+            <td role="cell" data-label={LOT_COLUMNS[4]}><Tag {...STATE_TAGS[row.state]}>{row.stateLabel}</Tag></td>
+            <td role="cell" data-label={LOT_COLUMNS[5]}><Tag {...DATE_TAGS[row.dateStatus]}>{row.dateLabel}</Tag></td>
+            {writeOff && <td role="cell" className="lots-action">{(() => {
               const lot = writableLot(row.id);
-              return lot && <Button id={`lot-writeoff-${row.id}`} aria-label={`Dar de baja el lote ${row.code}`} onClick={() => { lastLot.current = row.id; setNotice(''); setWriting({ id: row.id, code: row.code, productName: product.name, balance: lot.balance, unit: product.unit, expires: row.expires }); }}><PackageMinus size={16} aria-hidden="true" />Dar de baja</Button>;
+              return lot && <Button variant="danger" id={`lot-writeoff-${row.id}`} aria-label={`Dar de baja el lote ${row.code}`} onClick={() => { lastLot.current = row.id; setNotice(''); setWriting({ id: row.id, code: row.code, productName: product.name, balance: lot.balance, unit: product.unit, expires: row.expires }); }}><PackageMinus size={16} aria-hidden="true" />Dar de baja</Button>;
             })()}</td>}
           </tr>)}</tbody></table></div>}
       {lots && lots.length >= 200 && <p className="lots-cap">Se muestran los 200 lotes más nuevos.</p>}

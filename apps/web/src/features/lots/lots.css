@@ -1,28 +1,50 @@
 @layer components {
   /* F2.3 · Stock por lote (modal de Productos), lotes descontados en el detalle de la venta y avisos del FEFO en la venta.
      Tokens de theme.css; solo tema claro. */
-  .lots-help { margin:0 0 12px; font-size:12.5px; line-height:1.6; color:var(--color-gray-11); }
+  .lots-help { margin:0 0 12px; font-size:12.5px; line-height:1.6; color:var(--color-text-2); }
   .lots-toolbar { margin:0 0 12px; }
   /* Objetivo táctil de 44 px para el interruptor (DESIGN.md §8). */
   .lots-toolbar .ui-checkbox-label { min-height:44px; }
-  .lots-state { display:flex; align-items:center; gap:8px; margin:16px 0; color:var(--color-gray-11); }
-  .lots-empty { padding:16px; border:1px dashed var(--color-gray-5); border-radius:var(--radius-md, 8px); }
-  .lots-empty svg { flex-shrink:0; }
+  .lots-state { display:flex; align-items:center; gap:8px; margin:16px 0; color:var(--color-text-2); }
+  /* P6: el estado vacío como el de EmptyState (superficie gris, borde punteado, radio xl). */
+  .lots-empty { padding:16px; border:1px dashed var(--color-border-strong); border-radius:var(--radius-xl); background:var(--color-surface-2); }
+  .lots-empty svg { flex-shrink:0; color:var(--color-accent); }
   .lots-scroll:focus-visible { outline:2px solid var(--color-accent); outline-offset:2px; }
+  /* P6: la tabla de lotes con el marco de las tablas del prototipo (borde y radio xl), también dentro del diálogo. */
+  .ui-main .lots-scroll, .lots-modal .lots-scroll { position:relative; border:1px solid var(--color-border); border-radius:var(--radius-xl); background:var(--color-surface); }
   .lots-table { min-width:640px; }
   .lots-table td { vertical-align:middle; }
   .lots-code { font-family:"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12.5px; white-space:nowrap; }
-  .lots-code-muted { font-family:var(--font-inter); font-weight:400; color:var(--color-gray-11); }
+  .lots-code-muted { font-family:var(--font-inter); font-weight:400; color:var(--color-text-2); }
   .lots-nowrap { white-space:nowrap; }
   .lots-number { white-space:nowrap; font-variant-numeric:tabular-nums; text-align:right; }
   .lots-table th:nth-child(4) { text-align:right; }
   .lots-tag { display:inline-flex; align-items:center; gap:4px; }
   .lots-tag svg { flex-shrink:0; }
-  .lots-cap { margin:8px 0 0; font-size:12px; color:var(--color-gray-11); }
+  .lots-cap { margin:8px 0 0; font-size:12px; color:var(--color-text-2); }
+
+  /* P6 · En el celular, cada lote es una tarjeta: el código arriba y "Dar de baja" a la derecha; vence, recibido, saldo y
+     los dos estados en dos columnas, con su etiqueta (data-label). La vendedora da de baja desde el celular. */
+  @media(max-width:767px) {
+    .lots-modal .lots-scroll { overflow:visible; border:0; border-radius:0; background:transparent; }
+    .lots-modal .lots-table { min-width:0; background:transparent; }
+    .lots-modal .lots-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+    .lots-modal .lots-table, .lots-modal .lots-table tbody, .lots-modal .lots-table td { display:block; }
+    .lots-modal .lots-table tr { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px 12px; margin:0 0 10px; padding:12px 14px; border:1px solid var(--color-border); border-radius:var(--radius-xl); background:var(--color-surface); box-shadow:var(--shadow-soft); }
+    .lots-modal .lots-table tr:hover { background:var(--color-surface); }
+    .lots-modal .lots-table td { height:auto; padding:0; border:0; min-width:0; text-align:left; }
+    .lots-modal .lots-table td.lots-code { grid-column:1; font-size:14px; font-weight:600; }
+    .lots-modal .lots-table td.lots-action { grid-column:2; grid-row:1; justify-self:end; }
+    .lots-modal .lots-table td.lots-action:empty { display:none; }
+    /* Sin "Dar de baja" (lote agotado o sin permiso), el código ocupa toda la primera fila y las tarjetas no cambian de forma. */
+    .lots-modal .lots-table tr:not(:has(td.lots-action:not(:empty))) td.lots-code { grid-column:1 / -1; }
+    .lots-modal .lots-table td[data-label]:not(.lots-code)::before { content:attr(data-label); content:attr(data-label) / ""; display:block; margin-bottom:2px; font-size:12px; font-weight:500; color:var(--color-text-2); }
+    .lots-modal .lots-table td.lots-code::before { content:attr(data-label) " "; content:attr(data-label) " " / ""; font-family:var(--font-inter); font-size:12px; font-weight:500; color:var(--color-text-2); }
+  }
 
   /* Detalle de la venta: debajo del producto, la lista de lotes de los que salió. */
   .sale-lots { list-style:none; margin:6px 0 0; padding:0; display:flex; flex-direction:column; gap:4px; font-weight:400; }
-  .sale-lots li { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:12.5px; line-height:1.5; color:var(--color-gray-11); }
+  .sale-lots li { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:12.5px; line-height:1.5; color:var(--color-text-2); }
 
   /* Vista previa de la venta: aviso por renglón con ícono y texto; no bloquea. */
   .lot-note { display:flex; align-items:flex-start; gap:6px; font-weight:400; }

@@ -24,18 +24,18 @@
   .stock-hint { display:flex; align-items:flex-start; gap:4px; margin-top:2px; font-size:12.5px; font-weight:400; color:var(--color-text-2); }
   .stock-hint svg { flex-shrink:0; margin-top:2px; }
 
-  /* Formularios (baja y conteo) */
+  /* Formularios (baja y conteo). P6: el resumen con borde y radio lg, y los motivos como píldoras, como el prototipo. */
   .stock-form { display:flex; flex-direction:column; gap:14px; }
   .stock-form-title { margin:0; font-size:15px; font-weight:600; }
   .stock-form-title:focus { outline:none; }
-  .stock-summary { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px 16px; margin:0; padding:12px; border-radius:var(--radius-md); background:var(--color-surface-2); font-size:var(--text-md); }
+  .stock-summary { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px 16px; margin:0; padding:12px 14px; border:1px solid var(--color-border); border-radius:var(--radius-lg); background:var(--color-surface-2); font-size:var(--text-md); }
   .stock-summary div { min-width:0; }
   .stock-summary dt { color:var(--color-text-2); }
   .stock-summary dd { margin:0; font-weight:500; overflow-wrap:anywhere; }
   .stock-summary-strong { background:var(--color-accent-soft); }
   .stock-radios { display:flex; flex-wrap:wrap; gap:8px 16px; margin:0; padding:0; border:0; }
   .stock-radios legend { margin-bottom:6px; padding:0; }
-  .stock-radio { display:inline-flex; align-items:center; gap:8px; margin:0; min-height:44px; padding:0 14px; border:1px solid var(--color-border-strong); border-radius:var(--radius-md); background:var(--color-surface); font-weight:500; cursor:pointer; }
+  .stock-radio { display:inline-flex; align-items:center; gap:8px; margin:0; min-height:44px; padding:0 16px 0 12px; border:1px solid var(--color-border-strong); border-radius:var(--radius-full); background:var(--color-surface); font-weight:500; cursor:pointer; }
   .stock-radio:has(input:checked) { border-color:var(--color-ink); background:var(--color-accent-soft); }
   .stock-radio:has(input:focus-visible) { box-shadow:var(--ring); }
   .stock-radio input { width:18px; height:18px; min-height:18px; margin:0; accent-color:var(--color-ink); }
