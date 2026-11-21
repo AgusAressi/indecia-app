@@ -45,4 +45,23 @@
     .products-pagination>span { font-size:11px; }
     .ui-main .ui-data-panel.products-panel { padding:14px; }
   }
+
+  /* Productos en el celular (PR B, 21/11/2026): cada producto pasa a una tarjeta, como los renglones de Vender (P4) y los
+     lotes (P6). El nombre arriba, el menú "…" en la esquina y los datos de a dos, con su etiqueta (data-label). La tabla
+     declara sus roles (Products.tsx) para que con display:block siga anunciándose como tabla. */
+  @media(max-width:767px) {
+    .ui-main .products-panel .table-scroll { position:relative; overflow:visible; border:0; border-radius:0; background:transparent; box-shadow:none; }
+    .ui-main .products-table { min-width:0; background:transparent; }
+    .products-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+    .products-table, .products-table tbody, .products-table td { display:block; }
+    .ui-main .products-table tr { position:relative; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px 12px; margin:0 0 10px; padding:12px 14px; border:1px solid var(--color-border); border-radius:var(--radius-xl); background:var(--color-surface); }
+    .ui-main .products-table tr:hover { background:var(--color-surface); }
+    .ui-main .products-table td, .ui-main .products-table td.products-name, .ui-main .products-table td.products-barcodes { width:auto; height:auto; min-width:0; max-width:none; padding:0; border:0; }
+    .ui-main .products-table td.products-name { grid-column:1/-1; padding-right:48px; }
+    .ui-main .products-table td.products-name strong { font-size:14px; font-weight:600; }
+    .ui-main .products-table :is(td, th).products-number { text-align:left; white-space:normal; }
+    .ui-main .products-table td.products-actions { position:absolute; top:6px; right:6px; width:auto; }
+    .products-table td[data-label]::before { content:attr(data-label); content:attr(data-label) / ""; display:block; margin-bottom:4px; font-size:12px; font-weight:500; color:var(--color-text-2); }
+    .products-table .products-expiry { min-width:0; }
+  }
 }
