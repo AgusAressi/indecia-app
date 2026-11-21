@@ -249,13 +249,26 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
     {(!context.shift || context.error || !context.accounts.length) && <ContextStatus context={context} disabled={locked} />}
     {error && <p className="error-message" role="alert">{error}</p>}{notice && <p className="message" role="status">{notice}</p>}
 
+    {/* Disposición de Loguisoft (Agus, 21/11/2026): a la izquierda, datos generales arriba y carga de productos abajo; a la
+       derecha, el detalle con el total abajo. En escritorio todo entra en la pantalla y el detalle tiene scroll propio. */}
     <div className="sale-editor-grid">
-      <div className="sale-editor-main">
-        <form className="sale-search" onSubmit={event => void scanProduct(event)}><div><label htmlFor="sale-product-search">Producto</label><input ref={scanner} id="sale-product-search" value={productSearch} onChange={event => setProductSearch(event.target.value)} maxLength={100} autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={locked} placeholder="Escaneá con el lector o escribí el nombre o el código" aria-describedby="sale-product-search-help" required /></div><Button type="submit" disabled={locked || !productSearch.trim()} aria-label="Agregar código exacto"><Plus size={16} aria-hidden="true" />Agregar</Button></form>
-        <p id="sale-product-search-help" className="sale-hint">Con 3 letras aparecen las coincidencias. Un código exacto se agrega con Enter. Para granel se pide el peso.</p>
-        <div aria-live="polite">{suggestions.loading && <p className="sale-hint">Buscando productos…</p>}{suggestions.error && <p className="error-message" role="alert">{suggestions.error}</p>}{suggestions.searched && !products.length && <p className="sale-hint">No encontramos productos.</p>}</div>
-        {!!products.length && <ul className="sale-product-results" aria-label="Productos encontrados">{products.map(product => <li key={product.id}><div><strong>{product.name}</strong><small>Código {product.code} · {product.unit === 'KG' ? 'Granel (kg)' : product.unit === 'UNIT' ? 'Unidad' : 'Modalidad pendiente'}</small><small>{money(product.price)}{product.unit === 'KG' ? ' por kg' : ' por unidad'}{product.active === false ? ' · Inactivo' : ''}</small></div><Button size="sm" disabled={locked || !canSellProduct(product)} onClick={() => add(product)} aria-label={`Agregar ${product.name}`}><Plus size={14} aria-hidden="true" />Agregar</Button></li>)}</ul>}
-        <section className="sale-detail" aria-labelledby="sale-detail-title">
+      <div className="sale-editor-side">
+        <Card title="Datos generales" as="section" className="sale-customer-card sale-general-card">
+          <div className="sale-general-grid">
+            <CustomerPicker selected={customer} onChange={customerChanged} disabled={locked} onError={fail} embedded />
+            <div className="sale-condition"><span>Condición de venta</span><strong>{customer?.creditEnabled ? 'Contado o cuenta corriente' : 'Contado'}</strong><small>{customer?.creditEnabled ? 'El saldo pendiente se determina al revisar el cobro.' : 'La venta debe quedar completamente pagada.'}</small></div>
+            <div className="sale-date-fields"><div><label htmlFor="sale-date">Fecha del comprobante</label><input id="sale-date" type="date" min={dateRange.min} max={dateRange.max} value={saleDate} disabled={locked} required aria-describedby="sale-date-help" onChange={event => { change(true); setSaleDate(event.target.value); }} /><small id="sale-date-help" className="commerce-note">{seller ? 'Hoy, o ayer con motivo.' : 'Hasta hoy; una fecha anterior pide motivo.'} La venta queda en el turno actual.</small></div>{dateReasonNeeded && <div className="sale-reason"><label htmlFor="sale-date-reason">Motivo de la fecha</label><input id="sale-date-reason" value={dateReason} required minLength={3} maxLength={255} disabled={locked} aria-invalid={!validReason(dateReason) || undefined} aria-describedby="sale-date-reason-help" onChange={event => { change(true); setDateReason(event.target.value); }} /><small id="sale-date-reason-help" className="sale-rule-note">Queda registrado con la venta. No escribas datos del cliente ni de salud.</small></div>}</div>
+          </div>
+        </Card>
+        <Card title="Carga de productos" as="section" className="sale-load-card">
+          <form className="sale-search" onSubmit={event => void scanProduct(event)}><div><label htmlFor="sale-product-search">Producto</label><input ref={scanner} id="sale-product-search" value={productSearch} onChange={event => setProductSearch(event.target.value)} maxLength={100} autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={locked} placeholder="Escaneá con el lector o escribí el nombre o el código" aria-describedby="sale-product-search-help" required /></div><Button type="submit" disabled={locked || !productSearch.trim()} aria-label="Agregar código exacto"><Plus size={16} aria-hidden="true" />Agregar</Button></form>
+          <p id="sale-product-search-help" className="sale-hint">Con 3 letras aparecen las coincidencias. Un código exacto se agrega con Enter. Para granel se pide el peso.</p>
+          <div aria-live="polite">{suggestions.loading && <p className="sale-hint">Buscando productos…</p>}{suggestions.error && <p className="error-message" role="alert">{suggestions.error}</p>}{suggestions.searched && !products.length && <p className="sale-hint">No encontramos productos.</p>}</div>
+          {!!products.length && <ul className="sale-product-results" aria-label="Productos encontrados">{products.map(product => <li key={product.id}><div><strong>{product.name}</strong><small>Código {product.code} · {product.unit === 'KG' ? 'Granel (kg)' : product.unit === 'UNIT' ? 'Unidad' : 'Modalidad pendiente'}</small><small>{money(product.price)}{product.unit === 'KG' ? ' por kg' : ' por unidad'}{product.active === false ? ' · Inactivo' : ''}</small></div><Button size="sm" disabled={locked || !canSellProduct(product)} onClick={() => add(product)} aria-label={`Agregar ${product.name}`}><Plus size={14} aria-hidden="true" />Agregar</Button></li>)}</ul>}
+          <p className="sale-hint">El lote se descuenta solo (FEFO) y las advertencias no bloquean la venta. Se usa el mayor descuento elegible, sin acumular. Por unidad, cantidades enteras; granel admite hasta tres decimales.</p>
+        </Card>
+      </div>
+      <section className="sale-editor-main sale-detail" aria-labelledby="sale-detail-title">
           <header className="sale-detail-heading"><h2 id="sale-detail-title">Detalle de la venta</h2><span className="sale-line-count">{lines.length} {lines.length === 1 ? 'producto' : 'productos'}</span></header>
           <form onSubmit={event => void quote(event)} className="sale-detail-form">
             <div className="sale-cart-scroll table-scroll"><table className="sale-cart" role="table"><caption className="sr-only">Productos de la venta</caption><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Producto</th><th scope="col" role="columnheader">Cantidad</th><th scope="col" role="columnheader">Precio unitario</th><th scope="col" role="columnheader">Desc. %</th><th scope="col" role="columnheader">Importe</th><th scope="col" role="columnheader"><span className="sr-only">Quitar</span></th></tr></thead><tbody role="rowgroup">
@@ -264,20 +277,10 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
                 return <tr key={line.product.id} role="row"><td className="sale-line-product" role="cell"><strong>{line.product.name}</strong><small>{line.product.code} · {line.product.unit === 'KG' ? 'Granel (kg)' : 'Unidad'}</small><StockNotes line={priced} negativeText={after => `Stock posterior: ${after}. Permitido en esta etapa.`} /></td><td data-label="Cantidad" role="cell"><label className="sr-only" htmlFor={`quantity-${line.product.id}`}>Cantidad de {line.product.name}</label><input id={`quantity-${line.product.id}`} inputMode="decimal" required pattern={line.product.unit === 'KG' ? '[0-9]+([.,][0-9]{1,3})?' : '[0-9]+'} value={line.quantity} disabled={locked} onChange={event => updateLine(line.product.id, { quantity: event.target.value })} maxLength={18} /></td><td className="sale-money" data-label="Precio unitario" role="cell">{money(priced?.unitPrice ?? line.product.price)}</td><td data-label="Desc. %" role="cell"><label className="sr-only" htmlFor={`discount-${line.product.id}`}>Porcentaje de descuento de {line.product.name}</label><input id={`discount-${line.product.id}`} inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,6})?" value={line.discount} disabled={locked} onChange={event => updateLine(line.product.id, { discount: event.target.value })} maxLength={10} /></td><td className="sale-money sale-line-amount" data-label="Importe" role="cell">{priced ? money(displayCents(priced.netAmount)) : '—'}</td><td className="sale-line-remove" role="cell"><Button size="sm" variant="tertiary" disabled={locked} onClick={() => { change(true); setLines(previous => previous.filter(item => item.product.id !== line.product.id)); }} aria-label={`Quitar ${line.product.name}`}><Trash2 size={15} aria-hidden="true" /></Button></td></tr>;
               })}
             </tbody></table></div>
-            <p className="sale-hint">El lote se descuenta solo (FEFO) y las advertencias no bloquean la venta. Se usa el mayor descuento elegible, sin acumular. Por unidad, cantidades enteras; granel admite hasta tres decimales.</p>
             {manualDiscount && <DiscountReasonField id="sale-discount-reason" value={discountReason} onChange={value => { change(true); setDiscountReason(value); }} disabled={locked} seller={seller} />}
           </form>
-        </section>
-      </div>
-      <div className="sale-editor-side">
-        <Card title="Cliente" as="section" className="sale-customer-card">
-          <CustomerPicker selected={customer} onChange={customerChanged} disabled={locked} onError={fail} embedded />
-          <div className="sale-condition"><span>Condición disponible</span><strong>{customer?.creditEnabled ? 'Contado o cuenta corriente' : 'Contado'}</strong><small>{customer?.creditEnabled ? 'El saldo pendiente se determina al revisar el cobro.' : 'La venta debe quedar completamente pagada.'}</small></div>
-        </Card>
-        <Card title="Fecha del comprobante" as="section" className="sale-date-card">
-          <div className="sale-date-fields"><div><label htmlFor="sale-date" className="sr-only">Fecha del comprobante</label><input id="sale-date" type="date" min={dateRange.min} max={dateRange.max} value={saleDate} disabled={locked} required aria-describedby="sale-date-help" onChange={event => { change(true); setSaleDate(event.target.value); }} /><small id="sale-date-help" className="commerce-note">{seller ? 'Hoy, o ayer con motivo.' : 'Hasta hoy; una fecha anterior pide motivo.'} La venta queda en el turno actual.</small></div>{dateReasonNeeded && <div className="sale-reason"><label htmlFor="sale-date-reason">Motivo de la fecha</label><input id="sale-date-reason" value={dateReason} required minLength={3} maxLength={255} disabled={locked} aria-invalid={!validReason(dateReason) || undefined} aria-describedby="sale-date-reason-help" onChange={event => { change(true); setDateReason(event.target.value); }} /><small id="sale-date-reason-help" className="sale-rule-note">Queda registrado con la venta. No escribas datos del cliente ni de salud.</small></div>}</div>
-        </Card>
-        <Card title="Total" as="section" className="sale-total-card">
+        <div className="sale-total-card">
+          <h3 className="sr-only">Total</h3>
           {lines.length > 0 && missing.map(text => <SaleNote key={text} kind="blocking">{text}</SaleNote>)}
           {preview.loading && <p className="sale-hint" role="status">Calculando importes…</p>}
           {preview.error && <p className="error-message" role="alert">{preview.error}</p>}
@@ -286,8 +289,8 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
           {preview.data && <SaleNote>{paymentRuleText(preview.data, { live: true, today: saleDate === today, onAccount: onAccountMode(payments, !!customer?.creditEnabled) })}</SaleNote>}
           <Button variant="primary" size="lg" className="sale-charge" disabled={chargeDisabled} onClick={openPayment}><CreditCard size={16} aria-hidden="true" />{chargeLabel}</Button>
           <p className="sale-hint sale-charge-hint">Importes calculados por el sistema. Revisá el cobro antes de confirmar.</p>
-        </Card>
-      </div>
+        </div>
+      </section>
     </div>
     <div className="sale-mobile-bar" role="region" aria-label="Total y cobro"><div className="sale-mobile-total"><span>Total</span><strong>{displayedQuote ? money(displayedQuote.total) : lines.length ? '—' : money('0')}</strong></div><Button variant="primary" size="lg" disabled={chargeDisabled} onClick={openPayment}><CreditCard size={16} aria-hidden="true" />{chargeLabel}</Button></div>
     <Modal open={weightProduct !== null} title="Ingresar peso" width={440} preventClose={locked} onClose={() => { if (!locked) setWeightProduct(null); }}>
