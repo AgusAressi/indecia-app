@@ -142,7 +142,7 @@ Para cada uno: cómo se ve y **qué cambia en `src/ui/`**.
 | **Lista para tildar** | Filas con casilla 20 px (`accent-color: accent`), título, detalle y cantidad a la derecha; tachado al tildar. | Nuevo `CheckList` (pedidos, tareas). |
 | **Calendario de vencimientos** | Grilla de 7 columnas desde el lunes; celdas `--radius-md` (12 px) `surface-2`; hoy con borde `ink` y fondo `accent-soft`; puntos de 6 px: rojo = vencimiento corto, amarillo = normal, azul = congelado; leyenda con los mismos puntos. | Nuevo `ExpiryCalendar`. |
 | **Gráfico de barras** | Barras `accent-soft` con borde `accent`; la del día en `ink`; grilla `border`; ejes en `text-2`. Título y nota debajo ("ventas por fecha de venta, no por cobro"). | Nuevo `BarChart` simple (SVG). |
-| **Estado vacío** | Ícono verde 28 px + título + una línea de qué va a aparecer y cuándo. | `ui-empty`: ajustar textos y tamaño de ícono. |
+| **Estado vacío** | Ícono verde 28 px + título + una línea de qué va a aparecer y cuándo. | `ui-empty-state` (G6; `ui-empty` queda para "Sin dato"): ajustar textos y tamaño de ícono. |
 | **Celular: escáner** | Área oscura con marco y línea roja; botón primario "Escanear producto" de 48 px. | Nuevo (TP2: cámara real). |
 | **Celular: cantidad** | Stepper píldora con botones de 40 px. | Nuevo `Stepper`. |
 | **Celular: medios de pago** | Grilla 2 × 3 de botones de 56 px con subtítulo (Efectivo · calcula el vuelto, Transferencia · Mercado Pago, Débito/Crédito/QR · Payway, Más opciones). | Nuevo. |
@@ -156,7 +156,7 @@ Para cada uno: cómo se ve y **qué cambia en `src/ui/`**.
 | **Vender** | Buscador/lector arriba; tabla de renglones con avisos por renglón; a la derecha cliente (botón "Preferencias del cliente" con punto) y total con redondeo; botón primario "Cobrar $…". | `02-…`, `02b-…` |
 | **Cobrar** | Tabla de medios; efectivo con "entregó" y vuelto; avisos; resumen con "Confirmar venta". Si cambió un precio: modal de revisión. | `03-…`, `03b-…`, `03c-…` |
 | **Celular: vender / consultar precio** | Pestañas píldora; escáner; carrito con stepper; cobrar en 3 toques. | `04-…` |
-| **Celular: recibir** | Proveedor, sugerencia de vincular pedido, tarjeta por producto con lote y fecha, error si falta la fecha, "costo pendiente" para la vendedora. | `05-…` |
+| **Celular: recibir** | Proveedor, sugerencia de vincular pedido, tarjeta por producto con lote y fecha, error si falta la fecha. Sin "costo pendiente" para la vendedora (Agus, 19/11/2026, al cerrar P5: lo mantiene como lo dejó F2.2). | `05-…` |
 | **Compras** | Tarjeta por proveedor con estado (llega al mínimo / no llega / programado); pedido como lista para tildar o texto para copiar. | `06-…` |
 | **Vencimientos de un producto** | Etiquetas del producto; tabla de lotes con estado y acciones; tarjeta de promoción sugerida. | `07-…` |
 | **Caja** | Selector Apertura / Cierre; tabla de efectivo esperado; contado; diferencia con motivo. | `08-…` |
