@@ -1,5 +1,48 @@
-@layer legacy {
-.products-search{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:16px}.products-search>div{flex:1;min-width:220px}.products-search label{margin-top:0}.products-search>.primary-button{margin-bottom:1px}.products-help,.products-state{font-size:var(--text-md);color:#687660;line-height:1.7;margin:16px 0 24px}.products-count{font-size:12px;color:#687660;margin:0 0 12px}.products-panel .section-heading{flex-wrap:wrap}.products-table{min-width:1080px}.products-table td{overflow-wrap:break-word}.products-code{white-space:nowrap}.products-name{min-width:210px;max-width:320px}.products-barcodes{min-width:145px;max-width:220px}.products-barcodes>span{display:block}.products-number{white-space:nowrap;font-variant-numeric:tabular-nums}.products-missing{color:var(--color-text-3)}.products-unit{display:inline-block;font-size:11px;white-space:nowrap;padding:4px 7px;border-radius:5px;background:#edf1e9;color:#476149}.products-unit.pending{background:#f7f0df;color:#7a642d}.products-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:22px}.products-pagination>span{font-size:12px;color:#687660}.products-edit{margin-top:28px;max-width:680px}.products-edit h2{overflow-wrap:anywhere}.products-edit-help{display:block;font-size:12px;color:#71806c;line-height:1.6;margin-top:9px}@media(max-width:640px){.products-search{gap:12px}.products-search>div{width:100%;min-width:0;flex-basis:100%}.products-search>.primary-button{width:100%}.products-pagination{gap:7px}.products-pagination .secondary-button{padding:10px 11px;font-size:12px}.products-pagination>span{font-size:11px}}
+/* Productos en escritorio (Agus, 21/11/2026): pasa de la capa legacy a components, con tokens. El buscador y la lista van
+   en una tarjeta; la tabla queda en 8 columnas (el código, la marca y la categoría van debajo del nombre, y el stock de
+   origen debajo del actual) y las acciones, en un menú "…" por fila. */
+@layer components {
+  .ui-main .ui-data-panel.products-panel { padding:18px 20px; border:1px solid var(--color-border); border-radius:var(--radius-xl); background:var(--color-surface); box-shadow:var(--shadow-soft); }
+  .products-search { display:flex; align-items:flex-end; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  .products-search>div { flex:1; min-width:220px; }
+  .products-search label { margin-top:0; }
+  .products-help, .products-state { font-size:var(--text-md); color:var(--color-text-2); line-height:1.7; margin:12px 0 16px; }
+  .products-count { font-size:12px; color:var(--color-text-2); margin:0 0 12px; }
+  .products-panel .section-heading { flex-wrap:wrap; }
 
-.products-basis{display:block;font-size:11px;font-weight:400;color:#687660;line-height:1.5;margin-top:3px}
+  .products-table { min-width:760px; }
+  .products-table td { overflow-wrap:break-word; vertical-align:top; }
+  .products-name { min-width:170px; max-width:320px; }
+  .products-name strong { display:block; font-weight:500; color:var(--color-text); }
+  /* Con .ui-main .products-table td: si no, pierden contra .ui-main table td small de modules.css. */
+  .ui-main .products-table td :is(.products-meta, .products-disabled) { display:block; margin-top:2px; font-size:12px; line-height:1.5; color:var(--color-text-2); }
+  .products-code { font-variant-numeric:tabular-nums; }
+  .ui-main .products-table td .products-disabled { font-weight:600; }
+  .products-barcodes { min-width:110px; max-width:200px; }
+  .products-table .products-expiry { min-width:140px; }
+  .products-barcodes>span { display:block; }
+  .ui-main .products-table :is(td, th).products-number { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .products-stock { display:block; }
+  .products-missing { color:var(--color-text-3); }
+  .products-unit { display:inline-block; font-size:11.5px; font-weight:600; white-space:nowrap; padding:3px 9px; border-radius:var(--radius-full); background:var(--color-surface-3); color:var(--color-text-2); }
+  .products-unit.pending { background:var(--color-tag-yellow-bg); color:var(--color-tag-yellow); }
+  .ui-main .products-table :is(td, th).products-actions { width:56px; text-align:center; }
+  .ui-main .products-table td .products-basis { display:block; font-size:11.5px; font-weight:400; color:var(--color-text-2); line-height:1.5; margin-top:3px; }
+
+  .products-pagination { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:16px; }
+  .products-pagination>span { font-size:12px; color:var(--color-text-2); }
+  .products-edit { margin-top:28px; max-width:680px; }
+  .products-edit h2 { overflow-wrap:anywhere; }
+  /* DESIGN.md §3.1: antes #71806C (4,19:1). */
+  .products-edit-help { display:block; font-size:12px; color:var(--color-text-2); line-height:1.6; margin-top:9px; }
+
+  @media(max-width:640px) {
+    .products-search { gap:12px; }
+    .products-search>div { width:100%; min-width:0; flex-basis:100%; }
+    .products-search>.ui-button { width:100%; }
+    .products-pagination { gap:7px; }
+    .products-pagination .secondary-button { padding:10px 11px; font-size:12px; }
+    .products-pagination>span { font-size:11px; }
+    .ui-main .ui-data-panel.products-panel { padding:14px; }
+  }
 }
