@@ -24,9 +24,9 @@
   .ui-field{display:flex;flex-direction:column;gap:8px;min-width:0}
   .ui-label{display:block;margin:0;min-height:0;padding:0;border:0;background:transparent;font-family:var(--font-inter);font-size:12.5px;font-weight:500;line-height:1.5;color:var(--color-text-2)}
   .ui-input-wrap{position:relative;min-width:0}
-  /* G4 (DESIGN.md §5, Campo): radio lg, fondo surface-2, borde border-strong, 38 px (44 en pantallas táctiles o
+  /* G4 (DESIGN.md §5, Campo): radio lg, fondo surface-2, borde border-input (C1, 3:1), 38 px (44 en pantallas táctiles o
      angostas, como los botones). Error: borde y fondo rojos más mensaje con ícono. Buscador en píldora. */
-  .ui-input{display:block;width:100%;height:38px;min-height:38px;margin:0;padding:0 12px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface-2);font-family:var(--font-inter);font-size:var(--text-base);font-weight:400;line-height:1.5;color:var(--color-text)}
+  .ui-input{display:block;width:100%;height:38px;min-height:38px;margin:0;padding:0 12px;border:1px solid var(--color-border-input);border-radius:var(--radius-lg);background:var(--color-surface-2);font-family:var(--font-inter);font-size:var(--text-base);font-weight:400;line-height:1.5;color:var(--color-text)}
   .ui-input:hover:not(:disabled){border-color:var(--color-text-3)}::placeholder{color:var(--color-text-3);font-style:italic;opacity:1}.ui-input:disabled{background:var(--color-gray-3);color:var(--color-gray-8)}
   .ui-input-search{border-radius:var(--radius-full);padding-left:16px}.ui-input-search.ui-input-with-icon{padding-left:38px}
   .ui-input[aria-invalid="true"]{border-color:var(--color-tag-red);background:var(--color-tag-red-bg)}
@@ -35,7 +35,7 @@
   /* Texto en color principal e ícono rojo, como ui/Alert: el rojo de los tags no llega a 4,5:1 sobre el degradé del fondo. */
   .ui-field-error{display:flex;align-items:flex-start;gap:6px;font-size:12.5px;font-weight:600;line-height:1.4;color:var(--color-text)}.ui-field-error svg{flex-shrink:0;margin-top:1px;color:var(--color-tag-red)}
   .ui-checkbox-label{display:flex;align-items:center;gap:8px;margin:0;min-height:0;padding:0;border:0;background:transparent;font-size:var(--text-base);font-weight:400}
-  .ui-checkbox{appearance:auto;display:inline-block;width:18px;height:18px;min-height:18px;margin:0;padding:0;border:1px solid var(--color-border-strong);border-radius:var(--radius-sm);background:white;accent-color:var(--color-accent);font-size:var(--text-base);flex-shrink:0}
+  .ui-checkbox{appearance:auto;display:inline-block;width:18px;height:18px;min-height:18px;margin:0;padding:0;border:1px solid var(--color-border-input);border-radius:var(--radius-sm);background:white;accent-color:var(--color-accent);font-size:var(--text-base);flex-shrink:0}
   @media(max-width:767px),(pointer:coarse){.ui-input{height:44px;min-height:44px}.ui-checkbox{width:20px;height:20px;min-height:20px}}
   .ui-badge{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 9px;border-radius:var(--radius-full);font-size:11.5px;font-weight:600;line-height:1.1;white-space:nowrap}
   .ui-tag-gray{color:var(--color-tag-gray);background:var(--color-tag-gray-bg)}.ui-tag-green{color:var(--color-tag-green);background:var(--color-tag-green-bg)}.ui-tag-blue{color:var(--color-tag-blue);background:var(--color-tag-blue-bg)}.ui-tag-purple{color:var(--color-tag-purple);background:var(--color-tag-purple-bg)}.ui-tag-red{color:var(--color-tag-red);background:var(--color-tag-red-bg)}.ui-tag-orange{color:var(--color-tag-orange);background:var(--color-tag-orange-bg)}.ui-tag-yellow{color:var(--color-tag-yellow);background:var(--color-tag-yellow-bg)}

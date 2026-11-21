@@ -3,6 +3,15 @@ import type { SalesFilters } from './salesApi';
 export function businessToday(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Cordoba', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
+/** Turno del encabezado de Vender (Agus, 21/11/2026): el turno no guarda si es de mañana o de tarde, así que sale de la hora
+ * de apertura en la zona del local. Antes de las 14:00 es "mañana"; desde las 14:00, "tarde". */
+export const SHIFT_AFTERNOON_HOUR = 14;
+export function shiftPeriod(openedAt: string): 'mañana' | 'tarde' | null {
+  const opened = new Date(openedAt);
+  if (Number.isNaN(opened.getTime())) return null;
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Argentina/Cordoba', hour: '2-digit', hourCycle: 'h23' }).format(opened));
+  return hour < SHIFT_AFTERNOON_HOUR ? 'mañana' : 'tarde';
+}
 /** Semana calendario de Córdoba: lunes incluido a domingo incluido. */
 export function currentSalesWeek(now = new Date()): { from: string; to: string } {
   const monday = new Date(`${businessToday(now)}T00:00:00.000Z`);

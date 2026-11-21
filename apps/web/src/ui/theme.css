@@ -50,6 +50,9 @@
   --color-surface-3: #EDF2EA;
   --color-border: #E2E9DE;
   --color-border-strong: #CFD9CA;
+  /* Decisión de Agus (21/11/2026, C1): borde de los campos a 3:1 (WCAG 1.4.11). Solo campos y casillas; los botones,
+     el ticket y los recuadros punteados siguen con border-strong. 3,33:1 sobre surface-2 y 3,51:1 sobre blanco. */
+  --color-border-input: #848B81;
   --color-text: #1C2620;
   --color-text-2: #5A665C;
   /* UI-T (Agus 10/11/2026): el valor más claro con el tono de DESIGN.md que da 4,5:1 sobre todos los fondos (antes #8C978C). */
@@ -57,7 +60,9 @@
 
   --color-tag-gray: #666666;
   --color-tag-gray-bg: #F9F9F9;
-  --color-tag-green: #00824D;
+  /* Decisión de Agus (21/11/2026, C1): verde, amarillo y naranja oscurecidos hasta 4,5:1 sobre su fondo, con el
+     mismo tono (antes #00824D 4,36:1, #A06E00 4,15:1 y #D14E00 3,87:1). */
+  --color-tag-green: #007D4A;
   --color-tag-green-bg: #E6F6EB;
   --color-tag-blue: #3A5BC7;
   --color-tag-blue-bg: #EDF2FE;
@@ -65,9 +70,9 @@
   --color-tag-purple-bg: #F7EDFD;
   --color-tag-red: #CE2C31;
   --color-tag-red-bg: #FEEBEC;
-  --color-tag-orange: #D14E00;
+  --color-tag-orange: #BC4600;
   --color-tag-orange-bg: #FFEFD6;
-  --color-tag-yellow: #A06E00;
+  --color-tag-yellow: #966700;
   --color-tag-yellow-bg: #FFFAB8;
 
   --font-inter: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;

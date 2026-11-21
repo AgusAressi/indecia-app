@@ -1,8 +1,9 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react';
 import { Button } from './Button';
 import { Dropdown, type DropdownItem } from './Dropdown';
 import { SidePanel } from './SidePanel';
+import { revealScrollTop } from './sidebarScroll';
 import './components.css';
 
 /** Entrada de navegación; el padre decide permisos y destino. */
@@ -77,6 +78,21 @@ function NavigationSection({ section, collapsed, activeId, onSelect }: { section
 
 export function Sidebar({ brand, sections, activeId, onSelect, user, userActions = [], collapsed, onCollapsedChange, tone = 'neutral' }: SidebarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const desktopNav = useRef<HTMLElement>(null), mobileNav = useRef<HTMLElement>(null);
+  // C1 (Agus, 21/11/2026): con un menú más alto que la pantalla, el ítem activo se lleva a la vista. Solo se mueve la barra
+  // (scrollTop), no la página, y sin animación. Espera un cuadro para que el panel del celular ya esté montado.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      for (const nav of [desktopNav.current, mobileNav.current]) {
+        const item = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+        if (!nav || !item) continue;
+        const view = nav.getBoundingClientRect(), box = item.getBoundingClientRect();
+        const next = revealScrollTop({ scrollTop: nav.scrollTop, viewTop: view.top, viewHeight: nav.clientHeight, itemTop: box.top, itemHeight: box.height });
+        if (next !== nav.scrollTop) nav.scrollTop = next;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [activeId, collapsed, mobileOpen]);
   useEffect(() => {
     const media = window.matchMedia('(min-width: 768px)');
     const resized = () => { if (media.matches) setMobileOpen(false); };
@@ -92,7 +108,7 @@ export function Sidebar({ brand, sections, activeId, onSelect, user, userActions
           {compact ? <PanelLeftOpen size={16} strokeWidth={1.6} aria-hidden="true" /> : <PanelLeftClose size={16} strokeWidth={1.6} aria-hidden="true" />}
         </Button>
       </div>}
-      <nav className="ui-sidebar-nav" aria-label="Navegación principal">{sections.filter(section => section.items.length > 0).map(section => <NavigationSection key={section.id} section={section} collapsed={compact} activeId={activeId} onSelect={id => { onSelect(id); if (mobile) setMobileOpen(false); }} />)}</nav>
+      <nav ref={mobile ? mobileNav : desktopNav} className="ui-sidebar-nav" aria-label="Navegación principal">{sections.filter(section => section.items.length > 0).map(section => <NavigationSection key={section.id} section={section} collapsed={compact} activeId={activeId} onSelect={id => { onSelect(id); if (mobile) setMobileOpen(false); }} />)}</nav>
       <div className="ui-sidebar-footer">{userActions.length > 0
         ? <Dropdown label="Acciones de usuario" align="start" items={mobile ? userActions.map(item => item.kind === 'separator' ? item : { ...item, onSelect: () => { setMobileOpen(false); item.onSelect(); } }) : userActions} trigger={props => <button {...props} className="ui-sidebar-user" aria-label={`Acciones de ${user.name}`} title={compact ? user.name : undefined}>{userContent}</button>} />
         : <div className="ui-sidebar-user">{userContent}</div>}

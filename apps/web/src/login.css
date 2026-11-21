@@ -50,7 +50,7 @@
   .auth-card input {
     min-height: 44px;
     padding: 9px 12px;
-    border: 1px solid var(--color-border-strong);
+    border: 1px solid var(--color-border-input);
     border-radius: var(--radius-lg);
     background: var(--color-surface-2);
     color: var(--color-gray-12);
