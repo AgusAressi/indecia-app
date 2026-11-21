@@ -68,3 +68,5 @@ inconsistente, porque la confirmación de la vendedora sigue sin nombrar el cost
    - Si es que sí, entra en un PR corto.
    - En ese caso, ¿la confirmación también le dice "N productos con costo pendiente", como el prototipo? Eso cambia un
      texto armado por la lógica y su test, así que va por el carril normal.
+
+**Decidido (Agus, 19/11/2026, en el chat al cerrar P5):** no. La vendedora sigue sin ver "Costo pendiente", como lo dejó F2.2.
