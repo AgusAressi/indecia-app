@@ -176,7 +176,7 @@ export function Tasks({ session, onExpired }: Props) {
                   <div><dt>Saldo</dt><dd className="tasks-number">{row.balance}</dd></div>
                 </dl>
                 <span className="tasks-lot-tags"><Tag {...DATE_TAGS[row.dateStatus]}>{row.dateLabel}</Tag>{row.stateLabel && <Tag color="gray" icon={row.stateLabel === 'Agotado' ? PackageX : Ban}>{row.stateLabel}</Tag>}</span>
-                {writeOffAllowed && lot.state === 'ACTIVE' && positive(lot.balance) && <div className="tasks-actions"><Button id={writeOffId(task.id, row.id)} disabled={locked} aria-label={`Dar de baja el lote ${row.lot} de ${lot.productName}`} onClick={() => { setNotice(''); writeOffFocus.current = writeOffId(task.id, row.id); setWriting({ id: lot.lotId, code: row.lot, productName: lot.productName, balance: lot.balance, unit: lotUnit(lot.unit), expires: row.expires, expired: row.dateStatus === 'EXPIRED' }); }}><PackageMinus size={16} aria-hidden="true" />Dar de baja</Button></div>}
+                {writeOffAllowed && lot.state === 'ACTIVE' && positive(lot.balance) && <div className="tasks-actions"><Button variant="danger" id={writeOffId(task.id, row.id)} disabled={locked} aria-label={`Dar de baja el lote ${row.lot} de ${lot.productName}`} onClick={() => { setNotice(''); writeOffFocus.current = writeOffId(task.id, row.id); setWriting({ id: lot.lotId, code: row.lot, productName: lot.productName, balance: lot.balance, unit: lotUnit(lot.unit), expires: row.expires, expired: row.dateStatus === 'EXPIRED' }); }}><PackageMinus size={16} aria-hidden="true" />Dar de baja</Button></div>}
               </li>; })}</ul>
             </details>}
 
