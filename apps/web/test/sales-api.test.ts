@@ -126,3 +126,17 @@ test('Con número completo y una sola fecha, la pantalla pide la otra', () => {
   // Sin número completo, las dos siguen siendo obligatorias, como antes.
   for (const field of ['from', 'to'] as const) assert.equal(salesDateRequired({ ...base, number: '12a' }, false, field), true);
 });
+
+// Decisión de Agus (21/11/2026): el encabezado de Vender dice "turno mañana" o "turno tarde" según la hora de apertura en
+// Córdoba (UTC-3), con corte a las 14:00.
+test('El turno es de mañana antes de las 14:00 de Córdoba y de tarde desde las 14:00', async () => {
+  const { shiftPeriod, SHIFT_AFTERNOON_HOUR } = await import('../src/features/sales/salesPresentation.ts');
+  assert.equal(SHIFT_AFTERNOON_HOUR, 14);
+  assert.equal(shiftPeriod('2026-11-21T11:00:00.000Z'), 'mañana'); // 08:00 en Córdoba
+  assert.equal(shiftPeriod('2026-11-21T16:59:59.999Z'), 'mañana'); // 13:59:59
+  assert.equal(shiftPeriod('2026-11-21T17:00:00.000Z'), 'tarde'); // 14:00 en punto
+  assert.equal(shiftPeriod('2026-11-21T23:30:00.000Z'), 'tarde'); // 20:30
+  assert.equal(shiftPeriod('2026-11-22T02:30:00.000Z'), 'tarde'); // 23:30 del 21 en Córdoba, aunque en UTC ya es el 22
+  assert.equal(shiftPeriod('2026-11-21T03:30:00.000Z'), 'mañana'); // 00:30
+  assert.equal(shiftPeriod('no es una fecha'), null);
+});

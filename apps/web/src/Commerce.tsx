@@ -8,7 +8,7 @@ import { addCartProduct, canSellProduct, saleDiscountSummary, lookupBarcode, pre
 import { useSalePreview } from './features/sales/useSalePreview';
 import { decimal, noAmount, onAccountMode, paymentComponents, type Component, type Method, type PaymentRow } from './features/sales/paymentRows';
 import { useSaleSuggestions } from './features/sales/useSaleSuggestions';
-import { businessToday, displayCents, displayTotals, salesDate, showRounding } from './features/sales/salesPresentation';
+import { businessToday, displayCents, displayTotals, salesDate, shiftPeriod, showRounding } from './features/sales/salesPresentation';
 import { manualDiscountUsed, paymentRuleText, saleDateAllowed, saleDateRange, saleDateReasonRequired, validReason } from './features/sales/saleRules';
 import './sale-editor.css';
 import { SaleTicketScreen, type Ticket } from './features/sales/SaleTicket';
@@ -26,7 +26,7 @@ function usePendingOperation(pending: boolean, notify?: (pending: boolean) => vo
 type Customer = { id: string; personId: string; name: string; creditEnabled: boolean; discountPercent: string; emailHint?: string | null };
 type Account = { id: string; name: string; code: string; kind: string; methods: Method[] };
 // F1.2: turno de la caja (compartido). En cierre no se acepta efectivo (RT-29).
-type Shift = { id: string; accountId: string; accountName?: string; status: string; openedBy?: { name: string }; closingStartedBy?: { name: string } | null };
+type Shift = { id: string; accountId: string; accountName?: string; status: string; openedAt?: string; openedBy?: { name: string }; closingStartedBy?: { name: string } | null };
 type SaleResponse = { sale: { id: string; number: string }; ticket?: Ticket | null; payment?: { change?: string } | null };
 type PaymentResponse = { payment?: { change?: string } };
 type QuotedPayment = { amount: string; tendered: string | null; change: string | null };
@@ -238,7 +238,11 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
   const chargeDisabled = locked || !cartValid || (dateReasonNeeded && !validReason(dateReason));
   const chargeLabel = preview.data ? `Cobrar ${money(preview.data.total)}` : 'Cobrar y revisar';
   // P2: el turno va como metadato del encabezado, como en el prototipo. Sin turno, sin cuentas o con error, el aviso de siempre queda arriba.
-  const shiftMeta = context.shift ? <Badge color={context.shift.status === 'CLOSING' ? 'orange' : 'green'}>{context.shift.status === 'CLOSING' ? 'Caja en cierre · solo sin efectivo' : 'Turno abierto'}{context.shift.accountName ? ` · ${context.shift.accountName}` : ''}</Badge> : undefined;
+  // Decisión de Agus (21/11/2026): "Caja · turno mañana". En el celular, si no entra, solo el turno (CSS de sale-editor.css).
+  const period = context.shift?.openedAt ? shiftPeriod(context.shift.openedAt) : null;
+  const shiftTurn = period ? `turno ${period}` : 'turno abierto';
+  const shiftClosing = context.shift?.status === 'CLOSING' ? ' · en cierre, solo sin efectivo' : '';
+  const shiftMeta = context.shift ? <Badge color={context.shift.status === 'CLOSING' ? 'orange' : 'green'}><span className="sale-shift-full">{context.shift.accountName ? `${context.shift.accountName} · ${shiftTurn}` : shiftTurn.charAt(0).toUpperCase() + shiftTurn.slice(1)}{shiftClosing}</span><span className="sale-shift-short">{shiftTurn.charAt(0).toUpperCase() + shiftTurn.slice(1)}{shiftClosing}</span></Badge> : undefined;
   return <div className="sale-editor">
     <ModuleHeader title="Nueva venta" description="Cargá los productos, elegí el cliente y revisá el cobro antes de confirmar." meta={shiftMeta} />
     <PendingRecoveryNotice recovery={recovery} />
@@ -270,6 +274,9 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
           <CustomerPicker selected={customer} onChange={customerChanged} disabled={locked} onError={fail} embedded />
           <div className="sale-condition"><span>Condición disponible</span><strong>{customer?.creditEnabled ? 'Contado o cuenta corriente' : 'Contado'}</strong><small>{customer?.creditEnabled ? 'El saldo pendiente se determina al revisar el cobro.' : 'La venta debe quedar completamente pagada.'}</small></div>
         </Card>
+        <Card title="Fecha del comprobante" as="section" className="sale-date-card">
+          <div className="sale-date-fields"><div><label htmlFor="sale-date" className="sr-only">Fecha del comprobante</label><input id="sale-date" type="date" min={dateRange.min} max={dateRange.max} value={saleDate} disabled={locked} required aria-describedby="sale-date-help" onChange={event => { change(true); setSaleDate(event.target.value); }} /><small id="sale-date-help" className="commerce-note">{seller ? 'Hoy, o ayer con motivo.' : 'Hasta hoy; una fecha anterior pide motivo.'} La venta queda en el turno actual.</small></div>{dateReasonNeeded && <div className="sale-reason"><label htmlFor="sale-date-reason">Motivo de la fecha</label><input id="sale-date-reason" value={dateReason} required minLength={3} maxLength={255} disabled={locked} aria-invalid={!validReason(dateReason) || undefined} aria-describedby="sale-date-reason-help" onChange={event => { change(true); setDateReason(event.target.value); }} /><small id="sale-date-reason-help" className="sale-rule-note">Queda registrado con la venta. No escribas datos del cliente ni de salud.</small></div>}</div>
+        </Card>
         <Card title="Total" as="section" className="sale-total-card">
           {lines.length > 0 && missing.map(text => <SaleNote key={text} kind="blocking">{text}</SaleNote>)}
           {preview.loading && <p className="sale-hint" role="status">Calculando importes…</p>}
@@ -279,9 +286,6 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
           {preview.data && <SaleNote>{paymentRuleText(preview.data, { live: true, today: saleDate === today, onAccount: onAccountMode(payments, !!customer?.creditEnabled) })}</SaleNote>}
           <Button variant="primary" size="lg" className="sale-charge" disabled={chargeDisabled} onClick={openPayment}><CreditCard size={16} aria-hidden="true" />{chargeLabel}</Button>
           <p className="sale-hint sale-charge-hint">Importes calculados por el sistema. Revisá el cobro antes de confirmar.</p>
-        </Card>
-        <Card title="Fecha del comprobante" as="section" className="sale-date-card">
-          <div className="sale-date-fields"><div><label htmlFor="sale-date" className="sr-only">Fecha del comprobante</label><input id="sale-date" type="date" min={dateRange.min} max={dateRange.max} value={saleDate} disabled={locked} required aria-describedby="sale-date-help" onChange={event => { change(true); setSaleDate(event.target.value); }} /><small id="sale-date-help" className="commerce-note">{seller ? 'Hoy, o ayer con motivo.' : 'Hasta hoy; una fecha anterior pide motivo.'} La venta queda en el turno actual.</small></div>{dateReasonNeeded && <div className="sale-reason"><label htmlFor="sale-date-reason">Motivo de la fecha</label><input id="sale-date-reason" value={dateReason} required minLength={3} maxLength={255} disabled={locked} aria-invalid={!validReason(dateReason) || undefined} aria-describedby="sale-date-reason-help" onChange={event => { change(true); setDateReason(event.target.value); }} /><small id="sale-date-reason-help" className="sale-rule-note">Queda registrado con la venta. No escribas datos del cliente ni de salud.</small></div>}</div>
         </Card>
       </div>
     </div>

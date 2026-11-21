@@ -1,8 +1,8 @@
 # DESIGN.md — Indecia App
 
 > Especificación visual y de interacción para llevar el prototipo React (`Indecia/apps/web`) al diseño del TP1.
-> Estado: **v1.3** · Responsable: Agus (D-011) · 2026-11-05 · v1.1 (10/11/2026, TP2, UI-T): `--color-text-3` pasa a `#626962` y la jerarquía del texto se marca con tamaño y peso, no con el color, por legibilidad en el mostrador (contraste mínimo 4,5:1) · v1.2 (10/11/2026, TP2, UI-14): texto base a 14 px con tokens (`--text-base`, `--text-md`), campos a 16 px en pantallas chicas o táctiles y menú lateral en 13 px · v1.3 (11/11/2026, TP2, UI-C): "Sin dato", "Sin código" y el texto de ejemplo de los campos en `text-3`; el texto de ejemplo en cursiva · Relacionado: D-014 (decidido, Mati+Agus), `07-interfaz/LEEME.md` v3. Nota (red-team, 06/11): el prototipo suma un tercer rol, superadmin, con la misma estructura.
-> **Referencia visual:** `prototipo/indecia-prototipo.html` (v2) y las capturas de `capturas/`. Si este documento y el prototipo HTML no coinciden, **manda este documento** y se corrige el HTML.
+> Estado: **v1.4** · Responsable: Agus (D-011) · 2026-11-05 · v1.1 (10/11/2026, TP2, UI-T): `--color-text-3` pasa a `#626962` y la jerarquía del texto se marca con tamaño y peso, no con el color, por legibilidad en el mostrador (contraste mínimo 4,5:1) · v1.2 (10/11/2026, TP2, UI-14): texto base a 14 px con tokens (`--text-base`, `--text-md`), campos a 16 px en pantallas chicas o táctiles y menú lateral en 13 px · v1.3 (11/11/2026, TP2, UI-C): "Sin dato", "Sin código" y el texto de ejemplo de los campos en `text-3`; el texto de ejemplo en cursiva · v1.4 (21/11/2026, TP2, decisiones de Agus sobre C1): tablas sin sombra, foco verde de 2 px como estándar, etiquetas verde, amarilla y naranja a 4,5:1, borde de los campos a 3:1 (`--color-border-input`) y la verificación contra el prototipo HTML · Relacionado: D-014 (decidido, Mati+Agus), `07-interfaz/LEEME.md` v3. Nota (red-team, 06/11): el prototipo suma un tercer rol, superadmin, con la misma estructura.
+> **Referencia visual:** `prototipo/indecia-prototipo.html` (v2). Las capturas de `capturas/` no están en el repo; desde v1.4 se compara contra el prototipo HTML. Si este documento y el prototipo HTML no coinciden, **manda este documento** y se corrige el HTML.
 > Uso previsto: en el TP2 se copia al repo (`Indecia/DESIGN.md`) para programar. Hasta entonces, la única copia es esta.
 
 ---
@@ -40,15 +40,16 @@ Equivalencias con `src/ui/theme.css` (`@theme`). "Nuevo" = token a agregar; "Cam
 | Superficie 2 (campos, encabezado de tabla, hover de fila) | `--color-surface-2` | `#F7FAF5` | — | Nuevo |
 | Superficie 3 (hover, píldora inactiva, contadores) | `--color-surface-3` | `#EDF2EA` | — | Nuevo |
 | Borde | `--color-border` | `#E2E9DE` | `gray-4/5` | Nuevo (verdoso, reemplaza grises en bordes) |
-| Borde fuerte (botones secundarios, campos) | `--color-border-strong` | `#CFD9CA` | `gray-6/7` | Nuevo |
+| Borde fuerte (botones secundarios, recuadros punteados) | `--color-border-strong` | `#CFD9CA` | `gray-6/7` | Nuevo. Desde v1.4 ya no es el borde de los campos |
+| Borde de los campos (inputs, selects, áreas de texto y casillas) | `--color-border-input` | `#848B81` | — | Nuevo en v1.4 (Agus, 21/11/2026): 3:1 de WCAG 1.4.11 (3,33:1 sobre `surface-2` y 3,51:1 sobre blanco). Antes los campos usaban `border-strong` (1,38:1) |
 | Texto principal | `--color-text` | `#1C2620` | `gray-12 #333333` | Nuevo |
 | Texto secundario | `--color-text-2` | `#5A665C` | `gray-11` | Nuevo |
 | Texto terciario (etiquetas de sección, ayudas) | `--color-text-3` | `#626962` | `gray-9` | Nuevo. **Antes `#8C978C`** (de 2,4 a 3,0:1): se oscureció al valor más claro con el mismo tono que da 4,5:1 sobre todos los fondos, incluido el degradé, por legibilidad en el mostrador (UI-T, Agus 10/11/2026) |
-| Foco | `--ring` | `0 0 0 3px rgba(49,83,59,.30)` | — | Nuevo |
+| Foco | Contorno `2px solid` verde (`accent`) con separación de 2 px | — | — | v1.4 (Agus, 21/11/2026): el contorno verde de 2 px que usa todo `ui/` queda como el estándar, en lugar del `--ring` de v1.0 (`0 0 0 3px rgba(49,83,59,.30)`) |
 
 **Jerarquía del texto:** `text-2` y `text-3` tienen casi el mismo contraste (los dos pasan 4,5:1). La diferencia entre texto secundario y terciario se marca con **tamaño y peso** (por ejemplo, etiquetas de sección en 11–12.5 px, semibold y mayúsculas; ayudas en 12–12.5 px, regular), **no con el color**. Objetivo: ningún texto por debajo de 4,5:1 (UI-T, Agus 10/11/2026). Desde UI-T, los textos en `gray-9`/`gray-10` pasaron a `gray-11`. Desde UI-C, "Sin dato" (`.ui-empty`), "Sin código" (`.products-missing`) y el texto de ejemplo de todos los campos (`::placeholder`) van en `text-3` (mínimo 5,09:1, sobre campo deshabilitado); el texto de ejemplo, además, en cursiva y con `opacity: 1`, para distinguirse de un valor cargado sin depender solo del color. Quedan colores legacy sin medir uno por uno (por ejemplo, `.products-edit-help` en `#71806C`, 4,19:1, y grises como `#74806F` o `#8A9481` en `styles.css`); se miden y corrigen al migrar esas pantallas a `ui/`.
 
-**Colores semánticos:** se usan los `--color-tag-*` que ya existen (verde = ok, amarillo = advertencia, rojo = error, azul = información, naranja = acción pendiente, violeta = novedad, gris = neutro). Los valores del prototipo HTML son aproximaciones de esos mismos tokens; **no** crear una segunda paleta.
+**Colores semánticos:** se usan los `--color-tag-*` que ya existen (verde = ok, amarillo = advertencia, rojo = error, azul = información, naranja = acción pendiente, violeta = novedad, gris = neutro). Los valores del prototipo HTML son aproximaciones de esos mismos tokens; **no** crear una segunda paleta. Desde v1.4, `tag-green`, `tag-yellow` y `tag-orange` están oscurecidos hasta 4,5:1 sobre su fondo (ver §5, Etiqueta).
 
 | Estado | Texto / ícono | Fondo |
 |---|---|---|
@@ -88,7 +89,7 @@ Inter (`--font-inter`). Números con `font-variant-numeric: tabular-nums` en tab
 ### 3.4 Sombras
 | Token | Valor | Uso |
 |---|---|---|
-| `--shadow-soft` (nuevo) | `0 1px 2px rgba(28,51,34,.04), 0 8px 24px rgba(28,51,34,.05)` | Tarjetas y tablas |
+| `--shadow-soft` (nuevo) | `0 1px 2px rgba(28,51,34,.04), 0 8px 24px rgba(28,51,34,.05)` | Tarjetas. Las tablas van sin sombra, como el prototipo (v1.4, Agus 21/11/2026) |
 | `--shadow-raised` (nuevo) | `0 14px 30px rgba(28,51,34,.18–.22)` | Tarjeta destacada, bloque de atención, ítem activo y botón primario (`0 6px 16px`, .18) |
 | `--shadow-strong` | se mantiene | Popovers, modales |
 
@@ -126,7 +127,7 @@ Para cada uno: cómo se ve y **qué cambia en `src/ui/`**.
 |---|---|---|
 | **Botón** | Píldora. Alto 38 px en PC; 44–48 px en acciones del celular. *Primario:* fondo `ink`, texto blanco, hover `accent`. *Secundario:* fondo blanco, borde `border-strong`, hover `surface-3`. *Terciario:* sin borde. *Peligro:* borde y texto rojo. Ícono 16 px a la izquierda. | `Button.tsx` (`ui-button-*`): cambiar radio a `full`, colores de `primary` y alturas. Agregar tamaño `lg` (44 px). |
 | **Selector segmentado** | Contenedor píldora `surface-3` con borde, opciones píldora; activa en `ink` y blanco. | Nuevo `SegmentedControl` (rol, apertura/cierre de caja, pestañas del celular). |
-| **Etiqueta** | Píldora, 11.5 px, semibold, colores de §3.1. | `Badge.tsx`: verificar radio `full`; sin cambios de color. |
+| **Etiqueta** | Píldora, 11.5 px, semibold, colores de §3.1. | `Badge.tsx`: verificar radio `full`. v1.4 (Agus, 21/11/2026): verde `#007D4A`, amarillo `#966700` y naranja `#BC4600`, oscurecidos hasta 4,5:1 sobre su fondo (antes 4,36, 4,15 y 3,87:1). |
 | **Contador** | Píldora `surface-3`, mín. 22 × 20 px, número tabular. En ítem activo: blanco translúcido. | Nueva prop `count` en los ítems de `Sidebar`. |
 | **Tarjeta** | Fondo `surface`, borde `border`, `--radius-xl`, `--shadow-soft`, relleno 18 × 20. Título 15/600. | Nuevo `Card` (hoy no existe como componente). |
 | **Tarjeta de número** | Arriba: ícono en círculo 36 px (`accent-soft` / `accent`) y botón circular 34 px para ir al detalle. Etiqueta 13.5 px `text-2`, monto 26/700, detalle 12.5 px. **Destacada:** degradé `ink → ink-2` a 140°, texto blanco al 80 %, botón circular blanco. Solo **una** destacada por grupo (hoy: "Ventas de hoy"). | Nuevo `KpiCard` con `variant: 'default' | 'hero'`, `href`/`onOpen`. |
@@ -134,7 +135,7 @@ Para cada uno: cómo se ve y **qué cambia en `src/ui/`**.
 | **Aviso** | `--radius-lg`, fondo y borde del estado, ícono 18 px + título semibold + texto. `role="alert"` si bloquea; `role="status"` si no. | Nuevo `Alert`. |
 | **Bloqueo por rol** | Franja `surface-3` con candado: "Solo la administración puede…". | Nuevo `LockNote`. |
 | **Tabla** | Contenedor `--radius-xl` (18 px), borde `border`. Encabezado `surface-2`, texto 12.5/600 **sin mayúsculas**. Filas 9–12 px de alto de relleno, hover `surface-2`. Avisos de fila debajo del nombre (ícono + texto del color del estado). Montos alineados a la derecha. | `RecordTable`: radio, encabezado en oración, hover. |
-| **Campo** | `--radius-lg`, fondo `surface-2`, borde `border-strong`, alto 36–40 px. Error: borde y fondo rojos + mensaje con ícono debajo. Texto de ejemplo en `text-3` y cursiva (`opacity: 1`). **Buscador:** píldora con botón circular de búsqueda. | `TextInput`: radio, fondo, estado de error, variante `search`. |
+| **Campo** | `--radius-lg`, fondo `surface-2`, borde `border-input` (3:1, v1.4), alto 36–40 px. Error: borde y fondo rojos + mensaje con ícono debajo. Texto de ejemplo en `text-3` y cursiva (`opacity: 1`). **Buscador:** píldora con botón circular de búsqueda. | `TextInput`: radio, fondo, estado de error, variante `search`. |
 | **Popover / tooltip de preferencias** | `--radius-xl` (20 px), `--shadow-strong`, ancho máx. 340 px. Se abre con un botón; **no** aparece solo. El botón lleva un punto rojo cuando hay algo para mirar. | `Dropdown` / `popup`: radio y sombra. |
 | **Panel lateral** | Para detalles (ej. vencimientos de un producto si se abre en panel): `--radius-xl` del lado interno. | `SidePanel`: radio. |
 | **Modal** | `--radius-xl` (24 px), relleno 22 px, acciones a la derecha (secundaria + primaria). | `Modal`: radio y relleno. |
@@ -176,7 +177,7 @@ Para cada uno: cómo se ve y **qué cambia en `src/ui/`**.
 
 ## 8. Accesibilidad
 - Contraste AA en texto sobre `surface`, sobre los fondos de aviso y sobre el degradé oscuro (texto blanco ≥ 80 % de opacidad).
-- Foco visible con `--ring` en todos los controles.
+- Foco visible en todos los controles: contorno verde de 2 px (v1.4; reemplaza al `--ring`).
 - Todo se opera con teclado; el lector USB funciona como teclado en el buscador de la venta.
 - Objetivos táctiles ≥ 44 px en el celular.
 - Campos con etiqueta visible; errores anunciados con `role="alert"`.
@@ -202,4 +203,4 @@ Para cada uno: cómo se ve y **qué cambia en `src/ui/`**.
 3. `Button`, `Badge`, `TextInput`, `RecordTable`, `Modal`, `SidePanel` (radios y colores).
 4. Componentes nuevos: `Card`, `KpiCard`, `AttentionList`, `Alert`, `SegmentedControl`, `CheckList`, `Toast`.
 5. Pantallas en el orden de prioridad del TP1 (Inicio, Vender/Cobrar, Recibir, Vencimientos, Compras, Caja, Tareas, Precios).
-6. Verificar contra las capturas de `07-interfaz/capturas/` y este documento.
+6. Verificar contra el prototipo HTML (`07-interfaz/prototipo/indecia-prototipo.html`) y este documento. Las capturas de `07-interfaz/capturas/` no están en el repo (v1.4, Agus 21/11/2026).
