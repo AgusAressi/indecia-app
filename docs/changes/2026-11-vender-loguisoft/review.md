@@ -73,17 +73,17 @@ Con la dueña, datos ficticios y 4 renglones (todos los productos de prueba, uno
   (está medido). Lo que queda abajo es la ayuda del FEFO.
 
 ## Revisión
-**: sin bloqueantes.** Confirmó:
-- que solo cambia el render: el mismo estado, los mismos handlers, , avisos y API;
+**`revisor`: sin bloqueantes.** Confirmó:
+- que solo cambia el render: el mismo estado, los mismos handlers, `disabled`, avisos y API;
 - RN-COM-04;
-- que el alto fijo () solo alcanza a Nueva venta, no al listado, al ticket ni al panel de cobro;
+- que el alto fijo (`:has`) solo alcanza a Nueva venta, no al listado, al ticket ni al panel de cobro;
 - que las reglas del celular (P4) siguen andando;
 - el orden de los títulos, de lectura y de foco.
 
 **Corregido**
 - **La descripción del buscador de cliente ya no se oculta:** es la única que dice "consumidor final".
 - **El total recupera su título** para lectores de pantalla: un h3 "Total" oculto, dentro de "Detalle de la venta".
-- **El h3 "Cliente" del buscador** pasa de  a solo para lectores de pantalla, para que el cliente
+- **El h3 "Cliente" del buscador** pasa de `display:none` a solo para lectores de pantalla, para que el cliente
   elegido tenga rótulo. Se actualizó su comentario.
 - **Anchos de 1101 a 1279 px:** la izquierda se angosta y la tabla entra; queda medido.
-- **Se quitó una regla del celular** que ya no hacía falta ( a 650 px).
+- **Se quitó una regla del celular** que ya no hacía falta (`.sale-editor-side { display:flex }` a 650 px).
