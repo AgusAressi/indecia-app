@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Ban, CircleDollarSign, CircleX, PackageMinus, RefreshCw, Undo2 } from 'lucide-react';
 import { errorMessage, type Session } from './api';
-import { Alert, Badge, Button, Modal, ModuleHeader, TextInput } from './ui';
+import { Alert, Badge, Button, KpiCard, Modal, ModuleHeader, TextInput } from './ui';
 import { useAuditedChange } from './features/settings/useAuditedChange';
 import { businessToday, salesMoney } from './features/sales/salesPresentation';
 import { cancelWriteOffChange, checkUnitCost, isMonth, writeOffCostChange, type WriteOff, monthLabel, monthOf, pendingCostText, reasonError, splitReport, type ReportRowView, type WriteOffReport as Report } from './features/stock/stock';
@@ -85,11 +85,11 @@ export function WriteOffReport({ session, onExpired, onPendingChange }: Props) {
         : report.loading && !report.data ? <p role="status" className="stock-help">Cargando el informe…</p>
         : report.error ? <Alert tone="danger" title="No se pudo cargar el informe" actions={<Button onClick={report.reload}><RefreshCw size={16} aria-hidden="true" />Reintentar</Button>}><p>{report.error}</p></Alert>
         : report.data && groups && <>
-          <dl className="stock-totals">
-            <div><dt>Vencido</dt><dd>{salesMoney(report.data.totals.EXPIRED)}</dd></div>
-            <div><dt>Roto</dt><dd>{salesMoney(report.data.totals.BROKEN)}</dd></div>
-            <div className="stock-total-all"><dt>Total del mes</dt><dd>{salesMoney(report.data.totals.all)}</dd></div>
-          </dl>
+          <div className="stock-totals" role="group" aria-label="Totales del mes">
+            <KpiCard label="Vencido" value={salesMoney(report.data.totals.EXPIRED)} />
+            <KpiCard label="Roto" value={salesMoney(report.data.totals.BROKEN)} />
+            <KpiCard label="Total del mes" value={salesMoney(report.data.totals.all)} variant="hero" />
+          </div>
           {report.data.pendingCostCount > 0 && <Alert tone="warning" title="Hay bajas sin costo"><p>{pendingCostText(report.data.pendingCostCount)}</p></Alert>}
           {report.data.writeOffs.length === 0 ? <div className="stock-empty"><PackageMinus size={28} aria-hidden="true" /><div><strong>No hay bajas en {monthLabel(report.data.month)}</strong><p>Las bajas se registran desde los lotes de Productos o desde la tarea de vencimientos.</p></div></div> : <>
             <h3 className="stock-form-title">Bajas con costo</h3>
