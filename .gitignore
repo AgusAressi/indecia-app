@@ -12,3 +12,6 @@ imports-private/
 
 # OPS-04b: la versión instalada la escribe el script de instalación en cada PC.
 apps/api/version.json
+
+# Permisos locales de Claude Code de cada máquina (los compartidos van en .claude/settings.json).
+.claude/settings.local.json

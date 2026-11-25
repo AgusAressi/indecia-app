@@ -6,6 +6,8 @@
   .ui-main .procurement-tabs button.secondary-button { min-height:36px; padding:0 16px; border:0; border-radius:var(--radius-full); background:transparent; color:var(--color-text-2); font-size:13px; font-weight:600; box-shadow:none; }
   .ui-main .procurement-tabs button.secondary-button:hover:not(:disabled):not([aria-pressed=true]) { background:var(--color-surface); color:var(--color-text); }
   .ui-main .procurement-tabs button.secondary-button[aria-pressed=true] { background:var(--color-ink); color:#fff; }
+  /* Mientras se guarda, la opción no elegida se ve deshabilitada, como en Tareas (P9). */
+  .ui-main .procurement-tabs button.secondary-button:disabled:not([aria-pressed=true]) { color:var(--color-gray-8); opacity:1; }
   .procurement-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 20px; }
   .procurement-wide { grid-column:1/-1; }
   /* Mismo tamaño que las notas de los demás módulos (modules.css), con el color de texto secundario nuevo. */

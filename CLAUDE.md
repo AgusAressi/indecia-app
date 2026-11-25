@@ -14,7 +14,8 @@ con el **diseño del TP1**, que está en `docs/tp1/` y es la **fuente de verdad*
 
 ## Commit, push, PR y merge (regla de Agus, 07/11/2026)
 - **Sin pedir ok:** el commit, el push, el PR y el merge los hace siempre la sesión principal.
-- **Con el ok de Agus:** el plan de cada funcionalidad y las decisiones del negocio.
+- **Con el ok de Agus:** el plan de cada funcionalidad (salvo el carril rápido dentro de un orden ya aprobado, ver
+  "Flujo según el tamaño del cambio") y las decisiones del negocio.
 - **El despliegue al local lo hace siempre Agus.**
 - **La descripción de cada PR es el resumen:**
   - qué cambia;
@@ -108,7 +109,10 @@ La sesión principal es el **orquestador**: arma el plan con Agus, reparte y jun
 
 **Flujo según el tamaño del cambio:**
 - **Carril rápido** (cambios solo visuales: CSS, tokens, textos de pantalla; regla de Agus, 12/11/2026):
-  - plan corto en el chat, con el ok de Agus antes de tocar código;
+  - plan corto en el chat, con el ok de Agus antes de tocar código. **Dentro de un orden que Agus ya aprobó** (regla de
+    Agus, 25/11/2026), no hace falta su ok del plan corto: se hace el PR, se mergea con el CI en verde y se le manda el
+    resumen. Se frena solo si cambia el alcance, si aparece una decisión del negocio o si toca lógica o API (eso va por
+    el carril normal, con plan);
   - **sin `plan.md`**. El `review.md` va, pero corto: el plan acordado en 2 o 3 líneas, los desvíos y por qué, el
     resultado de los comandos y las capturas;
   - **desvíos menores** (no cambian alcance, lógica, API ni datos): los decide la sesión principal y los cuenta en la
@@ -126,7 +130,8 @@ La sesión principal es el **orquestador**: arma el plan con Agus, reparte y jun
 - **`seguridad`**, sea cual sea el tamaño, **solo** si el cambio toca dinero, permisos o datos personales.
 - **Grande** (varios módulos, tablas nuevas con su lógica y pantallas nuevas, por ejemplo lotes y FEFO):
   - flujo completo: **contrato primero** (`06`, 4) → `datos-migraciones` → `backend` + tests → `frontend` → `qa-ux` → `revisor` (y `seguridad` si corresponde) → `documentador`.
-- **En todos los casos:** primero el plan con el ok de Agus, `plan.md` y `review.md` en `docs/changes/` (en el carril rápido, solo un `review.md` corto), y el resultado antes del commit.
+- **En todos los casos:** primero el plan con el ok de Agus (salvo el carril rápido dentro de un orden ya aprobado, ver
+  arriba), `plan.md` y `review.md` en `docs/changes/` (en el carril rápido, solo un `review.md` corto), y el resultado antes del commit.
 
 ## Orden de trabajo acordado
 1. **Fase 0:** análisis de brechas entre este repo y la tanda 1 de `03` (§9) y plan por funcionalidad. Sin código.

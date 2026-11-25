@@ -113,11 +113,6 @@
   --duration-normal: 300ms;
 }
 
-/* UI-T (DESIGN.md §3.1): foco. Fuera de @theme porque no es un espacio de nombres de Tailwind. */
-:root {
-  --ring: 0 0 0 3px rgba(49, 83, 59, 0.3);
-}
-
 /* UI-14: campos a 16 px en pantallas chicas o táctiles, para que Safari en iPhone no haga zoom al enfocarlos. Va en la
    capa utilities para ganarle a cualquier regla de componentes sin subir la especificidad. No se usa maximum-scale:
    bloquear el zoom le quita a quien lo necesita la posibilidad de agrandar la pantalla. */

@@ -10,7 +10,7 @@
   .tasks .tasks-filter .ui-button[aria-pressed="true"] { background:var(--color-ink); color:#fff; }
   /* Mientras se guarda algo, la opción no elegida se ve deshabilitada (le gana al color del filtro). */
   .tasks .tasks-filter .ui-button:disabled:not([aria-pressed="true"]) { color:var(--color-gray-8); }
-  .tasks-notice:focus { outline:none; box-shadow:var(--ring); }
+  .tasks-notice:focus { outline:2px solid var(--color-accent); outline-offset:2px; }
 
   /* Nueva tarea */
   .tasks-new { background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-xl); box-shadow:var(--shadow-soft); padding:16px 20px; margin:0 0 18px; }
@@ -40,7 +40,7 @@
   /* Lotes de la tarea automática: tarjetas apiladas, sin tabla, para que entren en 375 px sin desplazar. */
   .tasks-lots { border:1px solid var(--color-border); border-radius:var(--radius-lg); background:var(--color-surface-2); }
   .tasks-lots summary { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:44px; padding:8px 12px; cursor:pointer; font-weight:500; border-radius:var(--radius-md); }
-  .tasks-lots summary:focus-visible { outline:none; box-shadow:var(--ring); }
+  .tasks-lots summary:focus-visible { outline:2px solid var(--color-accent); outline-offset:2px; }
   .tasks-lots ul { list-style:none; margin:0; padding:0 12px 12px; display:flex; flex-direction:column; gap:8px; }
   .tasks-lot { display:flex; flex-direction:column; gap:6px; background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-lg); padding:10px 12px; }
   .tasks-lot-product { font-weight:600; overflow-wrap:anywhere; }
