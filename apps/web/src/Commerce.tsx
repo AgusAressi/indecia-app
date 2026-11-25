@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, errorMessage, request, type Session } from './api';
 import './commerce.css';
-import { CreditCard, Info, Plus, ShoppingCart, Trash2, TriangleAlert } from 'lucide-react';
+import { CreditCard, Info, Plus, RefreshCw, ShoppingCart, Trash2, TriangleAlert } from 'lucide-react';
 import { Badge, Button, Card, Checkbox, Modal, ModuleHeader, SidePanel } from './ui';
 import { offerTicketEmail, saleConfirmBody } from './features/sales/ticketEmail';
 import { addCartProduct, canSellProduct, saleDiscountSummary, lookupBarcode, previewPaymentsReady, validCart, type Product, type CartLine, type SaleInput, type Quote } from './features/sales/newSale';
@@ -99,7 +99,7 @@ function useCommerceContext(onExpired: Props['onExpired']) {
   return { accounts, shift, ticketEmailEnabled, loading, error, reload: () => setRefresh(value => value + 1) };
 }
 function ContextStatus({ context, disabled }: { context: ReturnType<typeof useCommerceContext>; disabled: boolean }) {
-  return <div className="commerce-context"><p>{context.loading ? 'Comprobando turno y cuentas…' : context.shift ? `${context.shift.status === 'CLOSING' ? 'Caja en cierre: solo cobros sin efectivo' : 'Turno abierto'}${context.shift.accountName ? ` · ${context.shift.accountName}` : ''}${context.shift.openedBy ? ` · abrió ${context.shift.openedBy.name}` : ''}` : 'No hay un turno abierto en la caja. Abrilo desde Caja y turnos antes de confirmar operaciones.'}</p><button type="button" className="text-button" disabled={disabled || context.loading} onClick={context.reload}>Actualizar turno y cuentas</button>{context.error && <p className="error-message" role="alert">{context.error}</p>}{!context.loading && !context.accounts.length && <p className="message">Administración debe configurar e inicializar las cuentas antes de registrar cobros.</p>}</div>;
+  return <div className="commerce-context"><p>{context.loading ? 'Comprobando turno y cuentas…' : context.shift ? `${context.shift.status === 'CLOSING' ? 'Caja en cierre: solo cobros sin efectivo' : 'Turno abierto'}${context.shift.accountName ? ` · ${context.shift.accountName}` : ''}${context.shift.openedBy ? ` · abrió ${context.shift.openedBy.name}` : ''}` : 'No hay un turno abierto en la caja. Abrilo desde Caja y turnos antes de confirmar operaciones.'}</p><Button className="commerce-context-reload" disabled={disabled || context.loading} onClick={context.reload}><RefreshCw size={16} aria-hidden="true" />Actualizar turno y cuentas</Button>{context.error && <p className="error-message" role="alert">{context.error}</p>}{!context.loading && !context.accounts.length && <p className="message">Administración debe configurar e inicializar las cuentas antes de registrar cobros.</p>}</div>;
 }
 
 /** F1.4 (RF-PRE-04, D-40): el motivo acompaña cualquier descuento manual. El tope de la vendedora lo valida el servidor. */

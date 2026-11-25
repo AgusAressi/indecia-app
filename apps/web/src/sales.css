@@ -1,6 +1,11 @@
 @layer components {
-  .sales-sources { display:flex; gap:8px; margin-bottom:20px; flex-wrap:wrap; }
-  .sales-sources [aria-pressed="true"] { background:var(--color-accent-soft); color:var(--color-accent); border-color:var(--color-accent-soft); }
+  /* Pestañas en píldora, como el filtro de Tareas. El prefijo .sales-list les gana al hover de .ui-button (G3). */
+  .sales-sources { display:inline-flex; flex-wrap:wrap; gap:4px; margin:0 0 20px; padding:4px; border:1px solid var(--color-border); border-radius:var(--radius-full); background:var(--color-surface-3); }
+  .sales-list .sales-sources .ui-button { min-height:36px; height:auto; padding:0 16px; border:0; background:transparent; color:var(--color-text-2); box-shadow:none; }
+  .sales-list .sales-sources .ui-button:hover:not(:disabled):not([aria-pressed="true"]) { background:var(--color-surface); color:var(--color-text); }
+  .sales-list .sales-sources .ui-button[aria-pressed="true"] { background:var(--color-ink); color:#fff; }
+  .sales-list .sales-sources .ui-button:disabled:not([aria-pressed="true"]) { color:var(--color-gray-8); }
+  @media(max-width:767px) { .sales-sources { display:flex; } .sales-list .sales-sources .ui-button { flex:1 1 0; min-height:44px; } }
   .sales-filters { margin:0 0 16px; padding:16px; border:1px solid var(--color-gray-5); border-radius:8px; background:white; }
   .sales-filter-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
   .sales-filters label { margin:0 0 6px; }
