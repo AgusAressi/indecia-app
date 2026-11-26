@@ -45,10 +45,13 @@ try {
   const button = name => page.getByRole('button', { name, exact: true });
   const field = name => page.getByLabel(name, { exact: true });
   const row = text => page.getByRole('row').filter({ hasText: text });
-  const submit = async (name, method, path) => { const response = page.waitForResponse(r => r.request().method() === method && new URL(r.url()).pathname === '/api' + path); await button(name).click(); const r = await response; assert(r.ok(), `${method} ${path}: ${r.status()}`); };
+  // Desde la serie de la interfaz (11/2026), las acciones de cada fila van en un menú "…" ("Acciones del registro" o "Acciones de {nombre}").
+  const rowAction = async (text, label) => { await row(text).getByRole('button', { name: /^Acciones (del registro|de )/ }).click(); await page.getByRole('menuitem', { name: label, exact: true }).click(); };
+  // Con un diálogo abierto, el botón de confirmar se busca adentro (el de la cabecera puede llamarse igual, como "Crear cuenta").
+  const submit = async (name, method, path) => { const response = page.waitForResponse(r => r.request().method() === method && new URL(r.url()).pathname === '/api' + path); const dialog = page.getByRole('dialog'); await ((await dialog.count()) ? dialog.last().getByRole('button', { name, exact: true }) : button(name)).click(); const r = await response; assert(r.ok(), `${method} ${path}: ${r.status()}`); };
   await page.goto(origin); await field('Usuario').fill(login); await field('Contraseña').fill(password); await button('Ingresar').click();
   // Account/BICA priority: create pending + opening, change to bank, preserve opening.
-  await button('Cuentas').click(); const accountCode = 'UI_BICA_' + suffix;
+  await button('Cuentas').click(); await button('Crear cuenta').click(); const accountCode = 'UI_BICA_' + suffix;
   await field('Código de cuenta').fill(accountCode); await field('Nombre de cuenta').fill(accountCode); await field('Tipo de cuenta').selectOption('PROCESSOR_PENDING');
   await field('Registrar saldo inicial ahora').check(); await field('Saldo inicial real').fill('1234.56');
   await submit('Crear cuenta', 'POST', '/accounts'); await row(accountCode).waitFor();
@@ -66,20 +69,20 @@ try {
   await button('Clientes y proveedores').click(); await button('Crear persona').click(); const personName = 'UI Person ' + suffix;
   await field('Nombre').fill(personName); await field('Email').fill('synthetic@example.invalid'); await submit('Guardar persona', 'POST', '/people'); await row(personName).waitFor();
   const person = await db.person.findFirstOrThrow({ where: { name: personName } });
-  await row(personName).getByRole('button', { name: 'Editar email de ' + personName, exact: true }).click(); await field('Teléfono').fill('123456789'); await submit('Guardar persona', 'PATCH', '/people/' + person.id);
-  for (const active of [false, true]) { await row(personName).getByRole('button', { name: active ? 'Reactivar' : 'Deshabilitar', exact: true }).click(); await field('Motivo').fill('Synthetic person lifecycle'); await submit('Confirmar', 'PATCH', '/people/' + person.id + '/status'); await row(personName).getByRole('button', { name: active ? 'Deshabilitar' : 'Reactivar', exact: true }).waitFor(); }
-  await row(personName).getByRole('button', { name: 'Borrar', exact: true }).click(); await field('Motivo').fill('Synthetic delete person'); await submit('Confirmar', 'DELETE', '/people/' + person.id); await row(personName).waitFor({ state: 'detached' });
+  await rowAction(personName, 'Editar'); await field('Teléfono').fill('123456789'); await submit('Guardar persona', 'PATCH', '/people/' + person.id);
+  for (const active of [false, true]) { await rowAction(personName, active ? 'Reactivar' : 'Deshabilitar'); await field('Motivo').fill('Synthetic person lifecycle'); await submit('Confirmar', 'PATCH', '/people/' + person.id + '/status'); assert.equal((await db.person.findUniqueOrThrow({ where: { id: person.id } })).active, active); }
+  await rowAction(personName, 'Borrar'); await field('Motivo').fill('Synthetic delete person'); await submit('Confirmar', 'DELETE', '/people/' + person.id); await row(personName).waitFor({ state: 'detached' });
   console.log('PASS: Chromium people create/edit/disable/reactivate/delete.');
   // Products.
   await button('Productos y stock').click(); await button('Crear producto').click(); const productCode = 'UI_PRODUCT_' + suffix; const productName = 'UI Product ' + suffix;
-  await field('Código').fill(productCode); await field('Nombre del producto').fill(productName); await field('Precio (ARS)').fill('10'); await field('Motivo').fill('Synthetic product create'); await submit('Guardar producto', 'POST', '/products'); await row(productCode).waitFor();
+  await field('Código').fill(productCode); await field('Nombre del producto').fill(productName); await field('Precio ($)').fill('10'); await field('Motivo').fill('Synthetic product create'); await submit('Guardar producto', 'POST', '/products'); await row(productCode).waitFor();
   const product = await db.sku.findUniqueOrThrow({ where: { code: productCode } });
-  await row(productCode).getByRole('button', { name: 'Editar producto', exact: true }).click(); await field('Precio (ARS)').fill('12'); await field('Motivo').fill('Synthetic product edit'); await submit('Guardar producto', 'PATCH', '/products/' + product.id + '/details');
-  for (const active of [false, true]) { await row(productCode).getByRole('button', { name: active ? 'Reactivar' : 'Deshabilitar', exact: true }).click(); await field('Motivo del cambio').fill('Synthetic product lifecycle'); await submit('Confirmar cambio', 'PATCH', '/products/' + product.id + '/details'); await row(productCode).getByRole('button', { name: active ? 'Deshabilitar' : 'Reactivar', exact: true }).waitFor(); }
-  await row(productCode).getByRole('button', { name: 'Borrar', exact: true }).click(); await field('Motivo del cambio').fill('Synthetic delete product'); await submit('Confirmar cambio', 'DELETE', '/products/' + product.id); await row(productCode).waitFor({ state: 'detached' });
+  await rowAction(productCode, 'Editar producto'); await field('Precio ($)').fill('12'); await field('Motivo').fill('Synthetic product edit'); await submit('Guardar producto', 'PATCH', '/products/' + product.id + '/details');
+  for (const active of [false, true]) { await rowAction(productCode, active ? 'Reactivar' : 'Deshabilitar'); await field('Motivo del cambio').fill('Synthetic product lifecycle'); await submit('Confirmar cambio', 'PATCH', '/products/' + product.id + '/details'); await row(productCode).getByText('Deshabilitado', { exact: true }).waitFor({ state: active ? 'detached' : 'visible' }); }
+  await rowAction(productCode, 'Borrar'); await field('Motivo del cambio').fill('Synthetic delete product'); await submit('Confirmar cambio', 'DELETE', '/products/' + product.id); await row(productCode).waitFor({ state: 'detached' });
   console.log('PASS: Chromium products create/edit/disable/reactivate/delete.');
   // Users.
-  await button('Usuarios y accesos').click(); const member = 'ui_member_' + suffix;
+  await button('Usuarios y accesos').click(); await button('Crear usuario').click(); const member = 'ui_member_' + suffix;
   await field('Usuario').fill(member); await field('Contraseña inicial').fill(randomBytes(24).toString('hex')); await submit('Crear usuario', 'POST', '/admin/users'); await row(member).waitFor();
   const user = await db.user.findUniqueOrThrow({ where: { login: member } }); const renamed = member + '_edit';
   await row(member).getByRole('button', { name: 'Editar acceso de ' + member, exact: true }).click(); await field('Usuario',).last().fill(renamed); await field('Motivo del cambio').fill('Synthetic login edit'); await submit('Confirmar cambio', 'PATCH', '/admin/users/' + user.id); await row(renamed).waitFor();
