@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Quote } from '../src/features/sales/newSale.ts';
-import { cashShortfall, nextConfirmation, quoteChanges, TENDERED_PROBE, withTenderedProbe } from '../src/features/sales/quoteChanges.ts';
+import { cashShortfall, nextConfirmation, noDifferencesMessage, QUOTE_CONDITIONS_CHANGED, quoteChanges, TENDERED_PROBE, withTenderedProbe } from '../src/features/sales/quoteChanges.ts';
 import { saleConfirmBody } from '../src/features/sales/ticketEmail.ts';
 import type { SaleInput } from '../src/features/sales/newSale.ts';
 
@@ -136,4 +136,11 @@ test('Confirmar con el total nuevo: el cuerpo lleva el quoteHash nuevo, una clav
   assert.equal(nextConfirmation({ changes, next: null }, 'k'), null);
   assert.equal(nextConfirmation({ changes: { ...changes, canConfirm: false }, next: { input, quote: after } }, 'k'), null);
   assert.equal(nextConfirmation({ changes, next: { input: withTenderedProbe(input), quote: after } }, 'k'), null);
+});
+
+test('D-139: un 409 sin diferencias visibles lleva el texto neutro; el efectivo de menos sin cambios, su mensaje de siempre', () => {
+  assert.equal(noDifferencesMessage('QUOTE_CHANGED'), QUOTE_CONDITIONS_CHANGED);
+  assert.equal(QUOTE_CONDITIONS_CHANGED, 'Cambiaron las condiciones de la venta, por ejemplo la fecha. Revisá antes de confirmar.');
+  assert.equal(noDifferencesMessage('TENDERED_INSUFFICIENT'), null);
+  assert.equal(noDifferencesMessage(undefined), null);
 });
