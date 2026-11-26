@@ -141,3 +141,11 @@
   .sale-cart input { padding-left:8px; padding-right:8px; }
   @media(max-width:767px),(pointer:coarse) { .sale-discount-control input { min-height:44px; } }
 }
+/* RN-VEN-04: modal "Cambió un precio" (prototipo, pantalla 3). */
+@layer components {
+  .sale-price-change { display:grid; gap:16px; }
+  .sale-price-change ul { margin:0; padding-left:18px; line-height:1.6; }
+  .ui-module-modal .sale-price-change-totals { margin:0; max-width:none; }
+  .sale-price-change-totals small { color:var(--color-text-2); font-size:var(--text-md); }
+  .sale-price-change-next { margin:0; font-weight:500; }
+}

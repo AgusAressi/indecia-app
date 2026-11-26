@@ -62,6 +62,7 @@ export function errorMessage(error: unknown, login = false): string {
   const status = error instanceof ApiError ? error.status : 0;
   const messages: Record<string, string> = {
     TICKET_NOT_FOUND: 'Este comprobante no tiene un ticket disponible para tu sesión.',
+    TENDERED_INSUFFICIENT: 'Lo que entregó el cliente no alcanza para el total. Corregí "Entregó" o agregá otro medio de pago.',
     EMAIL_RECIPIENT_REQUIRED: 'Ingresá un correo válido para enviar este ticket.',
     EMAIL_UNCERTAIN: 'Revisá si llegó el correo antes de reintentar el envío.',
     TICKET_EMAIL_DISABLED: 'El envío por email todavía no está activo.',
