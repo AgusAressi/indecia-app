@@ -15,7 +15,7 @@ import { SaleTicketScreen, type Ticket } from './features/sales/SaleTicket';
 import { sendTracked } from './pendingOperation';
 import { PendingRecoveryNotice, usePendingRecovery } from './features/pending/PendingRecovery';
 import { quoteLineNotes } from './features/lots/lots';
-import { cashShortfall, nextConfirmation, quoteChanges, withTenderedProbe, type QuoteChanges } from './features/sales/quoteChanges';
+import { cashShortfall, nextConfirmation, noDifferencesMessage, quoteChanges, withTenderedProbe, type QuoteChanges } from './features/sales/quoteChanges';
 import './features/lots/lots.css';
 
 type Props = { session: Session; onExpired: (error: unknown) => void; onPendingChange?: (pending: boolean) => void };
@@ -232,7 +232,7 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
     }
     // El modal se abre solo si cambió algo (Agus, 26/11/2026). Si no (por ejemplo, la vendedora cargó menos efectivo del
     // necesario), va solo el mensaje del error original, como antes.
-    if (!changes.hasDifferences) { fail(original); setReview(null); return; }
+    if (!changes.hasDifferences) { const neutral = noDifferencesMessage(original.code); if (neutral) setError(neutral); else fail(original); setReview(null); return; }
     setCalculatedTotal(total);
     setPriceChange({ changes, next, credit });
   }

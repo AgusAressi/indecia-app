@@ -117,3 +117,13 @@ export function nextConfirmation<T extends { input: SaleInput; quote: Quote }>(p
   if (pending.next.input.payments.some(payment => payment.tendered === TENDERED_PROBE)) return null;
   return { target: pending.next, idempotencyKey: newKey };
 }
+
+/**
+ * D-139 (Agus, 26/11/2026): si el servidor dio 409 `QUOTE_CHANGED` pero las dos vistas previas no muestran diferencias
+ * (por ejemplo, cambió la fecha), no se abre el modal y va este texto neutro. Para otro error (efectivo de menos sin
+ * cambios), null: se muestra el mensaje de siempre de ese código.
+ */
+export const QUOTE_CONDITIONS_CHANGED = 'Cambiaron las condiciones de la venta, por ejemplo la fecha. Revisá antes de confirmar.';
+export function noDifferencesMessage(code: string | undefined): string | null {
+  return code === 'QUOTE_CHANGED' ? QUOTE_CONDITIONS_CHANGED : null;
+}
