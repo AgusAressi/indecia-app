@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, errorMessage, request, type Session } from './api';
 import './commerce.css';
 import { CreditCard, Info, Plus, RefreshCw, ShoppingCart, Trash2, TriangleAlert } from 'lucide-react';
-import { Badge, Button, Card, Checkbox, Modal, ModuleHeader, SidePanel } from './ui';
+import { Alert, Badge, Button, Card, Checkbox, Modal, ModuleHeader, SidePanel } from './ui';
 import { offerTicketEmail, saleConfirmBody } from './features/sales/ticketEmail';
 import { addCartProduct, canSellProduct, saleDiscountSummary, lookupBarcode, previewPaymentsReady, validCart, type Product, type CartLine, type SaleInput, type Quote } from './features/sales/newSale';
 import { useSalePreview } from './features/sales/useSalePreview';
@@ -15,6 +15,7 @@ import { SaleTicketScreen, type Ticket } from './features/sales/SaleTicket';
 import { sendTracked } from './pendingOperation';
 import { PendingRecoveryNotice, usePendingRecovery } from './features/pending/PendingRecovery';
 import { quoteLineNotes } from './features/lots/lots';
+import { cashShortfall, nextConfirmation, quoteChanges, withTenderedProbe, type QuoteChanges } from './features/sales/quoteChanges';
 import './features/lots/lots.css';
 
 type Props = { session: Session; onExpired: (error: unknown) => void; onPendingChange?: (pending: boolean) => void };
@@ -135,7 +136,9 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
   function saleInput(components: Component[]): SaleInput {
     return { businessDate: saleDate, ...(dateReasonNeeded ? { businessDateReason: dateReason.trim() } : {}), saleDiscountPercent: decimal(saleDiscount || '0'), ...(manualDiscount ? { discountReason: discountReason.trim() } : {}), ...(customer ? { customerId: customer.id } : {}), lines: lines.map(line => ({ skuId: line.product.id, quantity: decimal(line.quantity), manualDiscountPercent: decimal(line.discount || '0') })), payments: components };
   }
-  const [review, setReview] = useState<{ input: SaleInput; quote: Quote } | null>(null); const [lastTicket, setLastTicket] = useState<Ticket | null>(null); const [calculatedTotal, setCalculatedTotal] = useState<string | null>(null); const operationKey = useRef('');
+  const [review, setReview] = useState<{ input: SaleInput; quote: Quote } | null>(null);
+  // RN-VEN-04: la vista previa nueva después de un 409 QUOTE_CHANGED, con lo que cambió respecto de la revisada.
+  const [priceChange, setPriceChange] = useState<{ changes: QuoteChanges; next: { input: SaleInput; quote: Quote } | null; credit: boolean } | null>(null); const [lastTicket, setLastTicket] = useState<Ticket | null>(null); const [calculatedTotal, setCalculatedTotal] = useState<string | null>(null); const operationKey = useRef('');
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [scanBusy, setScanBusy] = useState(false);
   const [weightProduct, setWeightProduct] = useState<Product | null>(null); const [weight, setWeight] = useState(''); const [weightError, setWeightError] = useState('');
@@ -193,17 +196,59 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
     }
     catch (failure) { fail(failure); } finally { setBusy(false); }
   }
-  async function confirm() {
-    if (!review || !context.shift) return;
+  async function confirm(target = review) {
+    if (!target || !context.shift) return;
     setBusy(true); setError(''); setNotice('');
     try {
       // Ante 0/5xx/401 la confirmación queda guardada (sin texto libre) para reintentarla aunque se desmonte la pantalla.
-      const response = await sendTracked<SaleResponse>('sale', { method: 'POST', path: '/sales', csrfToken: session.csrfToken, userId: session.user.id, body: saleConfirmBody(review.input, { quoteHash: review.quote.quoteHash, shiftId: context.shift.id, idempotencyKey: operationKey.current, offerEmail, sendTicketEmail }) });
+      const response = await sendTracked<SaleResponse>('sale', { method: 'POST', path: '/sales', csrfToken: session.csrfToken, userId: session.user.id, body: saleConfirmBody(target.input, { quoteHash: target.quote.quoteHash, shiftId: context.shift.id, idempotencyKey: operationKey.current, offerEmail, sendTicketEmail }) });
       setPaymentOpen(false); setLastTicket(response.ticket ?? null); setCalculatedTotal(null); setLines([]); setPayments([]); setReview(null); setCustomer(null); setSendTicketEmail(false); setProductSearch(''); setSaleDate(businessToday()); setSaleDiscount('0'); setDiscountOpen(false); setDiscountReason(''); setDateReason(''); operationKey.current = ''; setUncertain(false); setNotice(`Venta ${response.sale.number} confirmada.${response.payment?.change && response.payment.change !== '0.00' ? ` Vuelto: ${money(response.payment.change)}.` : ''}`);
     } catch (failure) {
       if (failure instanceof ApiError && (failure.status === 0 || failure.status >= 500)) { setUncertain(true); setError('No recibimos la confirmación. No armes otra venta ni recargues la página: reintentá la misma confirmación para recuperar su resultado sin duplicarla.'); }
+      // Al confirmar, el servidor recalcula y controla lo entregado antes que el quoteHash: si la revisión pasó con ese
+      // "Entregó" y ahora no alcanza, también cambió algo (por ejemplo, un precio) y se muestra el mismo modal.
+      else if (failure instanceof ApiError && (failure.code === 'QUOTE_CHANGED' || failure.code === 'TENDERED_INSUFFICIENT')) { setUncertain(false); operationKey.current = ''; await showPriceChange(target, failure); }
       else { setUncertain(false); fail(failure); if (!(failure instanceof ApiError && failure.status === 401)) { setReview(null); operationKey.current = ''; } }
     } finally { setBusy(false); }
+  }
+  /**
+   * RN-VEN-04 (modal "Cambió un precio"): el 409 llega sin el total nuevo (D-4), así que se pide otra vez la vista previa
+   * con lo mismo y se comparan las dos. El servidor sigue siendo el único que calcula.
+   */
+  async function showPriceChange(target: { input: SaleInput; quote: Quote }, original: ApiError) {
+    const credit = !!customer?.creditEnabled;
+    let changes: QuoteChanges; let next: { input: SaleInput; quote: Quote } | null; let total: string;
+    try {
+      const result = await request<Quote>('/sales/quote', { method: 'POST', csrfToken: session.csrfToken, body: target.input });
+      changes = quoteChanges(target.quote, result, { creditEnabled: credit }); next = { input: target.input, quote: result }; total = result.total;
+    } catch (failure) {
+      if (!(failure instanceof ApiError && failure.code === 'TENDERED_INSUFFICIENT')) { fail(failure); if (!(failure instanceof ApiError && failure.status === 401)) setReview(null); return; }
+      // Lo entregado no alcanza: se sondea el total con un "Entregó" de relleno (la vista previa no escribe nada). El
+      // sondeo nunca se confirma: no queda una vista previa "siguiente" y el modal solo ofrece revisar el cobro.
+      try {
+        const probe = await request<Quote>('/sales/quote', { method: 'POST', csrfToken: session.csrfToken, body: withTenderedProbe(target.input) });
+        changes = quoteChanges(target.quote, probe, { creditEnabled: credit, cashShortBy: cashShortfall(target.input, probe) ?? '0.00' }); next = null; total = probe.total;
+      } catch (again) { fail(again); if (!(again instanceof ApiError && again.status === 401)) setReview(null); return; }
+    }
+    // El modal se abre solo si cambió algo (Agus, 26/11/2026). Si no (por ejemplo, la vendedora cargó menos efectivo del
+    // necesario), va solo el mensaje del error original, como antes.
+    if (!changes.hasDifferences) { fail(original); setReview(null); return; }
+    setCalculatedTotal(total);
+    setPriceChange({ changes, next, credit });
+  }
+  /** "Revisar la venta" vuelve a la revisión con el total nuevo; "Revisar el cobro", al formulario del cobro. */
+  function reviewAfterPriceChange() {
+    if (!priceChange || busy) return;
+    const attempt = nextConfirmation(priceChange, crypto.randomUUID());
+    if (attempt) { setReview(attempt.target); operationKey.current = attempt.idempotencyKey; }
+    else { setReview(null); operationKey.current = ''; setPaymentOpen(true); }
+    setPriceChange(null);
+  }
+  /** Confirma con la vista previa nueva y una clave nueva: la anterior quedó atada al pedido que dio 409. */
+  function confirmAfterPriceChange() {
+    const attempt = priceChange && !busy ? nextConfirmation(priceChange, crypto.randomUUID()) : null;
+    if (!attempt) return;
+    setPriceChange(null); setReview(attempt.target); operationKey.current = attempt.idempotencyKey; void confirm(attempt.target);
   }
   const overpaid = review ? cents(review.quote.overpaid) ?? 0n : 0n;
   const owing = review ? cents(review.quote.pending) ?? 0n : 0n;
@@ -293,6 +338,9 @@ export function Sales({ session, onExpired, onPendingChange }: Props) {
       </section>
     </div>
     <div className="sale-mobile-bar" role="region" aria-label="Total y cobro"><div className="sale-mobile-total"><span>Total</span><strong>{displayedQuote ? money(displayedQuote.total) : lines.length ? '—' : money('0')}</strong></div><Button variant="primary" size="lg" disabled={chargeDisabled} onClick={openPayment}><CreditCard size={16} aria-hidden="true" />{chargeLabel}</Button></div>
+    <Modal open={priceChange !== null} title="Cambió un precio mientras armabas la venta" width={520} preventClose={busy} onClose={reviewAfterPriceChange} footer={<><Button disabled={busy} onClick={reviewAfterPriceChange}>{priceChange?.changes.canConfirm && priceChange.next ? 'Revisar la venta' : 'Revisar el cobro'}</Button>{priceChange?.changes.canConfirm && priceChange.next && <Button variant="primary" disabled={busy} onClick={confirmAfterPriceChange}>Confirmar con el total nuevo</Button>}</>}>
+      {priceChange && <PriceChangeDetails changes={priceChange.changes} credit={priceChange.credit} />}
+    </Modal>
     <Modal open={weightProduct !== null} title="Ingresar peso" width={440} preventClose={locked} onClose={() => { if (!locked) setWeightProduct(null); }}>
       <p className="form-description">{weightProduct?.name}. Ingresá el peso real en kilogramos; no se agrega 1 kg automáticamente.</p>
       <form onSubmit={addWeight}><label htmlFor="sale-weight">Peso en kg</label><input id="sale-weight" value={weight} onChange={event => setWeight(event.target.value)} required inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,3})?" maxLength={18} disabled={locked} placeholder="Ej.: 0,250" />{weightError && <p className="error-message" role="alert">{weightError}</p>}<div className="form-actions"><Button disabled={locked} onClick={() => setWeightProduct(null)}>Cancelar</Button><Button variant="primary" type="submit" disabled={locked}>Agregar al detalle</Button></div></form>
@@ -417,4 +465,30 @@ export function FinancialCorrections({ session, onExpired, onPendingChange, kind
  {(target||kind==='shift')&&<form onSubmit={event=>void correct(event)}><h3>{kind==='sale'?'Anular venta':kind==='payment'?'Revertir cobro':'Corregir turno cerrado'}{kind!=='shift'?` ${target}`:''}</h3>{kind==='shift'&&<><label htmlFor="correction-shift-target">Identificador del turno cerrado</label><input id="correction-shift-target" required pattern="[1-9][0-9]*" value={target} disabled={locked} onChange={event=>setTarget(event.target.value)}/><label htmlFor="correction-shift-amount">Importe de la corrección</label><input id="correction-shift-amount" required inputMode="decimal" pattern="-?[0-9]+([.,][0-9]{1,2})?" value={amount} disabled={locked} onChange={event=>setAmount(event.target.value)}/></>}
  <label htmlFor={`correction-${kind}-reason`}>Motivo de la corrección</label><input id={`correction-${kind}-reason`} required minLength={3} maxLength={255} value={reason} disabled={locked} onChange={event=>setReason(event.target.value)}/><div className="form-actions"><button className="primary-button" disabled={busy||disabled} type="submit">{busy?'Registrando…':uncertain?'Reintentar la misma corrección':'Confirmar corrección'}</button>{kind!=='shift'&&<button className="secondary-button" type="button" disabled={locked} onClick={()=>setTarget('')}>Cancelar</button>}</div></form>}
  </section>;
+}
+
+/** Detalle del modal "Cambió un precio" (RN-VEN-04). Solo precios de venta, nunca costos (RN-COM-04). */
+function PriceChangeDetails({ changes, credit }: { changes: QuoteChanges; credit: boolean }) {
+  const title = changes.prices.length ? (changes.prices.length === 1 ? 'Cambió el precio de un producto' : `Cambió el precio de ${changes.prices.length} productos`) : changes.discounts.length ? 'Cambió un descuento' : 'Cambiaron las condiciones de la venta';
+  const pendingShown = !/^0(?:\.0+)?$/.test(changes.pendingBefore) || !/^0(?:\.0+)?$/.test(changes.pendingAfter);
+  const next = changes.canConfirm ? 'Avisale al cliente el total nuevo antes de confirmar. No se cobra otro importe sin que lo revises.'
+    : changes.blockedBy === 'account' ? 'Cambia lo que queda a cuenta corriente del cliente. Revisá el cobro y avisale el total nuevo antes de confirmar.'
+    : changes.cashShortBy ? 'Lo que entregó el cliente ya no alcanza para el total nuevo. Avisale el total nuevo y revisá el cobro.'
+    : 'El cobro cargado ya no cierra con el total nuevo. Revisalo y avisale al cliente el total nuevo antes de confirmar.';
+  return <div className="sale-price-change">
+    <Alert tone="warning" title={title}>
+      {changes.prices.length || changes.discounts.length ? <ul>
+        {changes.prices.map(line => <li key={`p-${line.skuId}`}>{line.name}: de {money(line.before)} a {money(line.after)}</li>)}
+        {changes.discounts.map(line => <li key={`d-${line.skuId}`}>{line.name}: descuento de {line.before} % a {line.after} %</li>)}
+      </ul> : <p>Cambió una regla de descuento, la fecha u otra condición entre la revisión y la confirmación.</p>}
+    </Alert>
+    <dl className="commerce-totals sale-price-change-totals">
+      <div><dt>Total anterior</dt><dd>{money(changes.totalBefore)}</dd></div>
+      <div className="commerce-total"><dt>Total nuevo</dt><dd>{money(changes.totalAfter)}</dd></div>
+      {changes.cashShortBy && <div><dt>Falta en efectivo</dt><dd>{changes.cashShortBy === '0.00' ? 'Lo entregado no alcanza' : money(changes.cashShortBy)}</dd></div>}
+      {!changes.cashShortBy && (changes.changeBefore || changes.changeAfter) && <div><dt>Vuelto</dt><dd>{changes.changeAfter ? money(changes.changeAfter) : 'Sin vuelto'} <small>(antes, {changes.changeBefore ? money(changes.changeBefore) : 'sin vuelto'})</small></dd></div>}
+      {pendingShown && <div><dt>{credit ? 'A cuenta corriente' : 'Saldo pendiente'}</dt><dd>{money(changes.pendingAfter)} <small>(antes, {money(changes.pendingBefore)})</small></dd></div>}
+    </dl>
+    <p className="sale-price-change-next">{next}</p>
+  </div>;
 }
