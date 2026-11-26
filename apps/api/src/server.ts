@@ -7,6 +7,7 @@ import { prismaPeopleStore } from './people.js';
 import { prismaProductsStore } from './products.js';
 import { prismaExpiryStore } from './inventory/expiry-store.js';
 import { dailyReviewScheduler } from './inventory/daily-review.js';
+import { runRetentionPurge } from './retention.js';
 import { prismaTreasuryStore } from './treasury/routes.js';
 import { prismaCommerceStore } from './commerce/index.js';
 import { createTicketMailer, ticketEmailWorker } from './commerce/ticket-mail.js';
@@ -26,7 +27,9 @@ const version = readInstalledVersion();
 const app = buildApp({ logger: true, procurement: prismaProcurementStore(database), correctionDatabase: database, treasury: prismaTreasuryStore(database), commerce: prismaCommerceStore(database,!!ticketMailer), people: prismaPeopleStore(database), products: prismaProductsStore(database), expiry: prismaExpiryStore(database), tasksDatabase: database, webDist: process.env.WEB_DIST || undefined, trustLoopbackProxy: process.env.TRUST_PROXY_LOOPBACK === 'true', hsts: production && process.env.SEND_HSTS === 'true', version, auth: { store: prismaAuthStore(database), publicOrigin, secureCookies: process.env.NODE_ENV === 'production' }, checkDatabase: async () => { await database.$queryRaw`SELECT 1`; await database.role.count(); } });
 // F2.4: el programador de la revisión diaria se detiene antes de cerrar la conexión (`revisor`).
 const dailyReview = dailyReviewScheduler(database, detail => app.log.warn({ detail }, 'Daily review failed'));
-app.addHook('onClose', async () => { dailyReview.stop(); await ticketWorker.stop(); await database.$disconnect(); });
+// F3.8: la purga de retención usa el mismo programador, con su propio job (una falla no toca la revisión de vencimientos).
+const retentionPurge = dailyReviewScheduler(database, detail => app.log.warn({ detail }, 'Retention purge failed'), undefined, undefined, runRetentionPurge);
+app.addHook('onClose', async () => { dailyReview.stop(); retentionPurge.stop(); await ticketWorker.stop(); await database.$disconnect(); });
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => { void app.close().catch(() => { process.exitCode = 1; }); });
 }
@@ -35,6 +38,7 @@ try {
   ticketWorker.start();
   // F2.4 (D-115): la revisión diaria se chequea cada 15 minutos; corre si ya pasaron las 6:00 y no hay una OK de hoy.
   dailyReview.start();
+  retentionPurge.start();
 } catch {
   app.log.error('API startup failed');
   await app.close();

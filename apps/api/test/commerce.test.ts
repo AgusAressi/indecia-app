@@ -144,7 +144,7 @@ test('invalid quantities, pending units, zero prices and unrepresentable interme
 function authFixture(role:'SELLER'|'ADMIN'='SELLER') {
  const token='1'.repeat(64),tokenHash=createHash('sha256').update(token).digest('hex'),csrf='2'.repeat(64);
  const user={id:1n,login:'synthetic',active:true,passwordHash:'not-used',mustChangePassword:false,role:{code:role}};
- const store:AuthStore={findUser:async()=>null,findSession:async h=>h===tokenHash?{tokenHash,csrfToken:csrf,expiresAt:new Date(Date.now()+60000),revokedAt:null,user}:null,createSession:async()=>false,revokeSession:async()=>{},changePassword:async()=>false,consumeLoginAttempt:async()=>true,listUsers:async()=>[],createUser:async()=>null,updateUser:async()=>null};
+ const store:AuthStore={findUser:async()=>null,findSession:async h=>h===tokenHash?{tokenHash,csrfToken:csrf,id:1n,createdAt:new Date(),lastSeenAt:new Date(),expiresAt:new Date(Date.now()+60000),revokedAt:null,user}:null,createSession:async()=>false,revokeSession:async()=>{},changePassword:async()=>false,consumeLoginAttempt:async()=>true,listUsers:async()=>[],createUser:async()=>null,updateUser:async()=>null};
  return {store,headers:{origin:'https://indecia.test',cookie:`indecia_session=${token}`,'x-csrf-token':csrf}};
 }
 function commerceFixture(){

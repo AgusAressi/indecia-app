@@ -4,26 +4,55 @@ import * as argon2 from 'argon2';
 import cookie from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isRole, normalizeLogin, permissionsByRole, roles, validPassword } from './policy.js';
-import type { AuthSession, AuthStore, AuthUser, SessionInput } from './store.js';
+import type { AccessEventInput, AuthSession, AuthStore, AuthUser, LoginLimit, SessionInput } from './store.js';
 
-const ttl = 8 * 60 * 60_000;
+/** F3.8 (D-24, `08` §4.3): 30 min sin uso o 12 h desde el ingreso, lo que pase primero. */
+export const SESSION_IDLE_MS = 30 * 60_000;
+export const SESSION_MAX_MS = 12 * 60 * 60_000;
+/** `lastSeenAt` se escribe como máximo una vez por minuto. */
+export const SESSION_TOUCH_MS = 60_000;
+/** F3.8 (decisión 6): intentos fallidos por ventana de 15 min. */
+export const LOGIN_LIMITS = { IP: 30, LOGIN_IP: 5, LOGIN: 20 } as const;
+/** F3.8 (B2 de `seguridad`): tope de 403 auditados por usuario (o por IP sin sesión) por minuto, en memoria. */
+export const FORBIDDEN_AUDIT_PER_MINUTE = 30;
 const cookieName = 'indecia_session';
 const hash = (input: string) => createHash('sha256').update(input).digest('hex');
 const argonOptions = { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 1 } as const;
 export const hashPassword = (value: string) => argon2.hash(value, argonOptions);
 export const verifyPassword = async (encoded: string, value: string) => { try { return await argon2.verify(encoded, value); } catch { return false; } };
-export interface AuthOptions { store: AuthStore; publicOrigin: string; secureCookies: boolean; }
+/** `now` es el reloj (inyectable en los tests, así no se esperan minutos reales). */
+export interface AuthOptions { store: AuthStore; publicOrigin: string; secureCookies: boolean; now?: () => Date; }
 export function userDto(user: AuthUser) { return { id: String(user.id), login: user.login, role: user.role.code, active: user.active, mustChangePassword: user.mustChangePassword }; }
-function sessionInput(userId: bigint): { token: string; input: SessionInput } {
+function sessionInput(userId: bigint, now: Date): { token: string; input: SessionInput } {
   const token = randomBytes(32).toString('hex');
-  return { token, input: { userId, tokenHash: hash(token), csrfToken: randomBytes(32).toString('hex'), expiresAt: new Date(Date.now() + ttl) } };
+  return { token, input: { userId, tokenHash: hash(token), csrfToken: randomBytes(32).toString('hex'), createdAt: now, lastSeenAt: now, expiresAt: new Date(now.getTime() + SESSION_MAX_MS) } };
+}
+/**
+ * F3.8: por qué terminó una sesión, recalculado siempre en el servidor (no alcanza con `expiresAt`). Si vencieron las dos
+ * cosas, gana la que pasó primero. `INVALID` si faltan las fechas (nunca se deja pasar una sesión sin poder calcularlo).
+ */
+export function sessionEnding(session: Pick<AuthSession, 'createdAt' | 'lastSeenAt' | 'expiresAt'>, now: Date): 'SESSION_IDLE' | 'SESSION_EXPIRED' | 'INVALID' | null {
+  const time = (value: unknown) => value instanceof Date ? value.getTime() : NaN;
+  const created = time(session.createdAt), seen = time(session.lastSeenAt), expires = time(session.expiresAt), t = now.getTime();
+  if (![created, seen, expires, t].every(Number.isFinite)) return 'INVALID';
+  const idleAt = seen + SESSION_IDLE_MS, maxAt = Math.min(created + SESSION_MAX_MS, expires);
+  const idle = t >= idleAt, expired = t >= maxAt;
+  if (!idle && !expired) return null;
+  if (idle && expired) return idleAt < maxAt ? 'SESSION_IDLE' : 'SESSION_EXPIRED';
+  return idle ? 'SESSION_IDLE' : 'SESSION_EXPIRED';
 }
 function sameSecret(a: string, b: string): boolean { const x = Buffer.from(a); const y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); }
 function payload(user: AuthUser, csrfToken: string) { return { user: userDto(user), permissions: isRole(user.role.code) ? permissionsByRole[user.role.code] : [], csrfToken }; }
 const loginBody = { type: 'object', additionalProperties: false, required: ['login', 'password'], properties: { login: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9._@+-]+$' }, password: { type: 'string', minLength: 1, maxLength: 128 } } } as const;
+const sessionEndedMessage = { SESSION_IDLE: 'Tu sesión se cerró por inactividad. Volvé a ingresar.', SESSION_EXPIRED: 'Tu sesión venció. Volvé a ingresar.' } as const;
+// Mismo cuerpo y mismos encabezados para un login que existe y uno que no (no se pueden adivinar los usuarios).
+const loginRejected = { message: 'Usuario o contraseña incorrectos.' };
+const loginLocked = { message: 'Demasiados intentos. Esperá unos minutos.' };
+const LOGIN_RETRY_AFTER = '900';
 
 export function registerAuth(app: FastifyInstance, options: AuthOptions) {
   const { store, publicOrigin, secureCookies } = options;
+  const clock = options.now ?? (() => new Date());
   const configuredOrigin = new URL(publicOrigin);
   if (configuredOrigin.origin !== publicOrigin || !['http:', 'https:'].includes(configuredOrigin.protocol)) throw new Error('PUBLIC_ORIGIN must be an exact HTTP(S) origin');
   if (secureCookies && configuredOrigin.protocol !== 'https:') throw new Error('Production authentication requires HTTPS PUBLIC_ORIGIN');
@@ -31,52 +60,134 @@ export function registerAuth(app: FastifyInstance, options: AuthOptions) {
   const dummyHash = hashPassword(randomBytes(32).toString('hex'));
   const sessions = new WeakMap<FastifyRequest, AuthSession>();
   const passwordPaths = new Set(['/auth/me', '/auth/logout', '/auth/password']);
-  const setCookie = (reply: FastifyReply, token: string) => reply.setCookie(cookieName, token, { path: '/', httpOnly: true, secure: secureCookies, sameSite: 'strict', maxAge: ttl / 1000 });
+  const setCookie = (reply: FastifyReply, token: string) => reply.setCookie(cookieName, token, { path: '/', httpOnly: true, secure: secureCookies, sameSite: 'strict', maxAge: SESSION_MAX_MS / 1000 });
   const clearCookie = (reply: FastifyReply) => reply.clearCookie(cookieName, { path: '/', httpOnly: true, secure: secureCookies, sameSite: 'strict' });
+  // F3.8: la auditoría de accesos nunca cambia la respuesta: si falla, solo queda el código en el log.
+  const access = async (event: AccessEventInput) => { try { await store.recordAccess(event); } catch (error) { app.log.warn({ code: String((error as { code?: unknown })?.code ?? 'ERROR').slice(0, 40) }, 'Access event failed'); } };
+  // F3.8 (B2): el código interno de cada 403 del hook (no se agrega a la respuesta); los del dominio salen del cuerpo.
+  const forbiddenCodes = new WeakMap<FastifyRequest, string>();
+  const forbid = (request: FastifyRequest, reply: FastifyReply, code: string, body: Record<string, unknown>) => { forbiddenCodes.set(request, code); return reply.code(403).send(body); };
+  const lastTouch = new Map<string, number>();
+  const touchDue = (id: string, t: number) => {
+    if (lastTouch.size > 10_000) for (const [key, at] of lastTouch) if (t - at >= SESSION_TOUCH_MS) lastTouch.delete(key);
+    const previous = lastTouch.get(id);
+    if (previous !== undefined && t - previous < SESSION_TOUCH_MS && t >= previous) return false;
+    lastTouch.set(id, t); return true;
+  };
   app.addHook('onRequest', async (request, reply) => {
     const path = request.routeOptions.url;
     if (!path) return; // Unknown routes remain 404 and expose no business data.
     // OPS-04a: la web compilada (HTML y archivos, sin datos del negocio) se sirve sin sesión. Solo GET y HEAD.
     if (path === WEB_ROUTE) return;
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
-      if (request.headers.origin !== publicOrigin) return reply.code(403).send({ message: 'Origen no permitido.' });
+      if (request.headers.origin !== publicOrigin) return forbid(request, reply, 'ORIGIN_NOT_ALLOWED', { message: 'Origen no permitido.' });
     }
     if ((request.method === 'GET' && ['/health', '/ready'].includes(path)) || (request.method === 'POST' && path === '/auth/login')) return;
     const token = request.cookies[cookieName];
     const session = token && /^[a-f0-9]{64}$/.test(token) ? await store.findSession(hash(token)) : null;
-    if (!session || session.revokedAt || session.expiresAt <= new Date() || !session.user.active || session.user.deletedAt || !isRole(session.user.role.code)) {
+    // M-4 de `seguridad`: la sesión revocada (cierre de caja, salida, desactivación) responde con su código, para que la
+    // web lo explique. Solo lo ve quien tiene el token.
+    if (session?.revokedAt) { clearCookie(reply); return reply.code(401).send({ message: 'Tu sesión se cerró. Volvé a ingresar.', code: 'SESSION_REVOKED' }); }
+    if (!session || !session.user.active || session.user.deletedAt || !isRole(session.user.role.code)) {
       clearCookie(reply); return reply.code(401).send({ message: 'Iniciá sesión para continuar.' });
+    }
+    // F3.8 (D-24): 30 min sin uso o 12 h desde el ingreso. Al vencer, la sesión queda revocada y se audita una sola vez.
+    const now = clock();
+    const ending = sessionEnding(session, now);
+    if (ending === 'INVALID') { clearCookie(reply); return reply.code(401).send({ message: 'Iniciá sesión para continuar.' }); }
+    if (ending) {
+      let ended = false;
+      try { ended = await store.expireSession(session.tokenHash, now); } catch { /* la respuesta es la misma */ }
+      if (ended) await access({ type: ending, userId: session.user.id, ip: request.ip, method: request.method, route: path, status: 401, code: ending });
+      clearCookie(reply); return reply.code(401).send({ message: sessionEndedMessage[ending], code: ending });
     }
     sessions.set(request, session);
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
       const csrf = request.headers['x-csrf-token'];
-      if (typeof csrf !== 'string' || !sameSecret(csrf, session.csrfToken)) return reply.code(403).send({ message: 'Solicitud no válida. Volvé a intentarlo.' });
+      if (typeof csrf !== 'string' || !sameSecret(csrf, session.csrfToken)) return forbid(request, reply, 'CSRF_INVALID', { message: 'Solicitud no válida. Volvé a intentarlo.' });
     }
-    if (session.user.mustChangePassword && !passwordPaths.has(path)) return reply.code(403).send({ message: 'Cambiá tu contraseña para continuar.', code: 'PASSWORD_CHANGE_REQUIRED' });
+    // F3.8: actividad válida (después del CSRF). Como máximo una escritura por minuto; si falla, el pedido sigue igual.
+    // Además, en el proceso se intenta como máximo una vez por minuto por sesión: con muchos pedidos en paralelo de la
+    // misma sesión, no ocupan cada uno una conexión esperando el bloqueo de la misma fila.
+    if (now.getTime() - session.lastSeenAt.getTime() >= SESSION_TOUCH_MS && touchDue(String(session.id), now.getTime())) { try { await store.touchSession(session.id, now); } catch { /* sin efecto en la respuesta */ } }
+    if (session.user.mustChangePassword && !passwordPaths.has(path)) return forbid(request, reply, 'PASSWORD_CHANGE_REQUIRED', { message: 'Cambiá tu contraseña para continuar.', code: 'PASSWORD_CHANGE_REQUIRED' });
     const permission = request.routeOptions.config.permission;
-    if (permission && !permissionsByRole[session.user.role.code as keyof typeof permissionsByRole].includes(permission)) return reply.code(403).send({ message: 'No tenés permiso para realizar esta operación.' });
-    if (!passwordPaths.has(path) && !permission) return reply.code(403).send({ message: 'Operación no habilitada.' });
+    if (permission && !permissionsByRole[session.user.role.code as keyof typeof permissionsByRole].includes(permission)) return forbid(request, reply, 'PERMISSION_REQUIRED', { message: 'No tenés permiso para realizar esta operación.' });
+    if (!passwordPaths.has(path) && !permission) return forbid(request, reply, 'OPERATION_NOT_ENABLED', { message: 'Operación no habilitada.' });
+  });
+  // F3.8 (CP-SEG-02, B2): todo 403 queda en AccessEvent, también los del dominio (DomainError dentro de runOperation).
+  // onSend solo toma el `code` del cuerpo; onResponse escribe después de enviar, fuera de toda transacción (un rollback
+  // no lo borra) y con try/catch (nunca cambia la respuesta). Ruta: la plantilla, nunca la URL real (puede llevar búsquedas).
+  app.addHook('onSend', async (request, reply, body) => {
+    if (reply.statusCode === 403 && !forbiddenCodes.has(request) && typeof body === 'string') {
+      try { const code = (JSON.parse(body) as { code?: unknown })?.code; if (typeof code === 'string' && /^[A-Z0-9_]{1,80}$/.test(code)) forbiddenCodes.set(request, code); } catch { /* cuerpo sin JSON */ }
+    }
+    return body;
+  });
+  const forbiddenBudget = new Map<string, { start: number; count: number }>();
+  const forbiddenAllowed = (key: string, t: number) => {
+    if (forbiddenBudget.size > 5000) for (const [k, entry] of forbiddenBudget) if (t - entry.start >= 60_000) forbiddenBudget.delete(k);
+    let entry = forbiddenBudget.get(key);
+    if (!entry || t - entry.start >= 60_000) { entry = { start: t, count: 0 }; forbiddenBudget.set(key, entry); }
+    return ++entry.count <= FORBIDDEN_AUDIT_PER_MINUTE;
+  };
+  app.addHook('onResponse', async (request, reply) => {
+    if (reply.statusCode !== 403) return;
+    try {
+      const userId = sessions.get(request)?.user.id ?? null;
+      if (!forbiddenAllowed(userId !== null ? `user:${userId}` : `ip:${request.ip}`, clock().getTime())) return;
+      await access({ type: 'FORBIDDEN', userId, ip: request.ip, method: request.method, route: request.routeOptions.url ?? null, status: 403, code: forbiddenCodes.get(request) ?? null });
+    } catch { /* nunca cambia la respuesta */ }
   });
   app.post<{ Body: { login: string; password: string } }>('/auth/login', { schema: { body: loginBody } }, async (request, reply) => {
+    const now = clock(); const ip = request.ip;
     const login = normalizeLogin(request.body.login);
-    const allowed = await store.consumeLoginAttempt([hash('ip:' + request.ip), hash('login:' + login)], new Date());
-    if (!allowed) return reply.code(429).header('Retry-After', '900').send({ message: 'Demasiados intentos. Esperá unos minutos.' });
+    // F3.8 (decisión 6): 5 fallidos por login + IP, 20 por login desde cualquier IP y 30 por IP, en 15 min. El intento se
+    // reserva ANTES de verificar la contraseña (atómico) y, si es correcta, se descuenta. Las claves son hashes: el texto
+    // del login no se guarda.
+    const limits: LoginLimit[] = [
+      { scope: 'IP', keyHash: hash('ip:' + ip), limit: LOGIN_LIMITS.IP },
+      { scope: 'LOGIN_IP', keyHash: hash('login-ip:' + login + '\n' + ip), limit: LOGIN_LIMITS.LOGIN_IP },
+      { scope: 'LOGIN', keyHash: hash('login:' + login), limit: LOGIN_LIMITS.LOGIN },
+    ];
+    const reservation = await store.reserveLoginAttempt(limits, now);
     const user = await store.findUser(login);
+    const event = (type: AccessEventInput['type'], status: number, detail: string | null) => access({ type, userId: user?.id ?? null, ip, method: 'POST', route: '/auth/login', status, detail });
+    if (!reservation.allowed) {
+      // Con la cuenta bloqueada, hasta la contraseña correcta da 429 (no se verifica). Se audita una vez por ventana.
+      if (reservation.locked.length) await event('LOGIN_LOCKED', 429, reservation.locked.join(','));
+      return reply.code(429).header('Retry-After', LOGIN_RETRY_AFTER).send(loginLocked);
+    }
     const correct = await verifyPassword(user?.passwordHash ?? await dummyHash, request.body.password);
-    if (!correct || !user?.active || user.deletedAt || !isRole(user.role.code)) return reply.code(401).send({ message: 'Usuario o contraseña incorrectos.' });
-    const fresh = sessionInput(user.id);
-    if (!await store.createSession(fresh.input, user.passwordHash)) return reply.code(401).send({ message: 'Usuario o contraseña incorrectos.' });
+    if (!correct || !user?.active || user.deletedAt || !isRole(user.role.code)) {
+      await event('LOGIN_FAILED', 401, !user ? 'UNKNOWN_LOGIN' : correct ? 'ACCOUNT_DISABLED' : null);
+      return reply.code(401).send(loginRejected);
+    }
+    const fresh = sessionInput(user.id, now);
+    if (!await store.createSession(fresh.input, user.passwordHash)) { await event('LOGIN_FAILED', 401, 'ACCOUNT_CHANGED'); return reply.code(401).send(loginRejected); }
+    try { await store.releaseLoginAttempt(limits.map(limit => limit.keyHash), now); } catch { /* el ingreso ya es válido */ }
+    await event('LOGIN_OK', 200, null);
     const previous = request.cookies[cookieName];
-    if (previous && /^[a-f0-9]{64}$/.test(previous)) await store.revokeSession(hash(previous));
+    if (previous && /^[a-f0-9]{64}$/.test(previous)) {
+      // La sesión anterior de este navegador se reemplaza (con su usuario en la auditoría, si todavía existe).
+      let replaced: AuthSession | null = null;
+      try { const old = await store.findSession(hash(previous)); if (old && await store.revokeSession(old.tokenHash)) replaced = old; } catch { /* la sesión nueva ya es válida */ }
+      if (replaced) await access({ type: 'SESSION_REVOKED', userId: replaced.user.id, ip, method: 'POST', route: '/auth/login', detail: 'REPLACED' });
+    }
     setCookie(reply, fresh.token); return payload(user, fresh.input.csrfToken);
   });
   app.get('/auth/me', async request => { const session = sessions.get(request)!; return payload(session.user, session.csrfToken); });
-  app.post('/auth/logout', async (request, reply) => { await store.revokeSession(sessions.get(request)!.tokenHash); clearCookie(reply); return reply.code(204).send(); });
+  app.post('/auth/logout', async (request, reply) => {
+    const session = sessions.get(request)!;
+    if (await store.revokeSession(session.tokenHash)) await access({ type: 'SESSION_REVOKED', userId: session.user.id, ip: request.ip, method: 'POST', route: '/auth/logout', detail: 'LOGOUT' });
+    clearCookie(reply); return reply.code(204).send();
+  });
   app.post<{ Body: { currentPassword: string; newPassword: string } }>('/auth/password', { schema: { body: { type: 'object', additionalProperties: false, required: ['currentPassword', 'newPassword'], properties: { currentPassword: { type: 'string', minLength: 1, maxLength: 128 }, newPassword: { type: 'string', minLength: 12, maxLength: 128 } } } } }, async (request, reply) => {
     const { user } = sessions.get(request)!;
-    if (!await store.consumeLoginAttempt([hash('password-ip:' + request.ip), hash('password-user:' + String(user.id))], new Date())) return reply.code(429).send({ message: 'Demasiados intentos. Esperá unos minutos.' });
+    // F3.8 (decisión 6): el cambio de contraseña conserva su límite, sin cambios.
+    if (!await store.consumeLoginAttempt([hash('password-ip:' + request.ip), hash('password-user:' + String(user.id))], clock())) return reply.code(429).send({ message: 'Demasiados intentos. Esperá unos minutos.' });
     if (!validPassword(request.body.newPassword) || request.body.newPassword === request.body.currentPassword || !await verifyPassword(user.passwordHash, request.body.currentPassword)) return reply.code(400).send({ message: 'No se pudo cambiar la contraseña.' });
-    const fresh = sessionInput(user.id);
+    const fresh = sessionInput(user.id, clock());
     if (!await store.changePassword(user.id, user.passwordHash, await hashPassword(request.body.newPassword), fresh.input)) return reply.code(409).send({ message: 'La cuenta cambió. Volvé a iniciar sesión.' });
     setCookie(reply, fresh.token); return payload({ ...user, mustChangePassword: false }, fresh.input.csrfToken);
   });
@@ -101,6 +212,17 @@ export function registerAuth(app: FastifyInstance, options: AuthOptions) {
     if (!await store.deleteUser(BigInt(request.params.id), request.body.reason.trim(), sessions.get(request)!.user.id)) return reply.code(409).send({ message: 'No se pudo borrar el usuario. Conservá un superadmin activo y tu propio acceso.' });
     return reply.code(204).send();
   });
-  return (request: FastifyRequest) => sessions.get(request)?.user ?? null;
+  const currentUser = (request: FastifyRequest) => sessions.get(request)?.user ?? null;
+  /**
+   * F3.8 (decisión 1): después de una operación que puede revocar la sesión de quien la pide (el cierre de caja), dice si
+   * la sesión de este pedido quedó revocada y, en ese caso, borra la cookie. Si la consulta falla, no la borra (el
+   * próximo pedido igual da 401).
+   */
+  const sessionClosed = async (request: FastifyRequest, reply: FastifyReply): Promise<boolean> => {
+    const session = sessions.get(request); if (!session) return false;
+    try { const fresh = await store.findSession(session.tokenHash); if (fresh && !fresh.revokedAt) return false; } catch { return false; }
+    clearCookie(reply); return true;
+  };
+  return Object.assign(currentUser, { sessionClosed });
 }
 declare module 'fastify' { interface FastifyContextConfig { permission?: string; } }

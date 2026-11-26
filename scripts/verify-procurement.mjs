@@ -143,6 +143,8 @@ try {
  await call('POST','/procurement/payments',actors.admin,mutation({supplierId,components:[{method:'TRANSFER',accountId:processor.id,amount:'10'}],allocations:[{payableId:String(rawPayable1.id),amount:'10'}]}),400);
  await call('POST','/cash/shifts/'+shift1.id+'/closing',actors.super,{idempotencyKey:key()}); // F1.2: cierre en dos pasos
  await call('POST','/cash/shifts/'+shift1.id+'/close',actors.super,{countedCash:'900',retainedCash:'900',idempotencyKey:key()});
+ // F3.8 (decisión 1): el cierre cerró la sesión de quien abrió, empezó y confirmó (super) y las de Vendedor: se vuelve a ingresar.
+ for(const name of ['super','seller']){await call('GET','/auth/me',actors[name],undefined,401);const r=await response('POST','/auth/login',null,{login:`purchase_${name}`,password});assert.equal(r.statusCode,200,r.body);actors[name]={...r.json(),cookie:String(r.headers['set-cookie']).split(';')[0]};}
  const closed=await db.shift.findUniqueOrThrow({where:{id:BigInt(shift1.id)}});
  // F1.2 (decisión de Agus): sin turno abierto la administración ya puede revertir efectivo; acá se revierte con el turno siguiente abierto.
  const shift2=(await call('POST','/cash/shifts',actors.super,await blindOpening(actors.super,cash.id,'900'))).shift;

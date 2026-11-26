@@ -58,18 +58,19 @@ const dateOf = (day: string) => new Date(`${day}T00:00:00.000Z`);
  * Toma la ejecución del día (la crea o la retoma si falló o quedó caída). false si no le toca a este proceso.
  * Primero intenta crearla (la clave única job + runDate decide quién gana); solo si ya existe, bloquea esa fila y decide.
  * Así no hay bloqueos sobre una fila que todavía no existe, que con dos procesos a la vez terminaban en deadlock (1213).
+ * F3.8: `job` permite que otra tarea diaria (la purga de retención) use la misma mecánica con su propia fila.
  */
-async function claimRun(db: PrismaClient, today: string, now: Date, force: boolean): Promise<boolean> {
+export async function claimRun(db: PrismaClient, today: string, now: Date, force: boolean, job: string = DAILY_REVIEW_JOB): Promise<boolean> {
   if (!shouldRun(now, null, force)) return false;
   try {
-    await db.scheduledRun.create({ data: { job: DAILY_REVIEW_JOB, runDate: dateOf(today), startedAt: now, result: 'RUNNING' } });
+    await db.scheduledRun.create({ data: { job, runDate: dateOf(today), startedAt: now, result: 'RUNNING' } });
     return true;
   } catch (error) {
     if ((error as { code?: string }).code !== 'P2002') throw error;
   }
   try {
     return await db.$transaction(async tx => {
-      const rows = await tx.$queryRaw<{ id: bigint }[]>`SELECT id FROM ScheduledRun WHERE job=${DAILY_REVIEW_JOB} AND runDate=${dateOf(today)} FOR UPDATE`;
+      const rows = await tx.$queryRaw<{ id: bigint }[]>`SELECT id FROM ScheduledRun WHERE job=${job} AND runDate=${dateOf(today)} FOR UPDATE`;
       if (!rows[0]) return false;
       const current = await tx.scheduledRun.findUniqueOrThrow({ where: { id: rows[0].id } });
       if (!shouldRun(now, current, force)) return false;

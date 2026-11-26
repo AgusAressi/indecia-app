@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient, type Account, type Shift } from '@prisma/client';
 import type { RoleCode } from '../auth/policy.js';
+import { revokeSessionsOnCashClose } from '../auth/store.js';
 import { DomainError, money, decimalString, requireId, validReason } from './money.js';
 import { runOperation, lockAccounts, accountBalance, assertInitializedAccount, cashShiftOf, assertCashMovementAllowed, type Actor, type OperationContext } from './operation.js';
 export type { Actor } from './operation.js';
@@ -218,6 +219,12 @@ export function prismaTreasuryStore(db:PrismaClient, policy:{allowSellerDifferen
   closeShift:async(id,input,actor)=>{const counted=money(input.countedCash,{nonnegative:true}),retained=money(input.retainedCash,{nonnegative:true});if(retained.gt(counted))throw new DomainError(400,'INVALID_RETAINED_CASH','El fondo retenido no puede superar el efectivo contado.');const target=input.transferToAccountId?requireId(input.transferToAccountId):null;
    return runOperation(db,actor,'shift.close',input.idempotencyKey,{id:String(id),...input},async(tx,ctx)=>{
     const before=await tx.shift.findUnique({where:{id}});if(!before)throw new DomainError(404,'SHIFT_NOT_FOUND','Turno no encontrado.');
+    // F3.8 (decisión 1; S-2 de `seguridad`): las sesiones se revocan ANTES de bloquear las cuentas. Revocar actualiza
+    // Session.revokedAt, que está en el índice de la FK Session.userId, e InnoDB toma un bloqueo compartido sobre el User de
+    // cada vendedora. Una venta bloquea primero su User y después la cuenta: con este orden (User antes que Account) no hay
+    // deadlock. Todo está en la misma transacción: si el cierre falla, no se revoca nada.
+    const closedAt=new Date();
+    await revokeSessionsOnCashClose(tx,[before.userId,...(before.closingStartedById!==null?[before.closingStartedById]:[]),ctx.actor.id],closedAt);
     const accounts=await lockAccounts(tx,[before.accountId,...(target?[target]:[])]);await tx.$queryRaw`SELECT id FROM Shift WHERE id=${id} FOR UPDATE`;const shift=await tx.shift.findUniqueOrThrow({where:{id}});
     if(shift.status==='CONFIRMED')throw new DomainError(409,'SHIFT_CLOSED','El turno ya está confirmado.');
     // D-3: cierra quien termina el turno (queda registrado); confirma quien empezó a contar o administración.
@@ -233,7 +240,13 @@ export function prismaTreasuryStore(db:PrismaClient, policy:{allowSellerDifferen
     }
     if(transferAmount.gt(0))await createTransfer(tx,accounts.find(a=>a.id===shift.accountId)!,accounts.find(a=>a.id===target)!,transferAmount,ctx,reason??'Retiro manual al cierre',id,null,'close-transfer');
     const closed=await tx.shift.update({where:{id},data:{status:'CONFIRMED',closedAt:new Date(),closedById:ctx.actor.id,expectedCash:expected,countedCash:counted,retainedCash:retained}});
-    await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'cash.shift.closed',entity:'Shift',entityId:String(id),reason,changes:{expectedCash:decimalString(expected),countedCash:decimalString(counted),retainedCash:decimalString(retained),difference:decimalString(difference)}}});return{shift:await shiftDto(tx,closed)};
+    await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'cash.shift.closed',entity:'Shift',entityId:String(id),reason,changes:{expectedCash:decimalString(expected),countedCash:decimalString(counted),retainedCash:decimalString(retained),difference:decimalString(difference)}}});
+    // F3.8 (decisión 1, D-26): un reintento con la misma clave devuelve el resultado guardado (runOperation) y no vuelve a
+    // revocar.
+    // Con el turno ya bloqueado: si quien empezó el cierre cambió en el medio, o alguien ingresó mientras tanto, también se
+    // cierra. Lo normal es que no encuentre nada.
+    await revokeSessionsOnCashClose(tx,[shift.userId,...(shift.closingStartedById!==null?[shift.closingStartedById]:[]),ctx.actor.id],closedAt);
+    return{shift:await shiftDto(tx,closed)};
    });
   },
   transfer:async(input,actor)=>{const fromId=requireId(input.fromAccountId),toId=requireId(input.toAccountId),amount=money(input.amount,{positive:true}),reason=validReason(input.reason)!;return runOperation(db,actor,'account.transfer',input.idempotencyKey,input,async(tx,ctx)=>{

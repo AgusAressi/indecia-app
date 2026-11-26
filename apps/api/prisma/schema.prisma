@@ -842,10 +842,36 @@ model Session {
   createdAt DateTime @default(now()) @db.DateTime(6)
   expiresAt DateTime @db.DateTime(6)
   revokedAt DateTime? @db.DateTime(6)
+  /// F3.8 (D-24): último uso, para el vencimiento por inactividad (30 min). Se actualiza como máximo una vez por minuto.
+  lastSeenAt DateTime @default(now()) @db.DateTime(6)
   userId BigInt @db.UnsignedBigInt
   user User @relation(fields:[userId], references:[id], onDelete: Restrict, onUpdate: Restrict)
   @@index([userId, revokedAt])
   @@index([expiresAt])
+}
+
+/// F3.8 (`05` §6.4, `08` H-SEG-04): auditoría de accesos, aparte de AuditEvent, con 1 año de retención.
+/// Nunca guarda el texto del login, la contraseña, el cuerpo, la query, la cookie, el CSRF ni el navegador.
+model AccessEvent {
+  id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @db.DateTime(6)
+  /// LOGIN_OK, LOGIN_FAILED, LOGIN_LOCKED, FORBIDDEN, SESSION_IDLE, SESSION_EXPIRED o SESSION_REVOKED (texto con CHECK).
+  type String @db.VarChar(40)
+  /// Sin FK a User a propósito (F3.8, S-2 de `seguridad`): es auditoría con purga a 1 año, y la FK hacía que cada
+  /// insert tomara un bloqueo compartido sobre la fila de User, lo que armaba un deadlock entre el cierre de caja y una
+  /// venta de la vendedora (que bloquea su User en runOperation y después espera la cuenta).
+  userId BigInt? @db.UnsignedBigInt
+  /// IP en claro (decisión 3 de F3.8): identifica el equipo de Tailscale.
+  ip String? @db.VarChar(45)
+  method String? @db.VarChar(10)
+  /// Plantilla de la ruta (por ejemplo /api/people/:id), nunca la URL real.
+  route String? @db.VarChar(191)
+  status Int? @db.UnsignedSmallInt
+  code String? @db.VarChar(80)
+  /// Motivo sin datos personales, por ejemplo CASH_CLOSE, ADMIN o DEACTIVATED.
+  detail String? @db.VarChar(100)
+  @@index([createdAt])
+  @@index([userId, createdAt])
 }
 
 model LoginThrottle {

@@ -73,7 +73,7 @@ test('CA-VTO-06 / D-114: elige los lotes con saldo y fecha, no avisados, en "ven
 function routes(role: 'ADMIN' | 'SELLER') {
   const token = '9'.repeat(64), tokenHash = createHash('sha256').update(token).digest('hex'), csrf = '8'.repeat(64);
   const user = { id: 1n, login: 'tasks_fixture', active: true, passwordHash: 'unused', mustChangePassword: false, role: { code: role } };
-  const auth = { findSession: async (h: string) => h === tokenHash ? { tokenHash, csrfToken: csrf, expiresAt: new Date(Date.now() + 60000), revokedAt: null, user } : null } as unknown as AuthStore;
+  const auth = { findSession: async (h: string) => h === tokenHash ? { tokenHash, csrfToken: csrf, id: 1n, createdAt: new Date(), lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 60000), revokedAt: null, user } : null } as unknown as AuthStore;
   const calls: string[] = [];
   const db = new Proxy({}, { get: (_t, model) => new Proxy({}, { get: (_m, method) => async () => { calls.push(`${String(model)}.${String(method)}`); return null; } }) }) as unknown as PrismaClient;
   const app = buildApp({ checkDatabase: async () => {}, auth: { store: auth, publicOrigin: 'https://indecia.test', secureCookies: true }, tasksDatabase: db });

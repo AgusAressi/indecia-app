@@ -30,8 +30,21 @@ const app = buildApp({ checkDatabase: async () => { await db.role.count(); }, au
 // Los errores de negocio (código propio, 4xx) no se registran.
 app.addHook('onError', async (request, _reply, error) => { if (error?.statusCode && error.statusCode < 500) return; console.error('ERROR ' + JSON.stringify({ url: request.url, name: error?.name, code: error?.code, meta: error?.meta, message: String(error?.message ?? '').replace(/\s+/g, ' ').slice(-400) })); });
 const actors = {}; const accounts = {};
-async function raw(method, path, actor, body) {
-  return app.inject({ method, url: path, remoteAddress: '127.60.61.63', headers: { origin, ...(actor ? { cookie: actor.cookie, 'x-csrf-token': actor.csrfToken } : {}) }, ...(body === undefined ? {} : { payload: body }) });
+async function raw(method, path, actor, body, remoteAddress = '127.60.61.63') {
+  return app.inject({ method, url: path, remoteAddress, headers: { origin, ...(actor ? { cookie: actor.cookie, 'x-csrf-token': actor.csrfToken } : {}) }, ...(body === undefined ? {} : { payload: body }) });
+}
+// F3.8: ingresar (o volver a ingresar después de que el cierre de caja cerró la sesión). Actualiza el mismo objeto, así
+// los alias (actors.seller, actors.admin) siguen apuntando a la sesión vigente.
+async function signIn(name, remoteAddress = '127.60.61.63') {
+  const r = await raw('POST', '/auth/login', undefined, { login: 'shared_' + name, password }, remoteAddress); assert.equal(r.statusCode, 200);
+  const session = { ...r.json(), cookie: String(r.headers['set-cookie']).split(';')[0] };
+  if (actors[name]) Object.assign(actors[name], session); return actors[name] ?? session;
+}
+const alive = async actor => (await raw('GET', '/auth/me', actor)).statusCode === 200;
+// onResponse escribe el 403 después de enviar la respuesta: se espera la fila (como mucho 3 s).
+async function eventually(read, check, message) {
+  for (let i = 0; i < 60; i++) { const value = await read(); if (check(value)) return value; await new Promise(resolve => setTimeout(resolve, 50)); }
+  assert.fail(message);
 }
 async function call(method, path, actor, body, expected = 200, code) {
   const response = await raw(method, path, actor, body);
@@ -52,7 +65,7 @@ async function sell(body, shiftId, actor, expected = 200, code) {
 try {
   assert.equal(await db.account.count(), 0, 'La base de prueba no debe tener cuentas'); assert.equal(await db.sku.count(), 0, 'La base de prueba no debe tener catálogo');
   const hash = await hashPassword(password);
-  for (const [name, code] of [['super', 'SUPERADMIN'], ['duena', 'ADMIN'], ['vendedora', 'SELLER'], ['vendedora2', 'SELLER']]) {
+  for (const [name, code] of [['super', 'SUPERADMIN'], ['duena', 'ADMIN'], ['vendedora', 'SELLER'], ['vendedora2', 'SELLER'], ['socia', 'ADMIN']]) {
     const role = await db.role.upsert({ where: { code }, create: { code }, update: {} });
     const person = await db.person.create({ data: { name: `Persona ficticia ${name}` } });
     const user = await db.user.create({ data: { login: 'shared_' + name, passwordHash: hash, roleId: role.id, mustChangePassword: false, personId: person.id } });
@@ -218,6 +231,12 @@ try {
   // M-14 · Cancelar o confirmar: solo quien empezó o administración.
   await call('POST', `/cash/shifts/${opened.id}/closing/cancel`, actors.vendedora2, { idempotencyKey: key() }, 403, 'CLOSING_NOT_OWNED');
   await call('POST', `/cash/shifts/${opened.id}/close`, actors.vendedora2, { countedCash: closingExpected, retainedCash: closingExpected, idempotencyKey: key() }, 403, 'CLOSING_NOT_OWNED');
+  // F3.8 (CP-SEG-02, B2): los 403 del dominio (DomainError dentro de runOperation, con rollback) quedan en AccessEvent,
+  // con la ruta plantilla y el código. Y un cierre que falla no revoca ninguna sesión.
+  const forbidden = await eventually(() => db.accessEvent.findMany({ where: { type: 'FORBIDDEN', userId: actors.vendedora2.id, code: 'CLOSING_NOT_OWNED' }, orderBy: { id: 'asc' } }), rows => rows.length === 2, 'Los dos 403 CLOSING_NOT_OWNED quedan auditados');
+  assert.deepEqual(forbidden.map(row => [row.method, row.route, row.status]), [['POST', '/cash/shifts/:id/closing/cancel', 403], ['POST', '/cash/shifts/:id/close', 403]]);
+  assert.equal(await db.accessEvent.count({ where: { type: 'SESSION_REVOKED' } }), 0, 'Un cierre que falla no revoca');
+  assert.ok(await alive(actors.vendedora2));
   const cancelInput = { idempotencyKey: key() };
   const cancelled = (await call('POST', `/cash/shifts/${opened.id}/closing/cancel`, actors.admin, cancelInput)).shift;
   assert.equal(cancelled.status, 'OPEN'); assert.equal(cancelled.closingStartedBy, null);
@@ -232,10 +251,47 @@ try {
   assert.equal(await db.auditEvent.count({ where: { action: 'cash.shift.closing_started', entityId: opened.id } }), 2, 'Dos inicios de cierre (carrera y este), sin duplicar el reintento');
   const expected = (await currentShift()).expectedCash;
   await call('POST', `/cash/shifts/${opened.id}/close`, actors.seller, { countedCash: expected, retainedCash: '100', transferToAccountId: accounts.SH_MAIN.id, idempotencyKey: key() }, 403, 'MANAGER_REQUIRED');
+
+  // -- F3.8 (decisión 1, D-26; CP-SEG-05): la vendedora empezó el cierre y la dueña lo confirma --
+  // Un cierre que falla (acá, una diferencia sin motivo) no revoca nada.
+  await call('POST', `/cash/shifts/${opened.id}/close`, actors.admin, { countedCash: '1.00', retainedCash: '1.00', idempotencyKey: key() }, 400, 'REASON_REQUIRED');
+  assert.equal(await db.accessEvent.count({ where: { type: 'SESSION_REVOKED' } }), 0, 'Los cierres que fallan no revocan');
+  // Otros "equipos": la dueña con una segunda sesión, otra persona de Administración (socia) y el superadmin.
+  const other = await raw('POST', '/auth/login', undefined, { login: 'shared_duena', password }, '127.60.61.90'); assert.equal(other.statusCode, 200);
+  const duenaOtherDevice = { ...other.json(), cookie: String(other.headers['set-cookie']).split(';')[0] };
+  const sociaOtherDevice = await signIn('socia', '127.60.61.91');
+  for (const actor of [actors.vendedora, actors.vendedora2, actors.duena, duenaOtherDevice, sociaOtherDevice, actors.super]) assert.ok(await alive(actor));
+  const activeBefore = await db.session.count({ where: { revokedAt: null } });
   const closeInput = { countedCash: expected, retainedCash: expected, idempotencyKey: key() };
-  const closed = (await call('POST', `/cash/shifts/${opened.id}/close`, actors.seller, closeInput)).shift;
-  assert.equal(closed.status, 'CONFIRMED'); assert.equal(closed.closedBy.id, String(actors.seller.id)); assert.equal(closed.difference, '0.00');
-  assert.equal((await call('POST', `/cash/shifts/${opened.id}/close`, actors.seller, closeInput)).shift.id, opened.id, 'Reintento de confirmar sin duplicar');
+  const closeResponse = await raw('POST', `/cash/shifts/${opened.id}/close`, actors.admin, closeInput);
+  assert.equal(closeResponse.statusCode, 200);
+  const closed = closeResponse.json().shift;
+  assert.equal(closed.status, 'CONFIRMED'); assert.equal(closed.closedBy.id, String(actors.admin.id)); assert.equal(closed.difference, '0.00');
+  // La sesión de quien confirma se cerró: la respuesta lo dice y borra la cookie.
+  assert.equal(closeResponse.json().sessionClosed, true);
+  assert.match(String(closeResponse.headers['set-cookie']), /indecia_session=;/, 'La respuesta del cierre borra la cookie');
+  // Se revocan todas las de Vendedor (también la de vendedora2, que no participó) y las de quien abrió, empezó y confirmó.
+  // Supuesto de la decisión 1 (a confirmar por Agus): "la de quien confirma" se toma por persona, así que también se
+  // cierra la otra sesión de la dueña. Las de otras personas de Administración y del superadmin siguen.
+  for (const [name, actor] of [['vendedora', actors.vendedora], ['vendedora2', actors.vendedora2], ['dueña', actors.duena], ['dueña en otro equipo', duenaOtherDevice]]) assert.equal(await alive(actor), false, `${name}: sesión cerrada`);
+  assert.ok(await alive(sociaOtherDevice), 'Otra persona de Administración en otro equipo sigue');
+  assert.ok(await alive(actors.super), 'El superadmin sigue');
+  const revoked = activeBefore - await db.session.count({ where: { revokedAt: null } });
+  assert.equal(revoked, 4);
+  const cashCloseEvents = await db.accessEvent.findMany({ where: { type: 'SESSION_REVOKED', detail: 'CASH_CLOSE' } });
+  assert.equal(cashCloseEvents.length, revoked, 'Un SESSION_REVOKED con CASH_CLOSE por sesión revocada');
+  assert.deepEqual([...new Set(cashCloseEvents.map(event => String(event.userId)))].sort(), [actors.vendedora.id, actors.vendedora2.id, actors.duena.id].map(String).sort());
+  // Reintento con la misma clave: con la sesión cerrada da 401; después de volver a ingresar, devuelve el resultado
+  // guardado, sin volver a revocar (la sesión nueva sigue) y sin `sessionClosed`.
+  assert.equal((await raw('POST', `/cash/shifts/${opened.id}/close`, actors.admin, closeInput)).statusCode, 401);
+  await signIn('duena');
+  const retriedClose = await raw('POST', `/cash/shifts/${opened.id}/close`, actors.admin, closeInput);
+  assert.equal(retriedClose.statusCode, 200); assert.equal(retriedClose.json().shift.id, opened.id, 'Reintento de confirmar sin duplicar');
+  assert.equal(retriedClose.json().sessionClosed, undefined); assert.equal(retriedClose.headers['set-cookie'], undefined);
+  assert.ok(await alive(actors.duena), 'El reintento no vuelve a revocar');
+  assert.equal(await db.accessEvent.count({ where: { type: 'SESSION_REVOKED', detail: 'CASH_CLOSE' } }), revoked);
+  assert.equal(await db.auditEvent.count({ where: { action: 'cash.shift.closed', entityId: opened.id } }), 1);
+  await signIn('vendedora'); await signIn('vendedora2');
   await call('POST', `/cash/shifts/${opened.id}/corrections`, actors.seller, { amount: '-1', reason: 'Corrección no permitida', idempotencyKey: key() }, 403);
 
   // Decisión de Agus · Sin turno abierto, la administración devuelve efectivo: queda en la caja sin turno y el próximo esperado lo incluye.
@@ -263,7 +319,21 @@ try {
   await call('POST', `/cash/shifts/${opened.id}/corrections`, actors.admin, { amount: '-1', reason: 'Corrección ficticia en cierre', idempotencyKey: key() }, 409, 'SHIFT_CLOSING');
   // N2 · La dueña confirma con retiro a caja mayor el turno que abrió la vendedora 2: ella no ve conteo ni retiro.
   const nextExpected = (await currentShift(actors.admin)).expectedCash;
-  await call('POST', `/cash/shifts/${next.id}/close`, actors.admin, { countedCash: nextExpected, retainedCash: '1000', transferToAccountId: accounts.SH_MAIN.id, reason: 'Retiro ficticio a caja mayor', idempotencyKey: key() });
+  // F3.8 (S-2 de `seguridad`): ventas de las vendedoras en paralelo con el cierre de la dueña, que revoca sus sesiones y
+  // escribe AccessEvent. Sin la FK de AccessEvent a User no hay deadlock: la venta entra (200), o la rechaza la caja
+  // (409) o la sesión ya cerrada (401). Nunca un 5xx.
+  const parallelQuotes = await Promise.all([actors.vendedora, actors.vendedora2, actors.vendedora, actors.vendedora2].map(actor => call('POST', '/sales/quote', actor, debitBody()).then(q => ({ actor, q }))));
+  const [closeNext, ...parallelSales] = await Promise.all([
+    raw('POST', `/cash/shifts/${next.id}/close`, actors.admin, { countedCash: nextExpected, retainedCash: '1000', transferToAccountId: accounts.SH_MAIN.id, reason: 'Retiro ficticio a caja mayor', idempotencyKey: key() }),
+    ...parallelQuotes.map(({ actor, q }) => raw('POST', '/sales', actor, { ...debitBody(), shiftId: next.id, idempotencyKey: key(), quoteHash: q.quoteHash })),
+  ]);
+  assert.equal(closeNext.statusCode, 200, `Cierre en paralelo con ventas: ${closeNext.statusCode} ${closeNext.body}`);
+  const parallelCodes = parallelSales.map(r => r.statusCode);
+  assert.ok(parallelCodes.every(code => [200, 401, 409].includes(code)), `Ventas en paralelo con el cierre, sin 5xx: ${parallelCodes.join(',')}`);
+  console.log(`Cierre de la dueña con 4 ventas de las vendedoras en paralelo: ${parallelCodes.join(',')} (sin 5xx).`);
+  // F3.8: este cierre también cerró las sesiones de Vendedor y la de la dueña (abrió vendedora2; empezó y confirmó la dueña).
+  for (const name of ['vendedora', 'vendedora2', 'duena']) { assert.equal(await alive(actors[name]), false, name); await signIn(name); }
+  assert.ok(await alive(actors.socia), 'La socia sigue');
   const sellerView = (await call('GET', '/cash/shifts', actors.vendedora2)).shifts.find(item => item.id === next.id);
   assert.equal(sellerView.countedCash, null); assert.equal(sellerView.retainedCash, null); assert.equal(sellerView.difference, null);
   const adminView = (await call('GET', '/cash/shifts', actors.admin)).shifts.find(item => item.id === next.id);

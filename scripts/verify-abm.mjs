@@ -129,6 +129,8 @@ try {
   const originalLines = await db.saleLine.findMany({ where: { saleId: BigInt(saleId) } });
   await call('POST', `/cash/shifts/${shift1.id}/closing`, actors.super, { idempotencyKey: key() }); // F1.2: cierre en dos pasos
   await call('POST', `/cash/shifts/${shift1.id}/close`, actors.super, { countedCash: '110', retainedCash: '110', idempotencyKey: key() });
+  // F3.8 (decisión 1): el cierre cerró la sesión de quien abrió, empezó y confirmó (super) y las de Vendedor: se vuelve a ingresar.
+  for (const name of ['super', 'seller']) { await call('GET', '/auth/me', actors[name], undefined, 401); actors[name] = await login(`abm_${name}`); }
   const closedSnapshot = await db.shift.findUniqueOrThrow({ where: { id: BigInt(shift1.id) } });
   // F1.2 (decisión de Agus): sin turno abierto la administración ya puede devolver efectivo; acá se devuelve con el turno siguiente abierto.
   const shift2 = (await call('POST', '/cash/shifts', actors.super, await blindOpening(actors.super, cash.id, '110'))).shift;

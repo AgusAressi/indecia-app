@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildApp } from '../src/app.js';
-import type { AuthStore, AuthUser } from '../src/auth/store.js';
+import type { AuthStore, AuthUser, LoginLimit } from '../src/auth/store.js';
 import { readInstalledVersion } from '../src/version.js';
 
 // OPS-04b (D-136): IP real detrás de Tailscale Serve, HSTS, WEB_DIST obligatorio y versión instalada. Datos ficticios.
@@ -17,7 +17,7 @@ class Store implements Partial<AuthStore> {
   keys: string[][] = [];
   async findUser() { return null; }
   async findSession() { return null; }
-  async consumeLoginAttempt(keys: string[]) { this.keys.push(keys); return true; }
+  async reserveLoginAttempt(limits: LoginLimit[]) { this.keys.push(limits.map(limit => limit.keyHash)); return { allowed: true, locked: [] }; }
 }
 
 async function loginIpKeys(trustLoopbackProxy: boolean, remoteAddress: string, forwardedFor: string) {

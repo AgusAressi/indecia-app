@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ApiError, errorMessage, request, type Role, type Session } from './api';
+import { sessionEndedMessage } from './features/session/sessionEnd';
 import './ui/theme.css';
 import { UserManagement } from './UserManagement';
 import { People } from './People';
@@ -67,6 +68,8 @@ function App() {
     }).catch(error => {
       if (!active) return;
       if (!(error instanceof ApiError && error.status === 401)) { setUnavailable(true); setNotice(errorMessage(error)); }
+      // F3.8: al recargar con la sesión vencida, el ingreso dice por qué (solo si la API mandó el motivo).
+      else if (error.code) setNotice(sessionEndedMessage(error.code));
       setSession(null);
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; controller.abort(); };
@@ -74,7 +77,7 @@ function App() {
 
   function expired(error: unknown) {
     if (error instanceof ApiError && error.status === 401) {
-      setSession(null); setSection('home'); setPasswordOpen(false); setNotice('Tu sesión terminó. Volvé a ingresar.');
+      setSession(null); setSection('home'); setPasswordOpen(false); setNotice(sessionEndedMessage(error.code));
     }
   }
   function authenticated(data: Session) {

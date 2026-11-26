@@ -29,6 +29,9 @@ async function call(method, path, actor, body, expected = 200) {
 }
 async function account(code,kind,openingBalance){const r=await call('POST','/accounts',actors.super,{code,name:code,kind,openingBalance,cutoff:new Date(Date.now()-60000).toISOString(),idempotencyKey:key()});accounts[code]=r.account;return r.account;}
 async function quoteAndSell(body, shift, actor=actors.seller){const q=await call('POST','/sales/quote',actor,body);const input={...body,shiftId:shift.id,idempotencyKey:key(),quoteHash:q.quoteHash};return {q,input,result:await call('POST','/sales',actor,input)};}
+// F3.8 (decisión 1): el cierre de caja cierra las sesiones de Vendedor y las de quien abrió, empezó y confirmó. Se
+// comprueba el 401 y se vuelve a ingresar.
+async function relogin(...names){for(const name of names){await call('GET','/auth/me',actors[name],undefined,401);const r=await app.inject({method:'POST',url:'/auth/login',remoteAddress:'127.60.61.62',headers:{origin},payload:{login:'flow_'+name,password}});assert.equal(r.statusCode,200);actors[name]={...r.json(),cookie:String(r.headers['set-cookie']).split(';')[0]};}}
 try {
  assert.equal(await db.account.count(),0,'Test DB must have no business accounts');assert.equal(await db.sku.count(),0,'Test DB must have no catalogue');assert.equal(await db.person.count(),0,'Test DB must have no people');
  const hash=await hashPassword(password);
@@ -45,6 +48,7 @@ try {
  // F1.2 (M-14): el cierre es en dos pasos: empezar (en cierre) y confirmar.
  await call('POST',`/cash/shifts/${initial.shift.id}/closing`,actors.super,{idempotencyKey:key()});
  await call('POST',`/cash/shifts/${initial.shift.id}/close`,actors.super,{countedCash:'10000',retainedCash:'10000',idempotencyKey:key()});
+ await relogin('super','seller');
  const shift=(await call('POST','/cash/shifts',actors.seller,await blindOpening(actors.seller,accounts.FLOW_PETTY.id,'10000'))).shift;
  await call('POST','/cash/transfers',actors.seller,{fromAccountId:accounts.FLOW_PETTY.id,toAccountId:accounts.FLOW_MAIN.id,amount:'1',shiftId:shift.id,reason:'Forbidden withdrawal',idempotencyKey:key()},403);
  const list=await db.priceList.create({data:{name:'Flow 5%',discountPercent:'5',surchargePercent:'0'}});const person=await db.person.create({data:{name:'Flow Customer'}});const customer=await db.customer.create({data:{personId:person.id,creditEnabled:true,priceListId:list.id}});
@@ -292,11 +296,12 @@ try {
  const current=(await call('GET','/cash/shifts/current',actors.seller)).shift;const counted=(BigInt(current.expectedCash.split('.')[0])-1n).toString();
  await call('POST',`/cash/shifts/${shift.id}/closing`,actors.seller,{idempotencyKey:key()});
  await call('POST',`/cash/shifts/${shift.id}/close`,actors.seller,{countedCash:counted,retainedCash:counted,idempotencyKey:key()},400);
- const closeInput={countedCash:counted,retainedCash:counted,reason:'Synthetic difference of one peso',idempotencyKey:key()};const closed=await call('POST',`/cash/shifts/${shift.id}/close`,actors.seller,closeInput);assert.equal(closed.shift.difference,'-1.00');assert.equal((await call('POST',`/cash/shifts/${shift.id}/close`,actors.seller,closeInput)).shift.id,shift.id);
+ const closeInput={countedCash:counted,retainedCash:counted,reason:'Synthetic difference of one peso',idempotencyKey:key()};const closed=await call('POST',`/cash/shifts/${shift.id}/close`,actors.seller,closeInput);assert.equal(closed.shift.difference,'-1.00');await relogin('seller');assert.equal((await call('POST',`/cash/shifts/${shift.id}/close`,actors.seller,closeInput)).shift.id,shift.id);
  await call('POST','/sales',actors.seller,{...staleBody,shiftId:shift.id,idempotencyKey:key(),quoteHash:stale.quoteHash},409);
  const adminShift=(await call('POST','/cash/shifts',actors.admin,await blindOpening(actors.admin,accounts.FLOW_PETTY.id,counted))).shift;
  await call('POST',`/cash/shifts/${adminShift.id}/closing`,actors.admin,{idempotencyKey:key()});
  await call('POST',`/cash/shifts/${adminShift.id}/close`,actors.admin,{countedCash:counted,retainedCash:'100',transferToAccountId:accounts.FLOW_MAIN.id,reason:'Explicit synthetic withdrawal',idempotencyKey:key()});
+ await relogin('admin','seller');
  const accountAfter=(await call('GET','/accounts',actors.admin)).accounts;assert.equal(accountAfter.find(a=>a.id===accounts.FLOW_PETTY.id).balance,'100.00');assert.equal(await db.transfer.count(),1);assert.equal(await db.accountMovement.count({where:{transferId:{not:null}}}),2);
  await assertLotConsistency(db, 'verify-cash-commerce.mjs');
  console.log('PASS: fresh MySQL financial flow, exact rounding, mixed/partial/multi-invoice collections, race, idempotence, stock, Payway pending, shared cash, differences and explicit withdrawal.');
@@ -322,8 +327,10 @@ try {
    // depende del día de la semana.
    const browserTotal='2000.00';
    assert.equal(await db.sale.count(),salesBefore+1,'Una sola venta desde el navegador');const browserSale=await db.sale.findFirstOrThrow({orderBy:{id:'desc'}});assert.equal(browserSale.total.toFixed(2),browserTotal);const browserReceipt=await db.paymentReceipt.findFirstOrThrow({orderBy:{id:'desc'}});assert.equal(browserReceipt.total.toFixed(2),browserTotal);
-   await page.getByRole('button',{name:'Caja y turnos',exact:true}).click();await page.getByRole('button',{name:'Empezar cierre',exact:true}).click();await page.getByLabel('Efectivo contado al cerrar',{exact:true}).fill(String(100+Number(browserTotal)));await page.getByRole('button',{name:'Confirmar cierre',exact:true}).click();await page.getByRole('heading',{name:'Abrir turno',exact:true}).waitFor();
-   console.log(`PASS: Chromium opens shared cash, sells from Vender (search, cash with change, review), confirms once (${browserTotal}) and closes seller turn.`);
+   await page.getByRole('button',{name:'Caja y turnos',exact:true}).click();await page.getByRole('button',{name:'Empezar cierre',exact:true}).click();await page.getByLabel('Efectivo contado al cerrar',{exact:true}).fill(String(100+Number(browserTotal)));await page.getByRole('button',{name:'Confirmar cierre',exact:true}).click();
+   // F3.8 (CP-SEG-05): confirmar el cierre cierra la sesión de la vendedora y la web vuelve al ingreso con el motivo.
+   await page.getByText('Cerraste la caja: tu sesión se cerró. Volvé a ingresar.',{exact:true}).waitFor();await page.getByLabel('Usuario',{exact:true}).waitFor();
+   console.log(`PASS: Chromium opens shared cash, sells from Vender (search, cash with change, review), confirms once (${browserTotal}), closes seller turn and ends her session.`);
   }finally{await browser.close();await browserApp.close();await new Promise(r=>server.close(r));server=undefined;}
  }
 } finally {await app.close();if(server)await new Promise(r=>server.close(r));await db.$disconnect();}

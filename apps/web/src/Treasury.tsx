@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, errorMessage, request, type Session } from './api';
+import { CASH_CLOSE_SESSION, closedSession } from './features/session/sessionEnd';
 import './treasury.css';
 import { Plus, RefreshCw } from 'lucide-react';
 import { Alert, Button, Modal, ModuleHeader } from './ui';
@@ -162,8 +163,11 @@ export function Cash({ session, onExpired, onPendingChange }: Props) {
       const withdraw = cents(retainedCash) < cents(countedCash);
       if (withdraw && (!canTransfer || !destination)) throw new InputError('Elegí la caja mayor de destino para registrar el retiro solicitado.');
       const body = { countedCash, retainedCash, ...(withdraw ? { transferToAccountId: destination } : {}), ...(reason.trim() ? { reason: reason.trim() } : {}) };
-      await sendTracked('cash', { method: 'POST', path: `/cash/shifts/${encodeURIComponent(shift.id)}/close`, csrfToken: session.csrfToken, userId: session.user.id, body: { ...body, idempotencyKey: closeKey.forPayload({ shiftId: shift.id, ...body }) } });
-      closeKey.clear(); setCounted(''); setRetained(''); setDestination(''); setReason(''); setUncertain(null); setNotice('Turno confirmado. Sus movimientos ya no se pueden editar.'); setRefresh(value => value + 1);
+      const closed = await sendTracked<unknown>('cash', { method: 'POST', path: `/cash/shifts/${encodeURIComponent(shift.id)}/close`, csrfToken: session.csrfToken, userId: session.user.id, body: { ...body, idempotencyKey: closeKey.forPayload({ shiftId: shift.id, ...body }) } });
+      closeKey.clear();
+      // F3.8 (CP-SEG-05): si el cierre cerró la sesión de quien confirma, se vuelve al ingreso con el motivo.
+      if (closedSession(closed)) { onExpired(new ApiError(401, CASH_CLOSE_SESSION)); return; }
+      setCounted(''); setRetained(''); setDestination(''); setReason(''); setUncertain(null); setNotice('Turno confirmado. Sus movimientos ya no se pueden editar.'); setRefresh(value => value + 1);
     } catch (failure) { setUncertain(failure instanceof ApiError && (failure.status === 0 || failure.status >= 500) ? 'close' : null); onExpired(failure); setError(message(failure)); } finally { setBusy(false); }
   }
   async function transfer(event?: FormEvent) {
@@ -176,7 +180,9 @@ export function Cash({ session, onExpired, onPendingChange }: Props) {
     } catch (failure) { setUncertain(failure instanceof ApiError && (failure.status === 0 || failure.status >= 500) ? 'transfer' : null); onExpired(failure); setError(message(failure)); } finally { setBusy(false); }
   }
   // Operación de caja que quedó sin respuesta en un montaje anterior (por ejemplo, antes de volver a ingresar).
-  const recovery = usePendingRecovery<{ expectedOpeningCash?: string; openingCash?: string; difference?: string }>('cash', session, onExpired, (result, pending) => {
+  const recovery = usePendingRecovery<{ expectedOpeningCash?: string; openingCash?: string; difference?: string; sessionClosed?: boolean }>('cash', session, onExpired, (result, pending) => {
+    // F3.8 (CP-SEG-05): si el cierre pendiente se confirmó ahora y cerró la sesión, se vuelve al ingreso con el motivo.
+    if (closedSession(result)) { onExpired(new ApiError(401, CASH_CLOSE_SESSION)); return; }
     const accountId = pending.body?.accountId;
     if (pending.path === '/cash/shifts/opening-count' && typeof accountId === 'string' && result.expectedOpeningCash && result.openingCash && result.difference) {
       setOpeningReason(''); setDeclared({ accountId, expectedOpeningCash: result.expectedOpeningCash, openingCash: result.openingCash, difference: result.difference });

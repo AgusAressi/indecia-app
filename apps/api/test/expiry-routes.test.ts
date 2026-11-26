@@ -20,7 +20,7 @@ function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
     async setCategory(id, input) { calls.push({ kind: 'category', id, input }); return { category: { id, name: 'Rubro ficticio', parentId: null, expiryType: input.expiryType ?? 'NORMAL', nearExpiryDays: input.nearExpiryDays ?? null, effective } }; },
     async setProduct(id, input) { calls.push({ kind: 'product', id, input }); return { product: { id, expiryType: input.expiryType ?? null, nearExpiryDays: input.nearExpiryDays ?? null, effective } }; },
   };
-  const authStore = { async findSession(hash: string) { return hash === digest ? { tokenHash: digest, csrfToken: csrf, expiresAt: new Date(Date.now() + 60000), revokedAt: null, user } : null; } } as AuthStore;
+  const authStore = { async findSession(hash: string) { return hash === digest ? { tokenHash: digest, csrfToken: csrf, id: 1n, createdAt: new Date(), lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 60000), revokedAt: null, user } : null; } } as AuthStore;
   const app = buildApp({ checkDatabase: async () => {}, auth: { store: authStore, publicOrigin: origin, secureCookies: true } });
   registerExpiry(app, { store, currentUser: () => actor });
   const headers = { origin, cookie: `indecia_session=${token}`, 'x-csrf-token': csrf };

@@ -44,7 +44,7 @@ function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
     },
   };
   const authStore = {
-    async findSession(digest: string) { return digest === tokenHash ? { tokenHash, csrfToken: csrf, expiresAt: new Date(Date.now() + 60000), revokedAt: null, user: authUser } : null; },
+    async findSession(digest: string) { return digest === tokenHash ? { tokenHash, csrfToken: csrf, id: 1n, createdAt: new Date(), lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 60000), revokedAt: null, user: authUser } : null; },
   } as AuthStore;
   const app = buildApp({ checkDatabase: async () => {}, auth: { store: authStore, publicOrigin: origin, secureCookies: true } });
   registerPeople(app, { store, currentUser: () => actor });

@@ -60,7 +60,7 @@ test('RN-COM-04 / CP-SEG-01: el DTO de la vendedora no tiene costo, documento ni
 function routes(role: 'ADMIN' | 'SELLER') {
   const token = 'e'.repeat(64), tokenHash = createHash('sha256').update(token).digest('hex'), csrf = 'f'.repeat(64);
   const user = { id: 1n, login: 'f22_fixture', active: true, passwordHash: 'unused', mustChangePassword: false, role: { code: role } };
-  const auth = { findSession: async (h: string) => h === tokenHash ? { tokenHash, csrfToken: csrf, expiresAt: new Date(Date.now() + 60000), revokedAt: null, user } : null } as unknown as AuthStore;
+  const auth = { findSession: async (h: string) => h === tokenHash ? { tokenHash, csrfToken: csrf, id: 1n, createdAt: new Date(), lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 60000), revokedAt: null, user } : null } as unknown as AuthStore;
   const calls: string[] = [];
   const store = new Proxy({}, { get: (_t, name) => async () => { calls.push(String(name)); return { ok: true }; } }) as ProcurementStore;
   const app = buildApp({ checkDatabase: async () => {}, auth: { store: auth, publicOrigin: 'https://indecia.test', secureCookies: true }, procurement: store });

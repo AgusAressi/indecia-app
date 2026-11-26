@@ -36,10 +36,18 @@ export interface AppOptions {
   version?: { commit: string; ref: string; installedAt: string };
 }
 
+/**
+ * F3.8 (M-5 de `seguridad`, coherente con la auditoría de 403): el log de cada pedido lleva el método y la PLANTILLA de la
+ * ruta (`/people/:id`), nunca la URL real ni la query, que pueden traer búsquedas por nombre o documento.
+ */
+export function requestLogFields(request: { method?: string; routeOptions?: { url?: string } }) {
+  return { method: request.method, route: request.routeOptions?.url ?? null };
+}
+
 export function buildApp({ checkDatabase, logger = false, auth, people, products, expiry, tasksDatabase, treasury, commerce, correctionDatabase, procurement, webDist, trustLoopbackProxy = false, hsts = false, version }: AppOptions) {
   // OPS-04a: la lista cerrada de la web se arma antes de levantar; si falta la carpeta o index.html, no arranca.
   const webFiles = webDist ? loadWebDist(webDist) : null;
-  const app = Fastify({ trustProxy: trustLoopbackProxy ? '127.0.0.1' : false, rewriteUrl: request => webFiles ? rewriteForWeb(request.url ?? '/') : request.url ?? '/', bodyLimit: 4096, logger: logger ? { serializers: { req: request => ({ method: request.method, url: request.url?.split('?')[0] }) }, redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] } : false });
+  const app = Fastify({ trustProxy: trustLoopbackProxy ? '127.0.0.1' : false, rewriteUrl: request => webFiles ? rewriteForWeb(request.url ?? '/') : request.url ?? '/', bodyLimit: 4096, logger: logger ? { serializers: { req: requestLogFields }, redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] } : false });
   // D-137: ninguna respuesta de la API se guarda en la caché del navegador (ni en el historial ni en el bfcache), así
   // una pantalla con costos no reaparece después de cerrar sesión en una PC compartida (RN-COM-04). La web tiene la suya.
   app.addHook('onRequest', async (request, reply) => { if (request.routeOptions.url !== WEB_ROUTE) reply.header('Cache-Control', 'no-store');
@@ -76,7 +84,7 @@ export function buildApp({ checkDatabase, logger = false, auth, people, products
   if (treasury || commerce) {
     if (!currentUser) throw new Error('Financial routes require authentication');
     const userFor = (request: Parameters<typeof currentUser>[0]) => currentUser(request) ?? undefined;
-    if (treasury) registerTreasury(app, { store: treasury, currentUser: userFor });
+    if (treasury) registerTreasury(app, { store: treasury, currentUser: userFor, sessionClosed: currentUser.sessionClosed });
     if (commerce) registerCommerce(app, { store: commerce, currentUser: userFor });
   }
   app.setErrorHandler((cause, _request, reply) => {
