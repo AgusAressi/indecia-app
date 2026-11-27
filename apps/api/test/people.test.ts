@@ -132,3 +132,41 @@ test('people ABM permits administrators, validates reasons and rejects sellers',
     }
   } finally { await seller.app.close(); }
 });
+
+// ── F3.8 (decisión 4, D-20 de `dudas.md`): la auditoría de personas nunca guarda valores personales ──
+import { changedContactFields, prismaPeopleStore } from '../src/people.js';
+import type { PrismaClient } from '@prisma/client';
+
+test('D-20: person.created y person.contacts.updated guardan solo qué cambió, nunca el nombre, el correo, el documento ni el teléfono', async () => {
+  const values = { name: 'Persona Ficticia Ejemplo', document: '30111222', email: 'ficticia@ejemplo.test', phone: '3564000111' };
+  const audits: Array<{ action: string; changes: unknown }> = [];
+  let stored: PersonRecord = { id: 7n, name: values.name, document: values.document, email: values.email, phone: values.phone, active: true, customer_person: { id: 1n }, supplier_person: null };
+  const tx = {
+    $queryRaw: async () => [],
+    user: { findUnique: async () => ({ id: 1n, active: true, mustChangePassword: false, role: { code: 'ADMIN' } }) },
+    person: {
+      create: async () => stored,
+      findFirst: async () => stored,
+      update: async ({ data }: { data: Partial<PersonRecord> }) => { stored = { ...stored, ...data }; return stored; },
+    },
+    auditEvent: { create: async ({ data }: { data: { action: string; changes: unknown } }) => { audits.push(data); } },
+  };
+  const store = prismaPeopleStore({ $transaction: async (work: (client: unknown) => unknown) => work(tx) } as unknown as PrismaClient);
+  const actor: PeopleActor = { id: 1n, role: { code: 'ADMIN' } };
+  await store.create!({ ...values, isCustomer: true, isSupplier: false }, actor);
+  await store.patch(7n, { email: 'otra.ficticia@ejemplo.test', phone: '3564999888', name: values.name }, actor);
+  await store.patch(7n, { document: null }, actor);
+  assert.deepEqual(audits.map(a => [a.action, a.changes]), [
+    ['person.created', { isCustomer: true, isSupplier: false }],
+    ['person.contacts.updated', { fields: ['email', 'phone'], isCustomer: true, isSupplier: false }],
+    ['person.contacts.updated', { fields: ['document'], isCustomer: true, isSupplier: false }],
+  ]);
+  const text = JSON.stringify(audits, (_k, v) => typeof v === 'bigint' ? String(v) : v);
+  for (const value of [...Object.values(values), 'otra.ficticia@ejemplo.test', '3564999888', 'Ficticia', '30111222']) assert.equal(text.includes(value), false, value);
+});
+
+test('changedContactFields: ignora lo que no se mandó (undefined) y lo que no cambió (también null contra null); borrar un valor sí cuenta', () => {
+  const before = { name: 'A', email: null, phone: '1', document: 'X' };
+  assert.deepEqual(changedContactFields(before, { name: 'A', email: undefined, phone: '2' }), ['phone']);
+  assert.deepEqual(changedContactFields(before, { email: null, document: null }), ['document']);
+});

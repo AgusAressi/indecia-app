@@ -83,7 +83,10 @@ export function prepareApprovedPersons(text: string): { checksum: string; rows: 
 }
 
 export async function importApprovedPersons(db: PrismaClient, text: string): Promise<{ applied: boolean; summary: PersonImportSummary }> {
-  const plan = prepareApprovedPersons(text);
+  return applyPreparedPersons(db, prepareApprovedPersons(text));
+}
+/** La parte de base de datos de la importación (F3.8: separada para probar la reimportación con un plan ficticio). */
+export async function applyPreparedPersons(db: PrismaClient, plan: ReturnType<typeof prepareApprovedPersons>): Promise<{ applied: boolean; summary: PersonImportSummary }> {
   return db.$transaction(async tx => {
     // Native upsert serializes simultaneous first imports instead of racing Prisma's emulation.
     await tx.$executeRaw`INSERT INTO PersonImportBatch (id, checksum, sourceSystem) VALUES (${PERSON_IMPORT_BATCH}, ${plan.checksum}, 'Loguisoft') ON DUPLICATE KEY UPDATE id = id`;

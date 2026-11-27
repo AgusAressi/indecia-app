@@ -2,6 +2,8 @@ import { StrictMode, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ApiError, errorMessage, request, type Role, type Session } from './api';
 import { sessionEndedMessage } from './features/session/sessionEnd';
+import { IDLE_CHECK_MS, idleExpired, lastApiActivity } from './features/session/idle';
+import { canOpenUsers, usersMode, usersNavLabel } from './features/users/users';
 import './ui/theme.css';
 import { UserManagement } from './UserManagement';
 import { People } from './People';
@@ -75,6 +77,26 @@ function App() {
     return () => { active = false; controller.abort(); };
   }, [attempt]);
 
+  // F3.8 (agregado de Agus del 27/11): a los 30 min sin respuestas de la API, la web vuelve sola al ingreso y deja de
+  // mostrar los datos. Solo compara la hora: nunca llama al servidor (no mantiene viva la sesión). Los reintentos
+  // pendientes se conservan, como en cualquier 401: la misma persona puede volver a entrar y reintentar.
+  const hasSession = session !== null;
+  useEffect(() => {
+    if (!hasSession) return;
+    // La sesión siempre llega con una respuesta (ingreso o /auth/me) que ya quedó registrada; esto es solo un respaldo.
+    const startedAt = Date.now();
+    function check() {
+      if (!idleExpired(lastApiActivity() ?? startedAt, Date.now())) return;
+      setSession(null); setSection('home'); setPasswordOpen(false); setNotice(sessionEndedMessage('SESSION_IDLE'));
+    }
+    const timer = setInterval(check, IDLE_CHECK_MS);
+    // Con la pestaña oculta o la PC suspendida el intervalo se frena: al volver se controla en el acto.
+    function visible() { if (document.visibilityState === 'visible') check(); }
+    document.addEventListener('visibilitychange', visible);
+    window.addEventListener('focus', check);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', visible); window.removeEventListener('focus', check); };
+  }, [hasSession]);
+
   function expired(error: unknown) {
     if (error instanceof ApiError && error.status === 401) {
       setSession(null); setSection('home'); setPasswordOpen(false); setNotice(sessionEndedMessage(error.code));
@@ -104,6 +126,7 @@ function App() {
     if (permission !== undefined && !session!.permissions.includes(permission)) return [];
     return [{ id, label, icon, disabled: financialPending }];
   }
+  const usersModeOf = usersMode(session.permissions);
   const navigation: SidebarSection[] = [
     { id: 'start', items: navItem('home', 'Inicio', House) },
     { id: 'operations', title: 'Operación', items: [...navItem('sales', 'Ventas', ShoppingCart, 'sales.write'), ...navItem('collections', 'Cobros', HandCoins, 'payments.write'), ...navItem('cash', 'Caja y turnos', Wallet, 'shifts.read.own'), ...navItem('tasks', 'Tareas', ListChecks, TASKS_PERMISSION)] },
@@ -114,7 +137,7 @@ function App() {
     // F1.4 (D-43): solo administración y superadmin tienen `commerce.manage`; el servidor vuelve a controlarlo en cada endpoint.
     // F2.1: "Vencimientos por categoría" pide `inventory.manage` (administración y superadmin), igual que su API.
     // F2.6: "Control de stock" y "Pérdida por mermas" piden `stock.adjust` (A y S, D-122); la vendedora da de baja desde los lotes y las tareas.
-    { id: 'admin', title: 'Gestión', items: [...navItem('discounts', 'Descuentos y parámetros', BadgePercent, 'commerce.manage'), ...navItem('expiry', 'Vencimientos por categoría', CalendarClock, EXPIRY_PERMISSION), ...navItem('stockControl', 'Control de stock', ClipboardCheck, ADJUST_PERMISSION), ...navItem('writeOffs', 'Pérdida por mermas', PackageMinus, ADJUST_PERMISSION), ...navItem('users', 'Usuarios y accesos', ShieldCheck, 'users.manage')] },
+    { id: 'admin', title: 'Gestión', items: [...navItem('discounts', 'Descuentos y parámetros', BadgePercent, 'commerce.manage'), ...navItem('expiry', 'Vencimientos por categoría', CalendarClock, EXPIRY_PERMISSION), ...navItem('stockControl', 'Control de stock', ClipboardCheck, ADJUST_PERMISSION), ...navItem('writeOffs', 'Pérdida por mermas', PackageMinus, ADJUST_PERMISSION), ...(usersModeOf ? navItem('users', usersNavLabel(usersModeOf), ShieldCheck) : [])] },
     { id: 'soon', title: 'Próximamente', collapsible: true, items: [
       ...(session.permissions.includes('finance.read') ? [{ id: 'reports', label: 'Reportes', icon: ChartColumn, hint: 'En preparación', disabled: true }] : []),
       ...(session.permissions.includes('config.manage') ? [{ id: 'settings', label: 'Configuración', icon: Settings, hint: 'En preparación', disabled: true }] : []),
@@ -131,7 +154,7 @@ function App() {
       user={{ name: session.user.login, caption: roleNames[session.user.role], initials: session.user.login.slice(0, 2).toLocaleUpperCase('es-AR') }}
       userActions={[{ id: 'password', label: 'Cambiar contraseña', icon: LockKeyhole, disabled: financialPending, onSelect: () => { if (!financialPending) setPasswordOpen(true); } }, { id: 'logout', label: logoutBusy ? 'Cerrando…' : 'Salir', icon: LogOut, disabled: logoutBusy || financialPending, onSelect: () => { if (!logoutBusy && !financialPending) void logout(); } }]} />
     <div className="workspace ui-workspace"><main id="main" className="ui-main" tabIndex={-1}>{notice && <p className="message" role="status">{notice}</p>}
-        {session.user.mustChangePassword || passwordOpen ? <PasswordForm session={session} required={session.user.mustChangePassword} onSuccess={authenticated} onExpired={expired} onCancel={() => setPasswordOpen(false)} /> : section === 'users' && session.permissions.includes('users.manage') ? <UserManagement session={session} onExpired={expired} onRefresh={async () => { try { setSession(await request<Session>('/auth/me')); } catch (error) { expired(error); throw error; } }} /> : section === 'people' && session.permissions.includes('customers.write') ? <People session={session} onExpired={expired} /> : section === 'products' && session.permissions.includes('inventory.read') ? <Products session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'accounts' && session.permissions.includes('finance.read') ? <Accounts session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'cash' && session.permissions.includes('shifts.read.own') ? <Cash session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'sales' && session.permissions.includes('sales.write') ? <Sales session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'purchases' && session.permissions.includes('procurement.manage') ? <Procurement key="purchases" mode="purchases" session={session} onExpired={expired} onPendingChange={setFinancialPending} onOpenReceiving={canReceive(session.permissions) ? () => setSection('receiving') : undefined} /> : section === 'expenses' && session.permissions.includes('procurement.manage') ? <Procurement key="expenses" mode="expenses" session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'receiving' && canReceive(session.permissions) ? <Receiving session={session} onExpired={expired} onPendingChange={setFinancialPending} onOpenPurchases={session.permissions.includes('procurement.manage') ? () => setSection('purchases') : undefined} /> : section === 'collections' && session.permissions.includes('payments.write') ? <Collections session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'discounts' && session.permissions.includes('commerce.manage') ? <DiscountSettings session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'expiry' && canManageExpiry(session.permissions) ? <ExpirySettings session={session} onExpired={expired} onPendingChange={setFinancialPending} onOpenParameters={session.permissions.includes('commerce.manage') ? () => setSection('discounts') : undefined} /> : section === 'tasks' && canUseTasks(session.permissions) ? <Tasks session={session} onExpired={expired} /> : section === 'stockControl' && canAdjustStock(session.permissions) ? <StockControl session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'writeOffs' && canAdjustStock(session.permissions) ? <WriteOffReport session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : <>
+        {session.user.mustChangePassword || passwordOpen ? <PasswordForm session={session} required={session.user.mustChangePassword} onSuccess={authenticated} onExpired={expired} onCancel={() => setPasswordOpen(false)} /> : section === 'users' && canOpenUsers(session.permissions) ? <UserManagement session={session} onExpired={expired} onRefresh={async () => { try { setSession(await request<Session>('/auth/me')); } catch (error) { expired(error); throw error; } }} /> : section === 'people' && session.permissions.includes('customers.write') ? <People session={session} onExpired={expired} /> : section === 'products' && session.permissions.includes('inventory.read') ? <Products session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'accounts' && session.permissions.includes('finance.read') ? <Accounts session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'cash' && session.permissions.includes('shifts.read.own') ? <Cash session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'sales' && session.permissions.includes('sales.write') ? <Sales session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'purchases' && session.permissions.includes('procurement.manage') ? <Procurement key="purchases" mode="purchases" session={session} onExpired={expired} onPendingChange={setFinancialPending} onOpenReceiving={canReceive(session.permissions) ? () => setSection('receiving') : undefined} /> : section === 'expenses' && session.permissions.includes('procurement.manage') ? <Procurement key="expenses" mode="expenses" session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'receiving' && canReceive(session.permissions) ? <Receiving session={session} onExpired={expired} onPendingChange={setFinancialPending} onOpenPurchases={session.permissions.includes('procurement.manage') ? () => setSection('purchases') : undefined} /> : section === 'collections' && session.permissions.includes('payments.write') ? <Collections session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'discounts' && session.permissions.includes('commerce.manage') ? <DiscountSettings session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'expiry' && canManageExpiry(session.permissions) ? <ExpirySettings session={session} onExpired={expired} onPendingChange={setFinancialPending} onOpenParameters={session.permissions.includes('commerce.manage') ? () => setSection('discounts') : undefined} /> : section === 'tasks' && canUseTasks(session.permissions) ? <Tasks session={session} onExpired={expired} /> : section === 'stockControl' && canAdjustStock(session.permissions) ? <StockControl session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : section === 'writeOffs' && canAdjustStock(session.permissions) ? <WriteOffReport session={session} onExpired={expired} onPendingChange={setFinancialPending} /> : <>
           {/* P1 (DESIGN.md §4 y §6): encabezado con la fecha del local; después, "Qué pide atención" y la bienvenida. */}
           <ModuleHeader eyebrow="Lo que pasa hoy en el local" title="Inicio" meta={homeDateText(new Date())} description={`Ingresaste como ${roleNames[session.user.role].toLocaleLowerCase('es-AR')}.`} />
           {/* F2.4: tareas pendientes (los tres roles) y, para A y S, el aviso de la revisión diaria. */}

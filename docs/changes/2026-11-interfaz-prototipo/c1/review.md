@@ -92,7 +92,7 @@ Se juntan acá desde las tablas "No entra" de cada PR.
 | Calendario de vencimientos y próximos 7 días | Inicio | Con alertas (Fase 2) |
 | DNI del cliente en la tarjeta | Vender | Normal (API) |
 | Etiquetas del producto, categoría y stock total arriba | Vencimientos de un producto | Normal |
-| Vincular la recepción a un pedido | Recibir | Con Compras (F3.8) |
+| Vincular la recepción a un pedido | Recibir | Con los pedidos de Compras (tanda 2, D-11) |
 | Efectivo por persona y movimientos del turno | Caja | Normal (API) |
 | "Abrir" cada tarea y prioridad | Tareas | Normal (pregunta 12) |
 | Preferencias del cliente, promociones, sugerencia de compra, cámara, Precios a confirmar | Varias | Su funcionalidad |

@@ -224,7 +224,7 @@ export function prismaTreasuryStore(db:PrismaClient, policy:{allowSellerDifferen
     // cada vendedora. Una venta bloquea primero su User y después la cuenta: con este orden (User antes que Account) no hay
     // deadlock. Todo está en la misma transacción: si el cierre falla, no se revoca nada.
     const closedAt=new Date();
-    await revokeSessionsOnCashClose(tx,[before.userId,...(before.closingStartedById!==null?[before.closingStartedById]:[]),ctx.actor.id],closedAt);
+    const firstPass=await revokeSessionsOnCashClose(tx,[before.userId,...(before.closingStartedById!==null?[before.closingStartedById]:[]),ctx.actor.id],closedAt);
     const accounts=await lockAccounts(tx,[before.accountId,...(target?[target]:[])]);await tx.$queryRaw`SELECT id FROM Shift WHERE id=${id} FOR UPDATE`;const shift=await tx.shift.findUniqueOrThrow({where:{id}});
     if(shift.status==='CONFIRMED')throw new DomainError(409,'SHIFT_CLOSED','El turno ya está confirmado.');
     // D-3: cierra quien termina el turno (queda registrado); confirma quien empezó a contar o administración.
@@ -243,9 +243,11 @@ export function prismaTreasuryStore(db:PrismaClient, policy:{allowSellerDifferen
     await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'cash.shift.closed',entity:'Shift',entityId:String(id),reason,changes:{expectedCash:decimalString(expected),countedCash:decimalString(counted),retainedCash:decimalString(retained),difference:decimalString(difference)}}});
     // F3.8 (decisión 1, D-26): un reintento con la misma clave devuelve el resultado guardado (runOperation) y no vuelve a
     // revocar.
-    // Con el turno ya bloqueado: si quien empezó el cierre cambió en el medio, o alguien ingresó mientras tanto, también se
-    // cierra. Lo normal es que no encuentre nada.
-    await revokeSessionsOnCashClose(tx,[shift.userId,...(shift.closingStartedById!==null?[shift.closingStartedById]:[]),ctx.actor.id],closedAt);
+    // Segunda pasada, con el turno ya bloqueado (`seguridad`, M-3): solo los usuarios que la primera ya bloqueó y solo
+    // sesiones creadas hasta la primera pasada; así no pide ningún bloqueo de User nuevo con las cuentas tomadas. Es una
+    // red de seguridad: lo normal es que no encuentre nada. Si entre las dos pasadas cambió quien empezó el cierre y no es
+    // Vendedor, su sesión no se cierra acá (caso muy raro; la cierra el próximo cierre o el vencimiento).
+    await revokeSessionsOnCashClose(tx,[shift.userId,...(shift.closingStartedById!==null?[shift.closingStartedById]:[]),ctx.actor.id,...firstPass.lockedUserIds],closedAt,{createdUpTo:closedAt,lockedUserIds:firstPass.lockedUserIds});
     return{shift:await shiftDto(tx,closed)};
    });
   },
