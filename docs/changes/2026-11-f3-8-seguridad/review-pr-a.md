@@ -92,19 +92,26 @@
     - No hay deadlocks nuevos con ventas, cobros, transferencias, ajustes ni apertura: todos bloquean primero su `User` y
       después la cuenta, igual que el cierre.
 
-## Para Agus
-- **La prueba de Serve (guía 10.1).** Si ya la hiciste, decime qué dio para `TRUST_PROXY_LOOPBACK` y `SEND_HSTS`. Si no,
-  se mergea con `TRUST_PROXY_LOOPBACK` apagado.
-  - **La limitación,** mientras esté apagado: todas las conexiones llegan como `127.0.0.1`, así que el bloqueo "por
-    equipo" no distingue equipos y el límite de 30 por IP es global. 30 errores de cualquiera bloquean los ingresos por
-    15 min.
-- **Decisión 1, "por persona".** Cuando alguien confirma el cierre, también se cierran **sus** sesiones en otros
-  equipos (por ejemplo, la de la dueña en su casa). `seguridad` recomienda dejarlo así y avisarle a la dueña.
-- **Pregunta del `revisor`:** a los 30 min sin uso, la web no vuelve sola al ingreso. La pantalla queda visible hasta el
-  próximo clic, aunque el servidor ya no responde. ¿Alcanza, o querés un temporizador solo en la web?
-- **Bloqueo a propósito** (anotado por `seguridad`): con 20 por usuario desde cualquier equipo, alguien de la red de
-  Tailscale puede bloquear 15 min a la dueña o a Agus. Las Access controls de Tailscale solo al 443 lo acotan. Está en
-  la lista de salida.
+## Decisiones de Agus al mergear (27/11/2026)
+- **Se mergea sin la prueba de Serve,** con `TRUST_PROXY_LOOPBACK` y `SEND_HSTS` apagados. Son variables del `.env` de la
+  instalación y se deciden antes de instalar.
+- **Limitación mientras `TRUST_PROXY_LOOPBACK` esté apagado (sin la IP real):**
+  - todas las conexiones llegan como `127.0.0.1`;
+  - el bloqueo "por equipo" no distingue equipos;
+  - el límite por IP es para todos juntos: 30 ingresos fallidos de cualquiera bloquean los ingresos de todos por 15 min.
+- **Decisión 1, "por persona": de acuerdo.** Cuando alguien confirma el cierre, también se cierran sus sesiones en otros
+  equipos.
+- **A los 30 min sin uso, la web vuelve sola al login y deja de mostrar los datos.** Usa un temporizador local que no
+  llama al servidor y conserva los reintentos pendientes. Va en el PR B (carril normal), con su test.
+
+## Lista de salida (antes de instalar o del primer dato real)
+- [ ] **Prueba de Serve 10.1 antes de instalar.** Con el resultado se deciden `TRUST_PROXY_LOOPBACK` y `SEND_HSTS` en el
+  `.env`.
+- [ ] Control mensual del certificado de Serve (S-ARQ-02).
+- [ ] Access controls de Tailscale solo al 443 (`08` §8). Además, acota el bloqueo a propósito de una cuenta: con 20
+  fallidos por usuario desde cualquier equipo, alguien de la red de Tailscale puede bloquear 15 min a la dueña o a Agus.
+- [ ] Cuenta propia del servicio (guía 9.5), disco cifrado y la lista de `08` §8 firmada (CA-SEG-04).
+- [ ] El PR B mergeado antes de la primera importación real (D-80).
 
 ## Anotado
 - **Para el PR B** (`seguridad`; son raros y terminan en un error 1213 sin datos a medias):
