@@ -7,7 +7,7 @@ import type {ProcurementStore} from '../src/procurement/index.js';
 function fixture(role='ADMIN'){
  const token='a'.repeat(64),tokenHash=createHash('sha256').update(token).digest('hex'),csrf='b'.repeat(64);
  const user={id:1n,login:'route_fixture',active:true,passwordHash:'unused',mustChangePassword:false,role:{code:role}};
- const auth:AuthStore={findUser:async()=>null,findSession:async h=>h===tokenHash?{tokenHash,csrfToken:csrf,expiresAt:new Date(Date.now()+60000),revokedAt:null,user}:null,createSession:async()=>false,revokeSession:async()=>{},changePassword:async()=>false,consumeLoginAttempt:async()=>true,listUsers:async()=>[],createUser:async()=>null,deleteUser:async()=>false,updateUser:async()=>null};
+ const auth:AuthStore={findUser:async()=>null,findSession:async h=>h===tokenHash?{tokenHash,csrfToken:csrf,id:1n,createdAt:new Date(),lastSeenAt:new Date(),expiresAt:new Date(Date.now()+60000),revokedAt:null,user}:null,createSession:async()=>false,revokeSession:async()=>{},changePassword:async()=>false,consumeLoginAttempt:async()=>true,listUsers:async()=>[],createUser:async()=>null,deleteUser:async()=>false,updateUser:async()=>null};
  let calls=0;const store=new Proxy({},{get:()=>async()=>{calls++;return{ok:true};}}) as ProcurementStore;
  const app=buildApp({checkDatabase:async()=>{},auth:{store:auth,publicOrigin:'https://indecia.test',secureCookies:true},procurement:store});
  return{app,get calls(){return calls;},headers:{origin:'https://indecia.test',cookie:`indecia_session=${token}`,'x-csrf-token':csrf}};

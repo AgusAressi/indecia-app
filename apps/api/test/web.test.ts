@@ -28,7 +28,7 @@ class Store implements Partial<AuthStore> {
   async findUser(login: string) { return this.users.get(login) ?? null; }
   async findSession(hash: string) { return this.sessions.get(hash) ?? null; }
   async createSession(input: SessionInput) { const user = [...this.users.values()][0]!; this.sessions.set(input.tokenHash, { ...input, revokedAt: null, user }); return true; }
-  async consumeLoginAttempt() { return true; }
+  async reserveLoginAttempt() { return { allowed: true, locked: [] }; }
 }
 
 test('rewriteForWeb: `/api/x` va a la API; todo lo demás, a la web', () => {

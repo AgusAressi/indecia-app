@@ -46,7 +46,7 @@ function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
       row.barcodes = barcode ? [barcode] : []; mutations++; return { kind: 'updated', product: row };
     },
   };
-  const authStore = { async findSession(hash: string) { return hash === digest ? { tokenHash: digest, csrfToken: csrf, expiresAt: new Date(Date.now() + 60000), revokedAt: null, user } : null; } } as AuthStore;
+  const authStore = { async findSession(hash: string) { return hash === digest ? { tokenHash: digest, csrfToken: csrf, id: 1n, createdAt: new Date(), lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 60000), revokedAt: null, user } : null; } } as AuthStore;
   const app = buildApp({ checkDatabase: async () => {}, auth: { store: authStore, publicOrigin: origin, secureCookies: true } });
   registerProducts(app, { store, currentUser: () => actor });
   const headers = { origin, cookie: `indecia_session=${token}`, 'x-csrf-token': csrf };
