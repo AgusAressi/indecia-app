@@ -1,7 +1,7 @@
 import type { ManagedUser } from '../../api';
 
 /**
- * F3.8 (decisiones 7 y 8, D-140; CP-SEG-07, H-SEG-08): qué puede hacer cada rol en "Usuarios y accesos".
+ * F3.8 (decisiones 7 y 8, D-140; CP-SEG-07, H-SEG-08): qué puede hacer cada rol en "Usuarios y accesos" (Administración: "Contraseñas de vendedoras").
  * - `users.manage` (solo Superadmin): todo, más "Cerrar sesiones" y "Reiniciar contraseña", nunca sobre su propia cuenta.
  * - `users.reset_seller_password` (Administración): modo restringido, ve solo las vendedoras y solo reinicia su contraseña.
  * La interfaz solo ordena lo que se muestra: los permisos y el rol del destino los controla la API en cada pedido.
@@ -17,6 +17,9 @@ export function usersMode(permissions: readonly string[]): UsersMode | null {
   return null;
 }
 export const canOpenUsers = (permissions: readonly string[]) => usersMode(permissions) !== null;
+
+/** Nombre en el menú y título (Agus, 27/11, RT-14): Administración no administra usuarios, solo reinicia contraseñas de vendedoras. */
+export const usersNavLabel = (mode: UsersMode) => mode === 'full' ? 'Usuarios y accesos' : 'Contraseñas de vendedoras';
 
 /** De dónde sale la lista: en el modo restringido, solo las vendedoras (la API filtra). */
 export const usersListPath = (mode: UsersMode) => mode === 'full' ? '/admin/users' : '/admin/users/sellers';

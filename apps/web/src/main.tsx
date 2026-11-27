@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { ApiError, errorMessage, request, type Role, type Session } from './api';
 import { sessionEndedMessage } from './features/session/sessionEnd';
 import { IDLE_CHECK_MS, idleExpired, lastApiActivity } from './features/session/idle';
-import { canOpenUsers } from './features/users/users';
+import { canOpenUsers, usersMode, usersNavLabel } from './features/users/users';
 import './ui/theme.css';
 import { UserManagement } from './UserManagement';
 import { People } from './People';
@@ -126,6 +126,7 @@ function App() {
     if (permission !== undefined && !session!.permissions.includes(permission)) return [];
     return [{ id, label, icon, disabled: financialPending }];
   }
+  const usersModeOf = usersMode(session.permissions);
   const navigation: SidebarSection[] = [
     { id: 'start', items: navItem('home', 'Inicio', House) },
     { id: 'operations', title: 'Operación', items: [...navItem('sales', 'Ventas', ShoppingCart, 'sales.write'), ...navItem('collections', 'Cobros', HandCoins, 'payments.write'), ...navItem('cash', 'Caja y turnos', Wallet, 'shifts.read.own'), ...navItem('tasks', 'Tareas', ListChecks, TASKS_PERMISSION)] },
@@ -136,7 +137,7 @@ function App() {
     // F1.4 (D-43): solo administración y superadmin tienen `commerce.manage`; el servidor vuelve a controlarlo en cada endpoint.
     // F2.1: "Vencimientos por categoría" pide `inventory.manage` (administración y superadmin), igual que su API.
     // F2.6: "Control de stock" y "Pérdida por mermas" piden `stock.adjust` (A y S, D-122); la vendedora da de baja desde los lotes y las tareas.
-    { id: 'admin', title: 'Gestión', items: [...navItem('discounts', 'Descuentos y parámetros', BadgePercent, 'commerce.manage'), ...navItem('expiry', 'Vencimientos por categoría', CalendarClock, EXPIRY_PERMISSION), ...navItem('stockControl', 'Control de stock', ClipboardCheck, ADJUST_PERMISSION), ...navItem('writeOffs', 'Pérdida por mermas', PackageMinus, ADJUST_PERMISSION), ...(canOpenUsers(session.permissions) ? navItem('users', 'Usuarios y accesos', ShieldCheck) : [])] },
+    { id: 'admin', title: 'Gestión', items: [...navItem('discounts', 'Descuentos y parámetros', BadgePercent, 'commerce.manage'), ...navItem('expiry', 'Vencimientos por categoría', CalendarClock, EXPIRY_PERMISSION), ...navItem('stockControl', 'Control de stock', ClipboardCheck, ADJUST_PERMISSION), ...navItem('writeOffs', 'Pérdida por mermas', PackageMinus, ADJUST_PERMISSION), ...(usersModeOf ? navItem('users', usersNavLabel(usersModeOf), ShieldCheck) : [])] },
     { id: 'soon', title: 'Próximamente', collapsible: true, items: [
       ...(session.permissions.includes('finance.read') ? [{ id: 'reports', label: 'Reportes', icon: ChartColumn, hint: 'En preparación', disabled: true }] : []),
       ...(session.permissions.includes('config.manage') ? [{ id: 'settings', label: 'Configuración', icon: Settings, hint: 'En preparación', disabled: true }] : []),

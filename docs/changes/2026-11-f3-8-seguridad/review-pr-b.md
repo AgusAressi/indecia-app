@@ -145,11 +145,11 @@
     - el nombre de un test y las referencias a D-20.
 
 ## Para Agus
-- **Pregunta (P1 del `revisor`):** `08` RT-14 dice "sacar 'Usuarios' del rol A". D-140 le da a Administración el
-  reinicio de la contraseña de una vendedora, pero no dice dónde. Este PR se lo muestra en "Usuarios y accesos", en
-  modo restringido: solo las vendedoras y solo "Reiniciar contraseña".
-  - ¿Lo dejamos así y se suma a D-140 para Mati?
-  - ¿O lo pasamos a otro lugar, por ejemplo con otro nombre en el menú?
+- **P1 del `revisor`, resuelta por Agus (27/11):** `08` RT-14 decía "sacar Usuarios del rol A". Administración
+  sigue con la pantalla en modo restringido (solo vendedoras, solo "Reiniciar contraseña"), pero en el menú y en el
+  título se llama **"Contraseñas de vendedoras"**. Superadmin sigue viendo "Usuarios y accesos". Queda en D-140, y
+  Mati actualiza RT-14: "Administración no administra usuarios; solo reinicia la contraseña de una vendedora desde
+  'Contraseñas de vendedoras'". Las capturas de Administración se rehicieron con el nombre nuevo.
 - **D-26:** una sesión que se abre justo mientras se confirma el cierre, en los milisegundos entre la primera y la
   segunda pasada, queda abierta. Así no hay deadlock (`seguridad`). Quedó aclarado en D-26.
 

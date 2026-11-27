@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, errorMessage, request, type ManagedUser, type Role, type Session } from './api';
 import { Ellipsis, KeyRound, LogOut, Pencil, Plus, RefreshCw, Users } from 'lucide-react';
 import { Alert, Button, Dropdown, EmptyState, Modal, ModuleHeader, type DropdownItem } from './ui';
-import { passwordResetMessage, reasonValid, revokedMessage, temporaryPasswordValid, TEMPORARY_PASSWORD_MAX, TEMPORARY_PASSWORD_MIN, userActionError, userActions, usersListPath, usersMode, type UsersMode } from './features/users/users';
+import { passwordResetMessage, reasonValid, revokedMessage, temporaryPasswordValid, TEMPORARY_PASSWORD_MAX, TEMPORARY_PASSWORD_MIN, userActionError, userActions, usersListPath, usersMode, usersNavLabel, type UsersMode } from './features/users/users';
 const roleNames: Record<Role, string> = { SUPERADMIN: 'Superadministrador', ADMIN: 'Administrador', SELLER: 'Vendedor' };
 
 export function UserManagement({ session, onExpired, onRefresh }: { session: Session; onExpired: (error: unknown) => void; onRefresh: () => Promise<void> }) {
@@ -69,7 +69,7 @@ export function UserManagement({ session, onExpired, onRefresh }: { session: Ses
     return <Dropdown label={`Acciones de ${user.login}`} items={rowActions(user)} trigger={props => <Button {...props} size="sm" variant="tertiary" disabled={busy} aria-label={`Acciones de ${user.login}`}><Ellipsis size={16} strokeWidth={1.6} aria-hidden="true" /></Button>} />;
   }
   return <>
-  <ModuleHeader title={full ? 'Usuarios y permisos' : 'Usuarios y accesos'} description={full ? 'Cada persona ingresa con su propia cuenta. Los usuarios se desactivan, no se borran.' : 'Si una vendedora se olvidó la contraseña, podés reiniciarla. Crear, editar o desactivar cuentas lo hace el superadministrador.'} actions={<><Button disabled={loading || busy} onClick={() => { setError(''); void load(); }}><RefreshCw size={16} strokeWidth={1.6} aria-hidden="true" />Actualizar</Button>{full && <Button variant="primary" disabled={busy} onClick={() => { closeDialogs(); setCreating(true); setLogin(''); setRole('SELLER'); }}><Plus size={16} strokeWidth={1.6} aria-hidden="true" />Crear usuario</Button>}</>} />
+  <ModuleHeader title={full ? 'Usuarios y permisos' : usersNavLabel(mode)} description={full ? 'Cada persona ingresa con su propia cuenta. Los usuarios se desactivan, no se borran.' : 'Si una vendedora se olvidó la contraseña, podés reiniciarla. Crear, editar o desactivar cuentas lo hace el superadministrador.'} actions={<><Button disabled={loading || busy} onClick={() => { setError(''); void load(); }}><RefreshCw size={16} strokeWidth={1.6} aria-hidden="true" />Actualizar</Button>{full && <Button variant="primary" disabled={busy} onClick={() => { closeDialogs(); setCreating(true); setLogin(''); setRole('SELLER'); }}><Plus size={16} strokeWidth={1.6} aria-hidden="true" />Crear usuario</Button>}</>} />
   {error && !dialogOpen && <Alert tone="danger" title="No se pudo completar la acción">{error}</Alert>}
   {notice && <Alert tone="success">{notice}</Alert>}
   <section className="ui-data-panel" aria-labelledby="team-title"><h2 id="team-title" className="ui-sr-only">{full ? 'Cuentas del equipo' : 'Cuentas de vendedoras'}</h2>

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canOpenUsers, passwordResetMessage, reasonValid, revokedMessage, temporaryPasswordValid, userActions, usersListPath, usersMode } from '../src/features/users/users.ts';
+import { canOpenUsers, passwordResetMessage, reasonValid, revokedMessage, temporaryPasswordValid, userActions, usersListPath, usersMode, usersNavLabel } from '../src/features/users/users.ts';
 
-// F3.8 (decisiones 7 y 8, D-140, CP-SEG-07): qué muestra "Usuarios y accesos" según el permiso. La API controla igual.
+// F3.8 (decisiones 7 y 8, D-140, CP-SEG-07): qué muestra "Usuarios y accesos" ("Contraseñas de vendedoras" para Administración) según el permiso. La API controla igual.
 const SUPER = ['users.manage', 'users.reset_seller_password'];
 const ADMIN = ['users.reset_seller_password', 'finance.read'];
 const SELLER = ['sales.write'];
@@ -16,6 +16,11 @@ test('Superadmin entra en modo completo; Administración, en el restringido; la 
   assert.equal(canOpenUsers(SELLER), false);
   assert.equal(usersListPath('full'), '/admin/users');
   assert.equal(usersListPath('sellers'), '/admin/users/sellers');
+});
+
+test('El menú dice "Usuarios y accesos" a Superadmin y "Contraseñas de vendedoras" a Administración (RT-14)', () => {
+  assert.equal(usersNavLabel('full'), 'Usuarios y accesos');
+  assert.equal(usersNavLabel('sellers'), 'Contraseñas de vendedoras');
 });
 
 test('Superadmin: editar, reiniciar y cerrar sesiones de los demás, nada sobre su propia cuenta', () => {
