@@ -92,7 +92,10 @@ export function prepareApprovedProducts(text: string) {
 }
 
 export async function importApprovedProducts(db: PrismaClient, text: string): Promise<{ applied: boolean; summary: ProductImportSummary }> {
-  const plan = prepareApprovedProducts(text);
+  return applyPreparedProducts(db, prepareApprovedProducts(text));
+}
+/** La parte de base de datos de la importación (F3.8: separada para probar la reimportación con un plan ficticio). */
+export async function applyPreparedProducts(db: PrismaClient, plan: ReturnType<typeof prepareApprovedProducts>): Promise<{ applied: boolean; summary: ProductImportSummary }> {
   return db.$transaction(async tx => {
     await tx.$executeRaw`INSERT INTO ProductImportBatch (id, checksum, sourceSystem) VALUES (${PRODUCT_IMPORT_BATCH}, ${plan.checksum}, 'Loguisoft') ON DUPLICATE KEY UPDATE id = id`;
     await tx.$queryRaw`SELECT id FROM ProductImportBatch WHERE id = ${PRODUCT_IMPORT_BATCH} FOR UPDATE`;

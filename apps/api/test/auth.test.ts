@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { buildApp, requestLogFields } from '../src/app.js';
 import { FORBIDDEN_AUDIT_PER_MINUTE, hashPassword, SESSION_IDLE_MS, SESSION_MAX_MS, sessionEnding, verifyPassword } from '../src/auth/routes.js';
 import { permissionsByRole, type RoleCode } from '../src/auth/policy.js';
-import { decideLoginReservation, LOGIN_WINDOW_MS, type AccessEventInput, type AuthSession, type AuthStore, type AuthUser, type LoginLimit, type SessionInput } from '../src/auth/store.js';
+import { decideLoginReservation, LOGIN_WINDOW_MS, passwordResetDecision, sessionRevokeDecision, type AccessEventInput, type AuthSession, type AuthStore, type AuthUser, type LoginLimit, type SessionInput } from '../src/auth/store.js';
 import { DomainError } from '../src/treasury/money.js';
 
 // Datos ficticios. El store en memoria usa la MISMA regla de reserva que el de Prisma (decideLoginReservation); la
@@ -53,18 +53,44 @@ class MemoryStore implements AuthStore {
   }
   async recordAccess(event: AccessEventInput) { if (this.failAccess) throw new Error('access store down'); this.events.push(event); }
   async listUsers() { return [...this.users.values()].filter(user => !user.deletedAt); }
-  async deleteUser(id: bigint, _reason: string, actorId: bigint) {
-    const user = [...this.users.values()].find(x => x.id === id); if (!user || user.deletedAt || id === actorId) return false;
-    user.active = false; user.deletedAt = new Date();
-    for (const row of this.sessions.values()) if (row.user.id === id) row.revokedAt = new Date();
-    return true;
+  audits: Array<{ action: string; actorId: bigint; entityId: string; reason: string; changes: unknown }> = [];
+  private byId(id: bigint) { return [...this.users.values()].find(x => x.id === id); }
+  private revokeAll(id: bigint, detail: string) {
+    let revoked = 0;
+    for (const row of this.sessions.values()) if (row.user.id === id && !row.revokedAt) { row.revokedAt = new Date(); revoked++; this.events.push({ type: 'SESSION_REVOKED', userId: id, detail }); }
+    return revoked;
   }
+  // Las mismas reglas que el store de Prisma (sessionRevokeDecision y passwordResetDecision).
+  private target(id: bigint, actorId: bigint, decide: (actorRole: string, targetRole: string | null) => string) {
+    if (id === actorId) return { kind: 'self' as const };
+    const actor = this.byId(actorId), found = this.byId(id), target = found && !found.deletedAt ? found : null;
+    if (!actor?.active || actor.mustChangePassword) return { kind: 'forbidden' as const };
+    const decision = decide(actor.role.code, target ? target.role.code : null);
+    return decision === 'ok' && target ? { kind: 'ok' as const, target } : { kind: (decision === 'ok' ? 'not-found' : decision) as 'not-found' | 'forbidden' | 'target-not-seller' };
+  }
+  async revokeSessionsByAdmin(id: bigint, reason: string, actorId: bigint) {
+    const locked = this.target(id, actorId, sessionRevokeDecision); if (locked.kind !== 'ok') return locked;
+    const revoked = this.revokeAll(id, 'ADMIN');
+    this.audits.push({ action: 'user.sessions.revoked', actorId, entityId: String(id), reason, changes: { revoked } });
+    return { kind: 'ok' as const, revoked };
+  }
+  async resetPassword(id: bigint, passwordHash: string, reason: string, actorId: bigint) {
+    const locked = this.target(id, actorId, passwordResetDecision); if (locked.kind !== 'ok') return locked;
+    const target = locked.target;
+    target.passwordHash = passwordHash; target.mustChangePassword = true;
+    const revoked = this.revokeAll(id, 'PASSWORD_RESET');
+    this.audits.push({ action: 'user.password.reset', actorId, entityId: String(id), reason, changes: { mustChangePassword: true, revokedSessions: revoked, byRole: this.byId(actorId)!.role.code } });
+    return { kind: 'ok' as const, user: target };
+  }
+  async listSellers() { return [...this.users.values()].filter(user => !user.deletedAt && user.role.code === 'SELLER'); }
   async createUser(login: string, role: RoleCode, passwordHash: string) {
     if (this.users.has(login)) return null;
     const user = { id: BigInt(this.users.size + 1), login, role: { code: role }, passwordHash, active: true, mustChangePassword: true }; this.users.set(login, user); return user;
   }
   async updateUser(id: bigint, patch: {active?: boolean; role?: RoleCode; login?: string; reason?: string}, actorId: bigint) {
     const user = [...this.users.values()].find(x => x.id === id); if (!user || user.deletedAt || id === actorId) return null;
+    const lastReset = [...this.audits].reverse().find(a => a.action === 'user.password.reset' && a.entityId === String(id));
+    if (user.mustChangePassword && patch.role && patch.role !== 'SELLER' && patch.role !== user.role.code && lastReset && (lastReset.changes as { byRole?: string }).byRole !== 'SUPERADMIN') return 'TEMPORARY_PASSWORD_PENDING' as const;
     if (patch.login) { if (this.users.has(patch.login) && this.users.get(patch.login) !== user) return null; this.users.delete(user.login); user.login = patch.login; this.users.set(user.login, user); }
     if (patch.active !== undefined) user.active = patch.active;
     if (patch.role) user.role.code = patch.role;
@@ -150,7 +176,7 @@ test('role matrix excludes sensitive capabilities and user administration from a
   assert.equal(permissionsByRole.SELLER.includes('sales.read.all'),false);
 });
 
-test('user ABM edits login, disables/reactivates, and tombstones without losing identity', async () => {
+test('user ABM edits login and disables/reactivates; there is no DELETE, and old tombstones stay locked out', async () => {
   const store = new MemoryStore(); const encoded = await hashPassword(password);
   for (const [login, role, id] of [['super', 'SUPERADMIN', 1n], ['member', 'SELLER', 2n]] as const) store.users.set(login, { id, login, role: { code: role }, active: true, passwordHash: encoded, mustChangePassword: false });
   const app = buildApp({ checkDatabase: async () => {}, auth: { store, publicOrigin: origin, secureCookies: true } });
@@ -163,11 +189,11 @@ test('user ABM edits login, disables/reactivates, and tombstones without losing 
     assert.equal(update.statusCode, 200); assert.equal(update.json().user.login, 'member.renamed');
     assert.equal((await app.inject({ url: '/auth/me', headers: { cookie: memberCookie } })).statusCode, 401);
     assert.equal((await app.inject({ method: 'PATCH', url: '/admin/users/2', headers, payload: { active: true } })).statusCode, 200);
-    assert.equal((await app.inject({ method: 'DELETE', url: '/admin/users/1', headers, payload: { reason: 'Borrar mi acceso' } })).statusCode, 409);
-    assert.equal((await app.inject({ method: 'DELETE', url: '/admin/users/2', headers, payload: { reason: '   ' } })).statusCode, 400);
-    assert.equal((await app.inject({ method: 'DELETE', url: '/admin/users/2', headers: { ...headers, 'x-csrf-token': '' }, payload: { reason: 'Baja definitiva' } })).statusCode, 403);
-    assert.equal((await app.inject({ method: 'DELETE', url: '/admin/users/2', headers, payload: { reason: 'Baja definitiva' } })).statusCode, 204);
-    assert.equal(store.users.get('member.renamed')!.id, 2n); assert(store.users.get('member.renamed')!.deletedAt);
+    // F3.8 (PR B): ya no se borra: DELETE /admin/users/:id no existe (404) y el usuario sigue igual.
+    assert.equal((await app.inject({ method: 'DELETE', url: '/admin/users/2', headers, payload: { reason: 'Baja definitiva' } })).statusCode, 404);
+    assert.equal(store.users.get('member.renamed')!.deletedAt, undefined);
+    // Una baja vieja (deletedAt de antes de F3.8) sigue sin poder entrar ni editarse, y su login queda reservado.
+    store.users.get('member.renamed')!.active = false; store.users.get('member.renamed')!.deletedAt = new Date();
     assert.equal((await app.inject({ url: '/admin/users', headers })).json().users.length, 1);
     assert.equal((await app.inject({ method: 'PATCH', url: '/admin/users/2', headers, payload: { active: true } })).statusCode, 409);
     assert.equal((await app.inject({ method: 'POST', url: '/auth/login', headers: { origin }, payload: { login: 'member.renamed', password } })).statusCode, 401);
@@ -395,4 +421,131 @@ test('M-5: el log de cada pedido lleva el método y la plantilla de la ruta, nun
     assert.deepEqual(seen, [{ method: 'GET', route: '/people/:id' }]);
     assert.equal(JSON.stringify(seen).includes('Persona'), false);
   } finally { await app.close(); }
+});
+
+// ── F3.8 PR B: cerrar sesiones y reiniciar contraseña (decisiones 7 y 8, D-140; CP-SEG-07) ──────────────────────────────
+async function usersFixture() {
+  const store = new MemoryStore(); const encoded = await hashPassword(password);
+  for (const [login, role, id] of [['super', 'SUPERADMIN', 1n], ['duena', 'ADMIN', 2n], ['socia', 'ADMIN', 3n], ['vendedora', 'SELLER', 4n], ['baja', 'SELLER', 5n], ['super2', 'SUPERADMIN', 6n]] as const) store.users.set(login, { id, login, role: { code: role }, active: true, passwordHash: encoded, mustChangePassword: false, ...(login === 'baja' ? { deletedAt: new Date() } : {}) });
+  const app = buildApp({ checkDatabase: async () => {}, auth: { store, publicOrigin: origin, secureCookies: true } });
+  const signIn = async (login: string, pass = password) => { const r = await app.inject({ method: 'POST', url: '/auth/login', headers: { origin }, payload: { login, password: pass } }); return { response: r, headers: { origin, cookie: cookieOf(r), 'x-csrf-token': r.json().csrfToken as string } }; };
+  return { store, app, signIn };
+}
+
+test('CP-SEG-07: Superadmin cierra las sesiones de un usuario sin desactivarlo; con motivo, auditado y nunca sobre sí mismo', async () => {
+  const f = await usersFixture();
+  try {
+    const sup = await f.signIn('super'), v1 = await f.signIn('vendedora'), v2 = await f.signIn('vendedora');
+    const ok = await f.app.inject({ method: 'POST', url: '/admin/users/4/sessions/revoke', headers: sup.headers, payload: { reason: '  Celular perdido  ' } });
+    assert.equal(ok.statusCode, 200); assert.deepEqual(ok.json(), { revoked: 2 });
+    for (const v of [v1, v2]) { const me = await f.app.inject({ url: '/auth/me', headers: { cookie: v.headers.cookie } }); assert.equal(me.statusCode, 401); assert.equal(me.json().code, 'SESSION_REVOKED'); }
+    // CP-SEG-07: una operación de escritura desde un equipo con la sesión cerrada también da 401.
+    const write = await f.app.inject({ method: 'POST', url: '/auth/password', headers: v1.headers, payload: { currentPassword: password, newPassword: 'Otra-clave-ficticia-456!' } });
+    assert.equal(write.statusCode, 401); assert.equal(write.json().code, 'SESSION_REVOKED');
+    assert.equal(f.store.users.get('vendedora')!.active, true, 'sin desactivar');
+    assert.equal((await f.signIn('vendedora')).response.statusCode, 200, 'puede volver a entrar');
+    assert.deepEqual(f.store.events.filter(e => e.type === 'SESSION_REVOKED' && e.detail === 'ADMIN').map(e => e.userId), [4n, 4n]);
+    assert.deepEqual(f.store.audits.map(a => [a.action, a.actorId, a.entityId, a.reason]), [['user.sessions.revoked', 1n, '4', 'Celular perdido']]);
+    const self = await f.app.inject({ method: 'POST', url: '/admin/users/1/sessions/revoke', headers: sup.headers, payload: { reason: 'Mi propia cuenta' } });
+    assert.equal(self.statusCode, 409); assert.equal(self.json().code, 'SELF_NOT_ALLOWED');
+    for (const reason of ['  ab  ', 'x'.repeat(256)]) assert.equal((await f.app.inject({ method: 'POST', url: '/admin/users/4/sessions/revoke', headers: sup.headers, payload: { reason } })).statusCode, 400, reason);
+    // Los campos de más se descartan (como en el resto de las rutas de auth) y no cambian nada.
+    assert.deepEqual((await f.app.inject({ method: 'POST', url: '/admin/users/4/sessions/revoke', headers: sup.headers, payload: { reason: 'Motivo válido', active: false } })).json(), { revoked: 1 });
+    assert.equal(f.store.users.get('vendedora')!.active, true);
+    const missing = await f.app.inject({ method: 'POST', url: '/admin/users/5/sessions/revoke', headers: sup.headers, payload: { reason: 'Baja vieja' } });
+    assert.equal(missing.statusCode, 404); assert.equal(missing.json().code, 'USER_NOT_FOUND');
+    // Administración no puede (es solo de Superadmin): 403 del permiso.
+    const duena = await f.signIn('duena');
+    assert.equal((await f.app.inject({ method: 'POST', url: '/admin/users/4/sessions/revoke', headers: duena.headers, payload: { reason: 'No corresponde' } })).statusCode, 403);
+  } finally { await f.app.close(); }
+});
+
+test('D-140: reiniciar contraseña: Superadmin con cualquiera; Administración solo con una Vendedora; nunca consigo mismo', async () => {
+  const f = await usersFixture();
+  const temporary = 'Temporal-ficticia-123!';
+  try {
+    const sup = await f.signIn('super'), duena = await f.signIn('duena'), seller = await f.signIn('vendedora');
+    // /auth/me de Administración trae el permiso nuevo; el de la vendedora, no.
+    assert(duena.response.json().permissions.includes('users.reset_seller_password'));
+    assert.equal(seller.response.json().permissions.includes('users.reset_seller_password'), false);
+    const reset = await f.app.inject({ method: 'POST', url: '/admin/users/4/password-reset', headers: duena.headers, payload: { temporaryPassword: temporary, reason: 'Se olvidó la clave' } });
+    assert.equal(reset.statusCode, 200); assert.deepEqual(reset.json().user, { id: '4', login: 'vendedora', role: 'SELLER', active: true, mustChangePassword: true });
+    assert.equal(reset.body.includes(temporary), false); assert.equal(reset.body.includes('passwordHash'), false);
+    const old = await f.app.inject({ url: '/auth/me', headers: { cookie: seller.headers.cookie } });
+    assert.equal(old.statusCode, 401); assert.equal(old.json().code, 'SESSION_REVOKED');
+    assert.equal((await f.signIn('vendedora')).response.statusCode, 401, 'la contraseña anterior ya no sirve');
+    const fresh = await f.signIn('vendedora', temporary);
+    assert.equal(fresh.response.statusCode, 200); assert.equal(fresh.response.json().user.mustChangePassword, true);
+    // Con la contraseña temporal solo puede cambiarla (mustChangePassword).
+    const pending = await f.app.inject({ url: '/admin/users/sellers', headers: fresh.headers });
+    assert.equal(pending.statusCode, 403); assert.equal(pending.json().code, 'PASSWORD_CHANGE_REQUIRED');
+    assert.deepEqual(f.store.events.filter(e => e.detail === 'PASSWORD_RESET').map(e => e.userId), [4n]);
+    assert.equal(JSON.stringify(f.store.audits, (_k, v) => typeof v === 'bigint' ? String(v) : v).includes(temporary), false, 'la auditoría no guarda la contraseña');
+    assert.deepEqual(f.store.audits.map(a => [a.action, a.actorId, a.entityId, a.reason]), [['user.password.reset', 2n, '4', 'Se olvidó la clave']]);
+    // Administración: ni otro Administrador, ni un Superadmin, ni consigo misma.
+    // `revisor` (M4 y M5): un id inexistente o dado de baja responde igual que "no es vendedora"; sobre sí misma, 409.
+    for (const [id, status, code] of [['3', 403, 'TARGET_NOT_SELLER'], ['1', 403, 'TARGET_NOT_SELLER'], ['999', 403, 'TARGET_NOT_SELLER'], ['5', 403, 'TARGET_NOT_SELLER'], ['2', 409, 'SELF_NOT_ALLOWED']] as const) {
+      const r = await f.app.inject({ method: 'POST', url: `/admin/users/${id}/password-reset`, headers: duena.headers, payload: { temporaryPassword: temporary, reason: 'No corresponde' } });
+      assert.equal(r.statusCode, status, id); assert.equal(r.json().code, code, id);
+    }
+    // Superadmin: con otro Superadmin o con Administración sí; consigo mismo no.
+    assert.equal((await f.app.inject({ method: 'POST', url: '/admin/users/6/password-reset', headers: sup.headers, payload: { temporaryPassword: temporary, reason: 'Reinicio de prueba' } })).statusCode, 200);
+    assert.equal((await f.app.inject({ method: 'POST', url: '/admin/users/3/password-reset', headers: sup.headers, payload: { temporaryPassword: temporary, reason: 'Reinicio de prueba' } })).statusCode, 200);
+    const self = await f.app.inject({ method: 'POST', url: '/admin/users/1/password-reset', headers: sup.headers, payload: { temporaryPassword: temporary, reason: 'Mi propia cuenta' } });
+    assert.equal(self.statusCode, 409); assert.equal(self.json().code, 'SELF_NOT_ALLOWED');
+    // Superadmin sí distingue un id inexistente.
+    const missing = await f.app.inject({ method: 'POST', url: '/admin/users/999/password-reset', headers: sup.headers, payload: { temporaryPassword: temporary, reason: 'No existe' } });
+    assert.equal(missing.statusCode, 404); assert.equal(missing.json().code, 'USER_NOT_FOUND');
+    // `revisor` (M3): sin CSRF, 403.
+    assert.equal((await f.app.inject({ method: 'POST', url: '/admin/users/4/password-reset', headers: { origin, cookie: sup.headers.cookie }, payload: { temporaryPassword: temporary, reason: 'Sin CSRF' } })).statusCode, 403);
+    // Validación: contraseña de 12 a 128, motivo de 3 a 255 recortado, sin campos de más.
+    for (const payload of [{ temporaryPassword: 'corta', reason: 'Motivo válido' }, { temporaryPassword: temporary, reason: '  a ' }, { temporaryPassword: 'x'.repeat(129), reason: 'Motivo válido' }])
+      assert.equal((await f.app.inject({ method: 'POST', url: '/admin/users/4/password-reset', headers: sup.headers, payload })).statusCode, 400, JSON.stringify(payload));
+    // Un campo de más (mustChangePassword: false) se descarta: el cambio obligatorio se mantiene.
+    const extra = await f.app.inject({ method: 'POST', url: '/admin/users/4/password-reset', headers: sup.headers, payload: { temporaryPassword: temporary, reason: 'Motivo válido', mustChangePassword: false } });
+    assert.equal(extra.statusCode, 200); assert.equal(extra.json().user.mustChangePassword, true);
+    // La vendedora no puede (ni con otra vendedora).
+    const v = await f.signIn('vendedora', temporary);
+    assert.equal((await f.app.inject({ method: 'POST', url: '/admin/users/4/password-reset', headers: v.headers, payload: { temporaryPassword: temporary, reason: 'No corresponde' } })).statusCode, 403);
+  } finally { await f.app.close(); }
+});
+
+test('D-140: GET /admin/users/sellers: solo vendedoras sin baja, solo con users.reset_seller_password', async () => {
+  const f = await usersFixture();
+  try {
+    const duena = await f.signIn('duena');
+    const list = await f.app.inject({ url: '/admin/users/sellers', headers: duena.headers });
+    assert.equal(list.statusCode, 200);
+    assert.deepEqual(list.json(), { users: [{ id: '4', login: 'vendedora', role: 'SELLER', active: true, mustChangePassword: false }] });
+    assert.equal((await f.app.inject({ url: '/admin/users', headers: duena.headers })).statusCode, 403, 'Administración no ve la lista completa');
+    const seller = await f.signIn('vendedora');
+    assert.equal((await f.app.inject({ url: '/admin/users/sellers', headers: seller.headers })).statusCode, 403);
+  } finally { await f.app.close(); }
+});
+
+test('passwordResetDecision: la regla del destino, aparte de la ruta', () => {
+  assert.equal(passwordResetDecision('SUPERADMIN', 'SUPERADMIN'), 'ok');
+  assert.equal(passwordResetDecision('ADMIN', 'SELLER'), 'ok');
+  assert.equal(passwordResetDecision('ADMIN', 'ADMIN'), 'target-not-seller');
+  assert.equal(passwordResetDecision('ADMIN', 'SUPERADMIN'), 'target-not-seller');
+  assert.equal(passwordResetDecision('SELLER', 'SELLER'), 'forbidden');
+  assert.equal(passwordResetDecision('ADMIN', null), 'target-not-seller', 'inexistente: igual que no vendedora');
+  assert.equal(passwordResetDecision('SUPERADMIN', null), 'not-found');
+  assert.equal(sessionRevokeDecision('ADMIN', 'SELLER'), 'forbidden');
+  assert.equal(sessionRevokeDecision('SUPERADMIN', null), 'not-found');
+});
+
+test('M-1 de `seguridad`: una cuenta con contraseña temporal pendiente no se asciende hasta que Superadmin la reinicie', async () => {
+  const f = await usersFixture();
+  const temporary = 'Temporal-ficticia-123!';
+  try {
+    const sup = await f.signIn('super'), duena = await f.signIn('duena');
+    assert.equal((await f.app.inject({ method: 'POST', url: '/admin/users/4/password-reset', headers: duena.headers, payload: { temporaryPassword: temporary, reason: 'Se olvidó la clave' } })).statusCode, 200);
+    const promote = await f.app.inject({ method: 'PATCH', url: '/admin/users/4', headers: sup.headers, payload: { role: 'ADMIN', reason: 'Ascenso ficticio' } });
+    assert.equal(promote.statusCode, 409); assert.equal(promote.json().code, 'TEMPORARY_PASSWORD_PENDING');
+    assert.equal(f.store.users.get('vendedora')!.role.code, 'SELLER');
+    // Superadmin la reinicia (la contraseña temporal ahora la conoce solo Superadmin) y el ascenso pasa.
+    assert.equal((await f.app.inject({ method: 'POST', url: '/admin/users/4/password-reset', headers: sup.headers, payload: { temporaryPassword: 'Otra-temporal-456!', reason: 'Reinicio de Superadmin' } })).statusCode, 200);
+    assert.equal((await f.app.inject({ method: 'PATCH', url: '/admin/users/4', headers: sup.headers, payload: { role: 'ADMIN', reason: 'Ascenso ficticio' } })).statusCode, 200);
+  } finally { await f.app.close(); }
 });

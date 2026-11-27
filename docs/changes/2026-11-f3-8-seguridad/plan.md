@@ -64,7 +64,7 @@
      (`imports/personas.ts:81`).
    - Va en una tarea diaria **aparte** de la revisión de vencimientos, para que una falla no la marque FAILED (D-115), y
      borra en tandas.
-   - `raw` pasa a opcional y se suma `purgedAt` (migración aditiva), así la purga queda explícita.
+   - `raw` pasa a opcional y cada batch suma `rawPurgedAt` (migración aditiva), así la purga queda explícita.
    - **Constancia:** la cantidad de filas purgadas queda en el registro de la tarea (`ScheduledRun`), sin datos y sin un
      evento de auditoría con autor. La tarea no tiene usuario, y crear un "usuario de sistema" no aporta.
 6. **Bloqueo del login.**
@@ -136,13 +136,29 @@
   - se actualizan `auth.test.ts`, `user-store.test.ts`, `verify-abm.mjs` y `verify-abm-browser.mjs`.
 - **Personas:** la auditoría sin valores (decisión 4), con un test que busca el nombre, el correo y el documento
   ficticios.
-- **Purga de las filas crudas** (decisión 5): migración aditiva (`raw` opcional y `purgedAt`), tarea en tandas, y un test
+- **Purga de las filas crudas** (decisión 5): migración aditiva (`raw` opcional y `rawPurgedAt` en cada batch), tarea en tandas, y un test
   de que la reimportación sigue siendo idempotente.
 - **Docs:**
   - D-24 a `08` §4.3;
   - el rótulo "F3.8" de UI-P7, P7 y C1, que ahí es la sugerencia de compra, de la tanda 2;
   - en D-136, el paso "9.1", que es el 10.1;
   - la fila F3.1 a F3.8 de `PLAN_IMPLEMENTACION.md`.
+
+### Agregados al PR B (27/11/2026)
+- **Temporizador de inactividad en la web** (Agus, 27/11). A los 30 min sin actividad, la web vuelve sola al ingreso y
+  deja de mostrar los datos.
+  - **Qué cuenta como actividad:** la última respuesta de la API que pasó por la sesión, igual que mide el servidor
+    (`lastSeenAt`). Si se midiera el teclado o el mouse, la pantalla podría seguir abierta con la sesión ya vencida en el
+    servidor.
+  - El temporizador es local y **nunca llama al servidor**, así que no mantiene viva la sesión.
+  - **Los reintentos pendientes se conservan.**
+  - Es un componente con estado, así que va por el carril normal y con su test.
+- **De `seguridad` en el PR A** (ciclos raros que terminan en un error 1213, sin datos a medias):
+  - en `revokeSessionsOnCashClose`, bloquear primero los `User` afectados (`FOR SHARE`, ordenados por id);
+  - no revocar en la segunda pasada del cierre las sesiones creadas después de la primera, o reintentar el cierre ante
+    un 1213.
+- **D-24 a `08` §4.3** queda en "Pendiente de llevar al diseño" de `dudas.md` para Mati, como D-140, en lugar de
+  editar `docs/tp1/` en este PR.
 
 ### En el `review.md` final
 - **Tabla de trazabilidad CP-SEG-01 a 20 → test o `verify` → estado** (cubierto, F3.1, tanda 2 o paso 4 de respaldo),

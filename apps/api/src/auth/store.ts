@@ -45,8 +45,35 @@ export interface AuthStore {
   recordAccess(event: AccessEventInput): Promise<void>;
   listUsers(): Promise<AuthUser[]>;
   createUser(login: string, role: RoleCode, passwordHash: string, actorId: bigint): Promise<AuthUser | null>;
-  deleteUser(id: bigint, reason: string, actorId: bigint): Promise<boolean>;
-  updateUser(id: bigint, patch: { active?: boolean; role?: RoleCode; login?: string; reason?: string }, actorId: bigint): Promise<AuthUser | null>;
+  /** F3.8 (decisión 7): Superadmin cierra todas las sesiones de un usuario sin desactivarlo. */
+  revokeSessionsByAdmin(id: bigint, reason: string, actorId: bigint): Promise<AdminUserResult<{ revoked: number }>>;
+  /** F3.8 (decisión 8 y D-140): contraseña temporal, con cambio obligatorio al entrar y sesiones cerradas. */
+  resetPassword(id: bigint, passwordHash: string, reason: string, actorId: bigint): Promise<AdminUserResult<{ user: AuthUser }>>;
+  /** F3.8 (D-140): las vendedoras que no están dadas de baja, para Administración. */
+  listSellers(): Promise<AuthUser[]>;
+  /** `TEMPORARY_PASSWORD_PENDING` (F3.8, M-1): no se asciende una cuenta con contraseña temporal pendiente. */
+  updateUser(id: bigint, patch: { active?: boolean; role?: RoleCode; login?: string; reason?: string }, actorId: bigint): Promise<AuthUser | null | 'TEMPORARY_PASSWORD_PENDING'>;
+}
+/**
+ * Resultado de una acción de administración sobre otro usuario. Los motivos de rechazo se traducen a un `code` en la ruta:
+ * SELF_NOT_ALLOWED, USER_NOT_FOUND, TARGET_NOT_SELLER y ACCOUNT_NOT_ALLOWED (la cuenta de quien lo pide ya no puede).
+ */
+export type AdminUserResult<T> = ({ kind: 'ok' } & T) | { kind: 'self' | 'not-found' | 'target-not-seller' | 'forbidden' };
+/**
+ * F3.8 (decisión 8 y D-140): Superadmin con cualquiera; Administración solo con una Vendedora; nadie más.
+ * `targetRole` null: el usuario no existe o está dado de baja. Para Administración responde igual que "no es vendedora"
+ * (`revisor`, M4), así no puede saber qué ids existen.
+ */
+export type AdminDecision = 'ok' | 'forbidden' | 'target-not-seller' | 'not-found';
+export function passwordResetDecision(actorRole: string, targetRole: string | null): AdminDecision {
+  if (actorRole === 'SUPERADMIN') return targetRole === null ? 'not-found' : 'ok';
+  if (actorRole === 'ADMIN') return targetRole === 'SELLER' ? 'ok' : 'target-not-seller';
+  return 'forbidden';
+}
+/** F3.8 (decisión 7): cerrar sesiones de otro usuario es solo de Superadmin. */
+export function sessionRevokeDecision(actorRole: string, targetRole: string | null): AdminDecision {
+  if (actorRole !== 'SUPERADMIN') return 'forbidden';
+  return targetRole === null ? 'not-found' : 'ok';
 }
 const clip = (value: string | null | undefined, max: number) => value == null ? null : value.slice(0, max);
 /** Solo los campos permitidos, acotados al largo de cada columna. */
@@ -59,21 +86,65 @@ export function accessEventData(event: AccessEventInput) {
  * Administración. Corre DENTRO de la transacción de la operación idempotente del cierre: si el cierre falla no revoca, y
  * el reintento con la misma clave devuelve el resultado guardado sin volver a pasar por acá.
  * Supuesto (decisión 1): una sola caja de mostrador. Con dos cajas habría que revisarlo.
+ *
+ * Orden de bloqueos (`seguridad`, PR A): primero los User afectados (FOR SHARE, ordenados por id) y recién después las
+ * filas de Session. Revocar cambia `revokedAt`, que está en el índice de la FK Session.userId, e InnoDB toma igual un
+ * bloqueo compartido sobre cada User: tomarlo antes y en orden evita ciclos con quien bloquea un User y después otra cosa.
+ *
+ * Segunda pasada (`seguridad`, PR B, M-3): con `lockedUserIds` (los que ya bloqueó la primera) no se consultan las
+ * vendedoras de nuevo y solo se miran esos usuarios, así no se pide un bloqueo de User nuevo con las cuentas ya
+ * bloqueadas. Con `createdUpTo`, tampoco se tocan sesiones creadas después de la primera pasada.
+ * Devuelve las sesiones revocadas y los usuarios bloqueados (para la segunda pasada).
  */
-export async function revokeSessionsOnCashClose(tx: Prisma.TransactionClient, userIds: bigint[], now: Date): Promise<{ userId: bigint }[]> {
-  const people = [...new Set(userIds.map(String))].map(id => BigInt(id));
-  // Solo se bloquean las filas de Session (OF s): las de User y Role no, así no se cruza con el bloqueo del autor en runOperation.
-  const rows = await tx.$queryRaw<{ id: bigint; userId: bigint }[]>`SELECT s.id, s.userId FROM Session s JOIN User u ON u.id = s.userId JOIN Role r ON r.id = u.roleId WHERE s.revokedAt IS NULL AND s.expiresAt > ${now} AND (r.code = 'SELLER'${people.length ? Prisma.sql` OR s.userId IN (${Prisma.join(people)})` : Prisma.empty}) ORDER BY s.id FOR UPDATE OF s`;
-  if (!rows.length) return [];
+export async function revokeSessionsOnCashClose(tx: Prisma.TransactionClient, userIds: bigint[], now: Date, options: { createdUpTo?: Date; lockedUserIds?: bigint[] } = {}): Promise<{ revoked: { userId: bigint }[]; lockedUserIds: bigint[] }> {
+  let ids: bigint[];
+  if (options.lockedUserIds) {
+    const locked = new Set(options.lockedUserIds.map(String));
+    ids = [...new Set(userIds.map(String))].filter(id => locked.has(id)).map(id => BigInt(id));
+  } else {
+    // Las vendedoras salen del rol: se consultan sus ids primero (lectura sin bloqueo) y se suman a las personas del turno.
+    const sellers = await tx.$queryRaw<{ id: bigint }[]>`SELECT u.id FROM User u JOIN Role r ON r.id = u.roleId WHERE r.code = 'SELLER'`;
+    ids = [...new Set([...userIds, ...sellers.map(row => row.id)].map(String))].map(id => BigInt(id));
+  }
+  ids.sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+  if (!ids.length) return { revoked: [], lockedUserIds: options.lockedUserIds ?? [] };
+  await tx.$queryRaw`SELECT id FROM User WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR SHARE`;
+  const lockedUserIds = options.lockedUserIds ?? ids;
+  const rows = await tx.$queryRaw<{ id: bigint; userId: bigint }[]>`SELECT id, userId FROM Session WHERE userId IN (${Prisma.join(ids)}) AND revokedAt IS NULL AND expiresAt > ${now}${options.createdUpTo ? Prisma.sql` AND createdAt <= ${options.createdUpTo}` : Prisma.empty} ORDER BY id FOR UPDATE`;
+  if (!rows.length) return { revoked: [], lockedUserIds };
   await tx.session.updateMany({ where: { id: { in: rows.map(row => row.id) }, revokedAt: null }, data: { revokedAt: now } });
   await tx.accessEvent.createMany({ data: rows.map(row => accessEventData({ type: 'SESSION_REVOKED', userId: row.userId, detail: 'CASH_CLOSE' })) });
-  return rows.map(row => ({ userId: row.userId }));
+  return { revoked: rows.map(row => ({ userId: row.userId })), lockedUserIds };
 }
 /** Revoca las sesiones activas de un usuario dentro de una transacción y deja un SESSION_REVOKED por sesión revocada. */
-async function revokeUserSessions(tx: Prisma.TransactionClient, userId: bigint, now: Date, detail: string): Promise<void> {
+async function revokeUserSessions(tx: Prisma.TransactionClient, userId: bigint, now: Date, detail: string): Promise<number> {
   const result = await tx.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
   const count = result?.count ?? 0;
   if (count > 0) await tx.accessEvent.createMany({ data: Array.from({ length: count }, () => accessEventData({ type: 'SESSION_REVOKED', userId, detail })) });
+  return count;
+}
+/**
+ * F3.8 (decisiones 7 y 8): bloquea primero a quien lo pide y después al usuario destino (`seguridad`, M-2: el mismo orden
+ * que runOperation, que bloquea a su autor antes que cualquier otra cosa) y valida los dos dentro de la transacción.
+ * `allowed` decide con el rol vigente de quien lo pide, no con el de su sesión.
+ * Ciclos posibles (orden inverso entre dos personas), los dos raros: dos Superadmin que se reinician entre sí al mismo
+ * tiempo, o una persona de Administración que intenta reiniciar a un Superadmin (se rechaza igual) mientras ese
+ * Superadmin la edita (`updateUser` bloquea Role, a quien lo pide y al destino). InnoDB lo detecta (1213), revierte una
+ * transacción entera y ese pedido falla sin dejar nada a medias; se puede repetir.
+ */
+async function lockAdminTarget(tx: Prisma.TransactionClient, id: bigint, actorId: bigint, allowed: (actorRole: string, targetRole: string | null) => AdminDecision) {
+  if (id === actorId) return { kind: 'self' as const };
+  // B-1 de `seguridad`: los dos bloqueos ANTES de cualquier lectura común. Con REPEATABLE READ, la primera lectura común
+  // fija la foto de la transacción; si fuera antes de bloquear al destino, su rol podría salir viejo (un ascenso
+  // confirmado en el medio no se vería).
+  await tx.$queryRaw`SELECT id FROM User WHERE id = ${actorId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM User WHERE id = ${id} FOR UPDATE`;
+  const actor = await tx.user.findUnique({ where: { id: actorId }, include: includeRole });
+  if (!actor?.active || actor.deletedAt || actor.mustChangePassword) return { kind: 'forbidden' as const };
+  const found = await tx.user.findUnique({ where: { id }, include: includeRole });
+  const target = found && !found.deletedAt ? found : null;
+  const decision = allowed(actor.role.code, target ? target.role.code : null);
+  return decision === 'ok' && target ? { kind: 'ok' as const, target, actorRole: actor.role.code } : { kind: decision === 'ok' ? 'not-found' as const : decision };
 }
 /**
  * F3.8 (`05` §6.4): purga de retención en tandas (`DELETE ... LIMIT`, en bucle): AccessEvent de más de un año y Session
@@ -186,11 +257,22 @@ export function prismaAuthStore(db: PrismaClient): AuthStore {
         // Serializes privileged account updates and protects the final active superadmin.
         await tx.$queryRaw`SELECT id FROM Role WHERE code = 'SUPERADMIN' FOR UPDATE`;
         await tx.$queryRaw`SELECT id FROM User WHERE id = ${actorId} FOR UPDATE`;
+        // B-1b de `seguridad`: el destino también se bloquea antes de la primera lectura común (orden: Role, quien lo
+        // pide, destino). Así un reinicio en curso termina antes y acá se ve su mustChangePassword y su auditoría (M-1).
+        await tx.$queryRaw`SELECT id FROM User WHERE id = ${id} FOR UPDATE`;
         const actor = await tx.user.findUnique({ where: { id: actorId }, include: includeRole });
         if (!actor?.active || actor.deletedAt || actor.role.code !== 'SUPERADMIN' || actor.mustChangePassword) return null;
         const current = await tx.user.findUnique({ where: { id }, include: includeRole });
         if (!current || current.deletedAt) return null;
         if (id === actorId && (patch.active === false || (patch.role && patch.role !== 'SUPERADMIN'))) return null;
+        // F3.8 (`seguridad`, M-1): con una contraseña temporal pendiente, la cuenta no se asciende. Si la reinició
+        // Administración, quien la reinició conoce la contraseña: Superadmin tiene que reiniciarla antes.
+        // Se mira quién hizo el último reinicio (`byRole` en su auditoría): si fue Superadmin, sí se puede ascender.
+        if (current.mustChangePassword && patch.role && patch.role !== 'SELLER' && patch.role !== current.role.code) {
+          const lastReset = await tx.auditEvent.findFirst({ where: { action: 'user.password.reset', entity: 'User', entityId: String(id) }, orderBy: { id: 'desc' }, select: { changes: true } });
+          const byRole = (lastReset?.changes as { byRole?: unknown } | null | undefined)?.byRole;
+          if (lastReset && byRole !== 'SUPERADMIN') return 'TEMPORARY_PASSWORD_PENDING';
+        }
         if (current.active && current.role.code === 'SUPERADMIN' && (patch.active === false || (patch.role && patch.role !== 'SUPERADMIN'))) {
           const count = await tx.user.count({ where: { active: true, deletedAt: null, role: { code: 'SUPERADMIN' } } });
           if (count <= 1) return null;
@@ -203,21 +285,28 @@ export function prismaAuthStore(db: PrismaClient): AuthStore {
         return user;
       }); } catch (error) { if ((error as { code?: string }).code === 'P2002') return null; throw error; }
     },
-    async deleteUser(id, reason, actorId) {
+    async revokeSessionsByAdmin(id, reason, actorId) {
       return db.$transaction(async tx => {
-        await tx.$queryRaw`SELECT id FROM Role WHERE code = 'SUPERADMIN' FOR UPDATE`;
-        await tx.$queryRaw`SELECT id FROM User WHERE id = ${actorId} FOR UPDATE`;
-        const actor = await tx.user.findUnique({ where: { id: actorId }, include: includeRole });
-        if (!actor?.active || actor.deletedAt || actor.mustChangePassword || actor.role.code !== 'SUPERADMIN' || id === actorId) return false;
-        const current = await tx.user.findUnique({ where: { id }, include: includeRole });
-        if (!current || current.deletedAt) return false;
-        if (current.active && current.role.code === 'SUPERADMIN' && await tx.user.count({ where: { active: true, deletedAt: null, role: { code: 'SUPERADMIN' } } }) <= 1) return false;
-        // Tombstone retains the user's identity and every financial/audit reference. Login stays reserved.
-        await tx.user.update({ where: { id }, data: { active: false, deletedAt: new Date() } });
-        await tx.session.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
-        await tx.auditEvent.create({ data: { actorId, action: 'auth.user.deleted', reason, entity: 'User', entityId: String(id), changes: { before: { login: current.login, active: current.active, role: current.role.code }, reason } } });
-        return true;
+        const locked = await lockAdminTarget(tx, id, actorId, sessionRevokeDecision);
+        if (locked.kind !== 'ok') return locked;
+        // Sin desactivar: solo se cierran las sesiones (celular perdido, CP-SEG-07). Un SESSION_REVOKED por sesión.
+        const revoked = await revokeUserSessions(tx, id, new Date(), 'ADMIN');
+        await tx.auditEvent.create({ data: { actorId, action: 'user.sessions.revoked', reason, entity: 'User', entityId: String(id), changes: { revoked } } });
+        return { kind: 'ok', revoked };
       });
     },
+    async resetPassword(id, passwordHash, reason, actorId) {
+      return db.$transaction(async tx => {
+        // Superadmin con cualquier usuario; Administración solo con una Vendedora (D-140). Nunca consigo mismo.
+        const locked = await lockAdminTarget(tx, id, actorId, passwordResetDecision);
+        if (locked.kind !== 'ok') return locked;
+        const user = await tx.user.update({ where: { id }, data: { passwordHash, mustChangePassword: true }, include: includeRole });
+        const revoked = await revokeUserSessions(tx, id, new Date(), 'PASSWORD_RESET');
+        // Sin la contraseña ni el hash.
+        await tx.auditEvent.create({ data: { actorId, action: 'user.password.reset', reason, entity: 'User', entityId: String(id), changes: { mustChangePassword: true, revokedSessions: revoked, byRole: locked.actorRole } } });
+        return { kind: 'ok', user };
+      });
+    },
+    listSellers: () => db.user.findMany({ where: { deletedAt: null, role: { code: 'SELLER' } }, include: includeRole, orderBy: { login: 'asc' } }),
   };
 }

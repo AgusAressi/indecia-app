@@ -6,7 +6,7 @@
 - **`Procurement` (compras):** tarjetas por proveedor y pedido con el estilo nuevo, **con lo que existe hoy**.
 
 ## Qué hay hoy y qué muestra el prototipo
-- **El prototipo** muestra la sugerencia de compra por proveedor y el armado de pedidos. Eso es F3.8, que está en pausa,
+- **El prototipo** muestra la sugerencia de compra por proveedor y el armado de pedidos. Eso es de la tanda 2 (D-11; decía "F3.8" por error, corregido el 27/11), que está en pausa,
   así que todavía no existe en la app.
 - **La app** tiene documentos, recepciones, cuenta corriente y pagos. El mismo componente arma también "Gastos y pagos".
 - **P7 le da el estilo nuevo a lo que existe.** Los cambios valen para las dos pantallas.
@@ -35,8 +35,8 @@
 ## No entra en este PR
 | Del prototipo | Por qué no entra |
 |---|---|
-| Sugerencia de compra por proveedor, con llega o no llega al mínimo, urgentes y pedido programado | F3.8, en pausa |
-| "Armar pedido", pedido por web o por WhatsApp, y "Marcar como enviado" | F3.8, en pausa |
+| Sugerencia de compra por proveedor, con llega o no llega al mínimo, urgentes y pedido programado | Tanda 2 (D-11), en pausa |
+| "Armar pedido", pedido por web o por WhatsApp, y "Marcar como enviado" | Tanda 2 (D-11), en pausa |
 | Botón "Recibir mercadería" en el encabezado | Ya está en la pestaña Recepciones. Ponerlo arriba es otra navegación |
 
 ## Comandos
@@ -49,7 +49,7 @@ Prototipo y app, con la dueña, en escritorio (1280 × 860) y celular (390 × 84
 
 | Qué | Prototipo | App |
 |---|---|---|
-| Compras | `*-0-prototipo-compras` (sugerencia de compra, F3.8) | `*-1-app-compras` y `*-1b-app-compras-pestanas` |
+| Compras | `*-0-prototipo-compras` (sugerencia de compra, tanda 2) | `*-1-app-compras` y `*-1b-app-compras-pestanas` |
 | Pestañas | | `*-2-app-recepciones`, `*-3-app-cuenta-corriente` y `*-4-app-pagos` |
 | Medio de pago agregado | | `*-4b-app-pagos-medio` |
 | Gastos y pagos (mismo componente) | | `*-5-app-gastos` |

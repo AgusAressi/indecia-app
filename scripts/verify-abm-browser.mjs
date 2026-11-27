@@ -85,8 +85,16 @@ try {
   await button('Usuarios y accesos').click(); await button('Crear usuario').click(); const member = 'ui_member_' + suffix;
   await field('Usuario').fill(member); await field('Contraseña inicial').fill(randomBytes(24).toString('hex')); await submit('Crear usuario', 'POST', '/admin/users'); await row(member).waitFor();
   const user = await db.user.findUniqueOrThrow({ where: { login: member } }); const renamed = member + '_edit';
-  await row(member).getByRole('button', { name: 'Editar acceso de ' + member, exact: true }).click(); await field('Usuario',).last().fill(renamed); await field('Motivo del cambio').fill('Synthetic login edit'); await submit('Confirmar cambio', 'PATCH', '/admin/users/' + user.id); await row(renamed).waitFor();
-  for (const active of [false, true]) { await row(renamed).getByRole('button', { name: 'Editar acceso de ' + renamed, exact: true }).click(); await field('Cuenta activa').setChecked(active); await field('Motivo del cambio').fill('Synthetic user lifecycle'); await submit('Confirmar cambio', 'PATCH', '/admin/users/' + user.id); await row(renamed).getByText(active ? /^Activo/ : /^Inactivo/).waitFor(); }
-  await row(renamed).getByRole('button', { name: 'Borrar usuario ' + renamed, exact: true }).click(); await field('Motivo del borrado').fill('Synthetic delete user'); await submit('Confirmar borrado', 'DELETE', '/admin/users/' + user.id); await row(renamed).waitFor({ state: 'detached' });
-  console.log('PASS: Chromium users create/edit/disable/reactivate/delete, no page errors.'); assert.deepEqual(errors, []);
+  await rowAction(member, 'Editar acceso'); await field('Usuario',).last().fill(renamed); await field('Motivo del cambio').fill('Synthetic login edit'); await submit('Confirmar cambio', 'PATCH', '/admin/users/' + user.id); await row(renamed).waitFor();
+  for (const active of [false, true]) { await rowAction(renamed, 'Editar acceso'); await field('Cuenta activa').setChecked(active); await field('Motivo del cambio').fill('Synthetic user lifecycle'); await submit('Confirmar cambio', 'PATCH', '/admin/users/' + user.id); await row(renamed).getByText(active ? /^Activo/ : /^Inactivo/).waitFor(); }
+  // F3.8 (PR B, decisiones 7 y 8): cerrar sesiones sin desactivar y reiniciar la contraseña, desde el menú de la fila.
+  await rowAction(renamed, 'Cerrar sesiones'); await field('Motivo').fill('Synthetic revoke sessions'); await submit('Cerrar sesiones', 'POST', '/admin/users/' + user.id + '/sessions/revoke');
+  assert.equal((await db.user.findUniqueOrThrow({ where: { id: user.id } })).active, true, 'Cerrar sesiones no desactiva');
+  await rowAction(renamed, 'Reiniciar contraseña'); await field('Contraseña temporal').fill(randomBytes(24).toString('hex')); await field('Motivo').fill('Synthetic password reset'); await submit('Reiniciar contraseña', 'POST', '/admin/users/' + user.id + '/password-reset');
+  assert.equal((await db.user.findUniqueOrThrow({ where: { id: user.id } })).mustChangePassword, true, 'El reinicio exige cambiar la contraseña');
+  // F3.8 (PR B): ya no se borra: no hay botón "Borrar usuario"; el ciclo termina desactivando la cuenta.
+  assert.equal(await row(renamed).getByRole('button', { name: 'Borrar usuario ' + renamed, exact: true }).count(), 0);
+  await rowAction(renamed, 'Editar acceso'); await field('Cuenta activa').setChecked(false); await field('Motivo del cambio').fill('Synthetic user disable'); await submit('Confirmar cambio', 'PATCH', '/admin/users/' + user.id); await row(renamed).getByText(/^Inactivo/).waitFor();
+  assert.equal((await db.user.findUniqueOrThrow({ where: { id: user.id } })).deletedAt, null);
+  console.log('PASS: Chromium users create/edit/disable/reactivate, revoke sessions, reset password and disable (no delete), no page errors.'); assert.deepEqual(errors, []);
 } finally { if (browser) await browser.close(); if (app) await app.close(); await new Promise(r => server.close(r)); await db.$disconnect(); }

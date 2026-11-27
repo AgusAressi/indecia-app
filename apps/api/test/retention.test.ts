@@ -49,9 +49,10 @@ test('purga: borra en tandas (DELETE ... LIMIT en bucle) solo AccessEvent y Sess
 test('purga: queda en su propio ScheduledRun con cantidades; si falla, la revisión de vencimientos no se entera', async () => {
   const now = new Date('2026-11-26T13:00:00.000Z'); // 10:00 de Córdoba
   const ok = fakeDb({ AccessEvent: [3], Session: [1] });
-  const result = await runRetentionPurge(ok.db, now);
+  const rawDone = { personBatches: 1, personRows: 4, productBatches: 0, productRows: 0, truncated: false };
+  const result = await runRetentionPurge(ok.db, now, false, undefined, async () => rawDone);
   assert.equal(result.result, 'OK');
-  assert.deepEqual(ok.runs.get(RETENTION_PURGE_JOB), { result: 'OK', detail: { accessEvents: 3, sessions: 1, batches: 2, truncated: false } });
+  assert.deepEqual(ok.runs.get(RETENTION_PURGE_JOB), { result: 'OK', detail: { accessEvents: 3, sessions: 1, batches: 2, truncated: false, importRaw: rawDone } });
   assert.equal(ok.runs.has(DAILY_REVIEW_JOB), false);
   // Falla la purga: FAILED solo con el código, en su fila. La fila de la revisión diaria no se toca.
   const failing = fakeDb({});
@@ -60,4 +61,23 @@ test('purga: queda en su propio ScheduledRun con cantidades; si falla, la revisi
   assert.deepEqual(failed, { ran: true, result: 'FAILED', detail: { error: 'P1001' } });
   assert.deepEqual(failing.runs.get(RETENTION_PURGE_JOB), { result: 'FAILED', detail: { error: 'P1001' } });
   assert.deepEqual(failing.runs.get(DAILY_REVIEW_JOB), { result: 'OK' });
+});
+
+// ── F3.8 PR B (decisión 5): `raw` de las importaciones a los 90 días de aplicadas ──
+import { readFileSync } from 'node:fs';
+import { rawCutoff, RAW_RETENTION_DAYS } from '../src/imports/raw-purge.js';
+
+test('raw: el corte es 90 días antes de ahora', () => {
+  assert.equal(RAW_RETENTION_DAYS, 90);
+  assert.equal(rawCutoff(new Date('2026-11-27T12:00:00.000Z')).toISOString(), '2026-08-29T12:00:00.000Z');
+});
+
+test('raw: la reimportación no lee `raw` (corta por status APPLIED y solo escribe filas)', () => {
+  for (const file of ['personas.ts', 'products.ts']) {
+    const source = readFileSync(new URL(`../src/imports/${file}`, import.meta.url), 'utf8');
+    assert.match(source, /if \(batch\.status === 'APPLIED'\) return \{ applied: false/, `${file}: corta por APPLIED`);
+    // Las filas de importación solo se crean; nunca se leen (ni findMany, ni findFirst, ni select de raw).
+    assert.equal(/ImportRow\.(find|aggregate|groupBy|count)/.test(source), false, `${file}: no lee las filas`);
+    assert.equal(/\.raw/.test(source), false, `${file}: no lee raw`);
+  }
 });

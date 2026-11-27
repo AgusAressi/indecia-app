@@ -107,12 +107,18 @@ try {
   await call('PATCH', `/admin/users/${user.id}`, actors.super, { active: true, login: 'abm_renamed', reason });
   const renamed = await login('abm_renamed');
   const beforeAudit = await db.auditEvent.count({ where: { actorId: BigInt(user.id) } });
-  await call('DELETE', `/admin/users/${actors.super.user.id}`, actors.super, { reason }, 409);
-  await call('DELETE', `/admin/users/${user.id}`, actors.admin, { reason }, 403);
-  await call('DELETE', `/admin/users/${user.id}`, actors.super, { reason }, 204);
+  // F3.8 (PR B): ya no hay DELETE de usuarios (404); un usuario se desactiva y conserva su identidad y su auditoría.
+  await call('DELETE', `/admin/users/${user.id}`, actors.super, { reason }, 404);
+  await call('PATCH', `/admin/users/${user.id}`, actors.super, { active: false, reason });
   await call('GET', '/auth/me', renamed, undefined, 401);
-  assert((await db.user.findUniqueOrThrow({ where: { id: BigInt(user.id) } })).deletedAt);
-  assert.equal(await db.auditEvent.count({ where: { actorId: BigInt(user.id) } }), beforeAudit, 'Deletion keeps audit actor foreign keys');
+  const disabledUser = await db.user.findUniqueOrThrow({ where: { id: BigInt(user.id) } });
+  assert.equal(disabledUser.active, false); assert.equal(disabledUser.deletedAt, null);
+  assert.equal(await db.auditEvent.count({ where: { actorId: BigInt(user.id) } }), beforeAudit, 'Disabling keeps audit actor foreign keys');
+  assert((await call('GET', '/admin/users', actors.super)).users.some(u => u.id === user.id), 'El desactivado sigue en la lista');
+  // Una baja vieja (deletedAt de antes de F3.8) sigue sin poder entrar ni editarse, y su login queda reservado.
+  await db.user.update({ where: { id: BigInt(user.id) }, data: { deletedAt: new Date() } });
+  const tombstoneLogin = await app.inject({ method: 'POST', url: '/auth/login', remoteAddress: '127.62.63.64', headers: { origin }, payload: { login: 'abm_renamed', password } });
+  assert.equal(tombstoneLogin.statusCode, 401);
   await call('PATCH', `/admin/users/${user.id}`, actors.super, { active: true, reason }, 409);
   await call('POST', '/admin/users', actors.super, { login: 'abm_renamed', password, role: 'SELLER' }, 409);
   assert(!(await call('GET', '/admin/users', actors.super)).users.some(u => u.id === user.id));

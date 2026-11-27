@@ -31,6 +31,14 @@ export function personDto(person: PersonRecord) {
     isCustomer: person.customer_person !== null, isSupplier: person.supplier_person !== null,
   };
 }
+/**
+ * F3.8 (decisión 4, D-20 de `dudas.md`): la auditoría de contactos guarda solo QUÉ campos cambiaron, nunca los valores (ni antes ni
+ * después). Un campo que se manda con el mismo valor no cuenta como cambio.
+ */
+export function changedContactFields(previous: object, changes: ContactPatch): string[] {
+  const before = previous as Record<string, unknown>, after = changes as Record<string, unknown>;
+  return Object.keys(after).filter(key => after[key] !== undefined && (after[key] ?? null) !== (before[key] ?? null)).sort();
+}
 export function prismaPeopleStore(db: PrismaClient): PeopleStore {
   async function manage(id: bigint | null, data: PersonCreate | { active?: boolean; deletedAt?: Date; reason: string }, actor: PeopleActor): Promise<PersonMutation> {
     return db.$transaction(async tx => {
@@ -41,7 +49,7 @@ export function prismaPeopleStore(db: PrismaClient): PeopleStore {
         const input = data as PersonCreate;
         const person = await tx.person.create({ data: { name: input.name, document: input.document ?? null, email: input.email ?? null, phone: input.phone ?? null,
           ...(input.isCustomer ? { customer_person: { create: {} } } : {}), ...(input.isSupplier ? { supplier_person: { create: {} } } : {}) }, select: selection });
-        await tx.auditEvent.create({ data: { actorId: actor.id, action: 'person.created', entity: 'Person', entityId: String(person.id), changes: { name: person.name, isCustomer: input.isCustomer, isSupplier: input.isSupplier } } });
+        await tx.auditEvent.create({ data: { actorId: actor.id, action: 'person.created', entity: 'Person', entityId: String(person.id), changes: { isCustomer: !!input.isCustomer, isSupplier: !!input.isSupplier } } });
         return { kind: 'updated', person };
       }
       await tx.$queryRaw`SELECT id FROM Person WHERE id = ${id} FOR UPDATE`;
@@ -80,7 +88,7 @@ export function prismaPeopleStore(db: PrismaClient): PeopleStore {
         const person = await tx.person.findFirst({ where: { id, deletedAt: null }, select: selection });
         if (!person || (currentActor.role.code === 'SELLER' && (!person.customer_person || !person.active || changes.document !== undefined))) return null;
         const updated = await tx.person.update({ where: { id }, data: changes, select: selection });
-        await tx.auditEvent.create({ data: { actorId: actor.id, action: 'person.contacts.updated', entity: 'Person', entityId: String(id), changes: { before: { name: person.name, document: person.document, email: person.email, phone: person.phone }, after: { ...changes } } } });
+        await tx.auditEvent.create({ data: { actorId: actor.id, action: 'person.contacts.updated', entity: 'Person', entityId: String(id), changes: { fields: changedContactFields(person, changes), isCustomer: updated.customer_person !== null, isSupplier: updated.supplier_person !== null } } });
         return updated;
       });
     },

@@ -1,3 +1,4 @@
+import { recordApiResponse } from './features/session/idle';
 export type Role = 'SUPERADMIN' | 'ADMIN' | 'SELLER';
 export type User = { id: string; login: string; role: Role; mustChangePassword: boolean };
 export type Session = { user: User; permissions: string[]; csrfToken: string };
@@ -49,6 +50,9 @@ export async function request<T>(path: string, options: { method?: string; body?
     response = await fetch(`/api${path}`, { method: options.method ?? 'GET', headers, credentials: 'same-origin', cache: 'no-store', body: options.body === undefined ? undefined : JSON.stringify(options.body), signal: controller.signal });
   } catch { throw new ApiError(0); }
   finally { clearTimeout(timeout); options.signal?.removeEventListener('abort', abort); }
+  // F3.8: único punto donde se registra la actividad para el temporizador de inactividad (también para los reintentos
+  // de `pendingOperation.ts`, que pasan por acá).
+  recordApiResponse(response.status);
   if (!response.ok) {
     let code: string | undefined, detail: string | undefined, product: string | undefined;
     try { const body = await response.json() as { code?: unknown; message?: unknown }; if (typeof body.code === 'string' && /^[A-Z][A-Z0-9_]{1,60}$/.test(body.code)) { code = body.code; detail = errorDetail(code, body.message); product = errorProduct(body.message); } } catch { /* No untrusted response text is exposed. */ }

@@ -111,8 +111,11 @@ export function registerAuth(app: FastifyInstance, options: AuthOptions) {
     // misma sesión, no ocupan cada uno una conexión esperando el bloqueo de la misma fila.
     if (now.getTime() - session.lastSeenAt.getTime() >= SESSION_TOUCH_MS && touchDue(String(session.id), now.getTime())) { try { await store.touchSession(session.id, now); } catch { /* sin efecto en la respuesta */ } }
     if (session.user.mustChangePassword && !passwordPaths.has(path)) return forbid(request, reply, 'PASSWORD_CHANGE_REQUIRED', { message: 'Cambiá tu contraseña para continuar.', code: 'PASSWORD_CHANGE_REQUIRED' });
+    // F3.8: `permission` puede ser una lista; alcanza con tener uno (reiniciar contraseña: users.manage o
+    // users.reset_seller_password). El rol del usuario destino lo controla el store.
     const permission = request.routeOptions.config.permission;
-    if (permission && !permissionsByRole[session.user.role.code as keyof typeof permissionsByRole].includes(permission)) return forbid(request, reply, 'PERMISSION_REQUIRED', { message: 'No tenés permiso para realizar esta operación.' });
+    const granted = permissionsByRole[session.user.role.code as keyof typeof permissionsByRole];
+    if (permission && !(typeof permission === 'string' ? [permission] : permission).some(item => granted.includes(item))) return forbid(request, reply, 'PERMISSION_REQUIRED', { message: 'No tenés permiso para realizar esta operación.' });
     if (!passwordPaths.has(path) && !permission) return forbid(request, reply, 'OPERATION_NOT_ENABLED', { message: 'Operación no habilitada.' });
   });
   // F3.8 (CP-SEG-02, B2): todo 403 queda en AccessEvent, también los del dominio (DomainError dentro de runOperation).
@@ -204,14 +207,41 @@ export function registerAuth(app: FastifyInstance, options: AuthOptions) {
     if (Object.keys(request.body).every(key => key === 'reason')) return reply.code(400).send({ message: 'Ingresá un cambio.' });
     const patch = { ...(request.body.login !== undefined ? { login: normalizeLogin(request.body.login) } : {}), ...(request.body.reason ? { reason: request.body.reason.trim() } : {}), ...(request.body.active !== undefined ? { active: request.body.active } : {}), ...(request.body.role && isRole(request.body.role) ? { role: request.body.role } : {}) };
     const user = await store.updateUser(BigInt(request.params.id), patch, sessions.get(request)!.user.id);
+    if (user === 'TEMPORARY_PASSWORD_PENDING') return reply.code(409).send({ code: 'TEMPORARY_PASSWORD_PENDING', message: 'Tiene una contraseña temporal pendiente: reiniciala vos antes de cambiarle el rol.' });
     if (!user) return reply.code(409).send({ message: 'No se pudo modificar el usuario. Conservá un superadmin activo.' });
     return { user: userDto(user) };
   });
-  app.delete<{ Params: { id: string }; Body: { reason: string } }>('/admin/users/:id', { config: { permission: 'users.manage' }, schema: { params: { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: '^[1-9][0-9]{0,19}$' } } }, body: { type: 'object', additionalProperties: false, required: ['reason'], properties: { reason: { type: 'string', minLength: 3, maxLength: 255 } } } } }, async (request, reply) => {
-    if (BigInt(request.params.id) > 18446744073709551615n || request.body.reason.trim().length < 3) return reply.code(400).send({ message: 'Revisá el usuario y el motivo.' });
-    if (!await store.deleteUser(BigInt(request.params.id), request.body.reason.trim(), sessions.get(request)!.user.id)) return reply.code(409).send({ message: 'No se pudo borrar el usuario. Conservá un superadmin activo y tu propio acceso.' });
-    return reply.code(204).send();
+  // F3.8 (PR B): ya no hay DELETE /admin/users/:id; un usuario se desactiva. Las bajas viejas (deletedAt) siguen sin
+  // poder entrar ni usar una sesión (controles del ingreso y del hook).
+  const idParams = { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: '^[1-9][0-9]{0,19}$' } } } as const;
+  const reasonProperty = { type: 'string', minLength: 3, maxLength: 255 } as const;
+  const targetId = (value: string) => { const id = BigInt(value); return id > 18446744073709551615n ? null : id; };
+  const reasonOf = (value: string) => { const reason = value.trim(); return reason.length >= 3 && reason.length <= 255 ? reason : null; };
+  // `revisor` (M5): sobre la propia cuenta, 409 SELF_NOT_ALLOWED en las dos rutas.
+  const adminRejection = (reply: FastifyReply, kind: 'self' | 'not-found' | 'target-not-seller' | 'forbidden') => {
+    if (kind === 'self') return reply.code(409).send({ code: 'SELF_NOT_ALLOWED', message: 'Sobre tu propia cuenta no se puede hacer desde acá.' });
+    if (kind === 'not-found') return reply.code(404).send({ code: 'USER_NOT_FOUND', message: 'Usuario no encontrado.' });
+    if (kind === 'target-not-seller') return reply.code(403).send({ code: 'TARGET_NOT_SELLER', message: 'Solo podés reiniciar la contraseña de una vendedora.' });
+    return reply.code(403).send({ code: 'ACCOUNT_NOT_ALLOWED', message: 'Tu cuenta no puede realizar esta operación.' });
+  };
+  // F3.8 (decisión 7; CP-SEG-07): Superadmin cierra las sesiones de otro usuario sin desactivarlo.
+  app.post<{ Params: { id: string }; Body: { reason: string } }>('/admin/users/:id/sessions/revoke', { config: { permission: 'users.manage' }, schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['reason'], properties: { reason: reasonProperty } } } }, async (request, reply) => {
+    const id = targetId(request.params.id), reason = reasonOf(request.body.reason);
+    if (id === null || reason === null) return reply.code(400).send({ code: 'INVALID_REQUEST', message: 'Revisá el usuario y el motivo (de 3 a 255 caracteres).' });
+    const result = await store.revokeSessionsByAdmin(id, reason, sessions.get(request)!.user.id);
+    if (result.kind !== 'ok') return adminRejection(reply, result.kind);
+    return { revoked: result.revoked };
   });
+  // F3.8 (decisión 8 y D-140): contraseña temporal. Superadmin con cualquiera; Administración solo con una Vendedora.
+  app.post<{ Params: { id: string }; Body: { temporaryPassword: string; reason: string } }>('/admin/users/:id/password-reset', { config: { permission: ['users.manage', 'users.reset_seller_password'] }, schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['temporaryPassword', 'reason'], properties: { temporaryPassword: { type: 'string', minLength: 12, maxLength: 128 }, reason: reasonProperty } } } }, async (request, reply) => {
+    const id = targetId(request.params.id), reason = reasonOf(request.body.reason);
+    if (id === null || reason === null || !validPassword(request.body.temporaryPassword)) return reply.code(400).send({ code: 'INVALID_REQUEST', message: 'Revisá la contraseña temporal (de 12 a 128 caracteres) y el motivo (de 3 a 255).' });
+    const result = await store.resetPassword(id, await hashPassword(request.body.temporaryPassword), reason, sessions.get(request)!.user.id);
+    if (result.kind !== 'ok') return adminRejection(reply, result.kind);
+    return { user: userDto(result.user) };
+  });
+  // F3.8 (D-140): la lista de Administración para reiniciar contraseñas: solo vendedoras, sin las dadas de baja.
+  app.get('/admin/users/sellers', { config: { permission: 'users.reset_seller_password' } }, async () => ({ users: (await store.listSellers()).map(userDto) }));
   const currentUser = (request: FastifyRequest) => sessions.get(request)?.user ?? null;
   /**
    * F3.8 (decisión 1): después de una operación que puede revocar la sesión de quien la pide (el cierre de caja), dice si
@@ -225,4 +255,4 @@ export function registerAuth(app: FastifyInstance, options: AuthOptions) {
   };
   return Object.assign(currentUser, { sessionClosed });
 }
-declare module 'fastify' { interface FastifyContextConfig { permission?: string; } }
+declare module 'fastify' { interface FastifyContextConfig { permission?: string | readonly string[]; } }
