@@ -9,11 +9,8 @@ import type { AnonymizeInput, AnonymizeResult, CreatePersonInput, CustomerAccoun
  * confirma en la consulta legal (CA-SEG-07). Con el consentimiento de etiquetas (F3.2) hay que sumarlo (CA-SEG-06).
  */
 export const CONSENT_LEGEND_TITLE = 'Leyenda informativa (Ley 25.326, art. 6)';
-/**
- * Domicilio del responsable (inc. b del art. 6). Lo completa Agus antes de instalar (lista de salida de F3.1); vacío, la
- * leyenda lo omite.
- */
-export const CONSENT_LEGEND_ADDRESS = '';
+/** Domicilio del responsable (inc. b del art. 6), el del local. Lo pasó Agus el 01/12. */
+export const CONSENT_LEGEND_ADDRESS = 'Calle Ficticia 123, local 1 y 2';
 export const CONSENT_LEGEND = `Indecia${CONSENT_LEGEND_ADDRESS ? ` (${CONSENT_LEGEND_ADDRESS})` : ''} es responsable de estos datos. Los usa para identificarte en tus compras y, si lo aceptás, para enviarte el ticket y mensajes por correo: para eso, tu correo pasa por el servicio de envío de correo. Dar el DNI y el contacto es optativo: solo el nombre es necesario. Sin correo no podés recibir el ticket por email, y sin DNI puede costar más encontrarte. Podés pedir en cualquier momento ver, corregir o borrar tus datos, o dejar de recibir mensajes. Las copias de respaldo cifradas conservan los datos por un tiempo.`;
 export const CONSENT_LABEL = 'Acepta recibir el ticket y mensajes por correo';
 
