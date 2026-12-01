@@ -74,8 +74,10 @@
   decisión 5).
 
 ## Lista de salida (antes de instalar)
-- [ ] **Domicilio del responsable** en la leyenda del art. 6 (`CONSENT_LEGEND_ADDRESS` en
-  `apps/web/src/features/people/customers.ts`) y confirmación del texto en la consulta legal (CA-SEG-07).
+- [ ] **Confirmar el texto de la leyenda del art. 6** en la consulta legal (CA-SEG-07). El domicilio del responsable ya
+  está (`CONSENT_LEGEND_ADDRESS`, 01/12, `docs/changes/2026-12-leyenda-domicilio/`).
+- [ ] **Confirmar en la consulta legal (D-022) si la leyenda del art. 6 necesita el texto sobre el órgano de control
+  (AAIP).**
 - [ ] **Control previo de documentos repetidos:**
   - si la base real ya tiene personas: `docs/changes/2026-11-f3-1-clientes/precheck.sql` (solo lectura, solo
     cantidades) tiene que dar 0 repetidos;
