@@ -6,6 +6,21 @@ export function offerTicketEmail(customer: { emailHint?: string | null } | null,
 }
 
 /**
+ * F3.1 (RF-CLI-10, D-18): con el envío activo, el servidor encola el ticket de un cliente con consentimiento de mensajes
+ * aunque no se marque la casilla. Si la pantalla sabe que lo dio (`messagingConsent`), la casilla queda marcada y
+ * deshabilitada; si no lo sabe (resguardo: `/commerce/customers` siempre lo manda), se avisa en la ayuda. Con el envío apagado
+ * no se ofrece nada (`offerTicketEmail`).
+ */
+export type TicketEmailChoice = { checked: boolean; disabled: boolean; byConsent: boolean; consentNote: string | null };
+export const CONSENT_TICKET_TEXT = 'El cliente aceptó recibir mensajes: el ticket se envía por email.';
+export const CONSENT_UNKNOWN_TEXT = 'Si el cliente aceptó recibir mensajes, se envía aunque no la marques.';
+export function ticketEmailChoice(customer: { emailHint?: string | null; messagingConsent?: boolean } | null, ticketEmailEnabled: boolean, checked: boolean): TicketEmailChoice | null {
+  if (!offerTicketEmail(customer, ticketEmailEnabled)) return null;
+  if (customer?.messagingConsent === true) return { checked: true, disabled: true, byConsent: true, consentNote: CONSENT_TICKET_TEXT };
+  return { checked, disabled: false, byConsent: false, consentNote: customer?.messagingConsent === false ? null : CONSENT_UNKNOWN_TEXT };
+}
+
+/**
  * Cuerpo de `POST /sales`. `sendTicketEmail` va solo si se ofreció y está marcada; nunca en la vista previa ni en la
  * cotización (no entra en el quoteHash).
  */

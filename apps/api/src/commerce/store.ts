@@ -8,6 +8,8 @@ import { CommerceError, amount, bad, businessDate, resolvePayments, saleBusiness
 import { discountConfig, SELLER_MAX_DISCOUNT } from './discount-config.js';
 import { activeLots, allocateFefo, fefoCompare, nearDaysBySku, planFefo, skusWithStockBase, stockBase, stockOf } from '../inventory/stock.js';
 import { isRole, type RoleCode } from '../auth/policy.js';
+import { normalizeDocumentKey } from '../imports/document-key.js';
+import { documentHint } from '../contact-hints.js';
 import type { Actor, CommerceStore, SaleInput, ComponentInput, Quote, PaymentInput } from './types.js';
 type Tx=Prisma.TransactionClient;
 const methods=['CASH','TRANSFER','DEBIT','CREDIT','QR'] as const;
@@ -20,12 +22,28 @@ async function lockCustomerPerson(tx:Tx,customerId:string){
  await tx.$queryRaw`SELECT id FROM Person WHERE id=${customer!.personId} FOR UPDATE`;
  await tx.$queryRaw`SELECT id FROM Customer WHERE id=${id(customerId)} FOR UPDATE`;
 }
-async function quoteData(tx:Tx,input:SaleInput,role:RoleCode,dateRule=saleDateRule(input.businessDate,role,input.businessDateReason)):Promise<Quote>{
+/**
+ * Lo que todavía se debe de cada cobrable en pesos: el de una venta no anulada o un saldo inicial, menos lo aplicado por
+ * cobros no revertidos. Lo usan `GET /collections` y la deuda del límite (F3.1, RF-CLI-09), así las dos cuentan igual.
+ */
+const pendingCollectible=()=>[Prisma.sql`(c.saleId IS NULL OR EXISTS(SELECT 1 FROM Sale s WHERE s.id=c.saleId AND s.cancelledAt IS NULL))`,Prisma.sql`c.currency='ARS'`];
+const appliedToCollectible=Prisma.sql`COALESCE((SELECT SUM(a.amount) FROM PaymentAllocation a JOIN PaymentReceipt r ON r.id=a.receiptId WHERE a.collectibleId=c.id AND r.reversedAt IS NULL),0)`;
+/** F3.1 (RF-CLI-09): deuda actual del cliente en cuenta corriente, con `Decimal` (la suma vuelve como texto). */
+async function customerDebt(tx:Tx,customerId:bigint):Promise<Prisma.Decimal>{
+ const rows=await tx.$queryRaw<{debt:string|null}[]>(Prisma.sql`SELECT CAST(COALESCE(SUM(c.amount-${appliedToCollectible}),0) AS CHAR) AS debt FROM Collectible c WHERE ${Prisma.join([...pendingCollectible(),Prisma.sql`c.customerId=${customerId}`],' AND ')}`);
+ return new Prisma.Decimal(rows[0]?.debt??'0');
+}
+/**
+ * `preview`: la vista previa suma el aviso del límite (RF-CLI-09); al confirmar no hace falta, porque no bloquea.
+ * La cuenta suspendida (RF-CLI-11) se controla siempre: al confirmar, `quoteData` corre con el cliente ya bloqueado
+ * (`lockCustomerPerson`), en la misma transacción que la venta.
+ */
+async function quoteData(tx:Tx,input:SaleInput,role:RoleCode,dateRule=saleDateRule(input.businessDate,role,input.businessDateReason),preview=true):Promise<Quote>{
  // D-30: la fecha según el rol, y nunca en un mes ya pasado al contador. Al confirmar se valida una sola vez (mismo "hoy" para la auditoría).
  const {date}=dateRule;
  if(await tx.accountantExport.findUnique({where:{month:date.slice(0,7)}}))fail(409,'SALE_MONTH_EXPORTED',`Las ventas de ${date.slice(5,7)}/${date.slice(0,4)} ya se pasaron al contador: elegí otra fecha.`);
- let list='0';
- if(input.customerId){const customer=await tx.customer.findUnique({where:{id:id(input.customerId)},include:{person:true,priceList:true}});if(!customer||!customer.person.active)fail(400,'CUSTOMER_UNAVAILABLE','Cliente no disponible.');if(customer.priceList?.active){if(customer.priceList.surchargePercent.gt(0))fail(409,'SURCHARGE_NOT_CONFIGURED','Esta lista tiene un recargo que requiere configuración antes de vender.');list=customer.priceList.discountPercent.toString();}}
+ let list='0',account:{id:bigint;creditEnabled:boolean;creditSuspended:boolean;debtLimit:Prisma.Decimal|null}|null=null;
+ if(input.customerId){const customer=await tx.customer.findUnique({where:{id:id(input.customerId)},include:{person:true,priceList:true}});if(!customer||!customer.person.active)fail(400,'CUSTOMER_UNAVAILABLE','Cliente no disponible.');account=customer;if(customer.priceList?.active){if(customer.priceList.surchargePercent.gt(0))fail(409,'SURCHARGE_NOT_CONFIGURED','Esta lista tiene un recargo que requiere configuración antes de vender.');list=customer.priceList.discountPercent.toString();}}
  const policy=await tx.commercePolicy.findUnique({where:{id:'MAIN'}});
  const now=new Date();
  const skus=await tx.sku.findMany({where:{id:{in:input.lines.map(l=>id(l.skuId))},active:true,product:{active:true}},include:{product:true,basePrice_sku:{where:{validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},orderBy:[{validFrom:'desc'},{id:'desc'}],take:1}}});
@@ -54,7 +72,21 @@ async function quoteData(tx:Tx,input:SaleInput,role:RoleCode,dateRule=saleDateRu
   let used=before;for(const lot of [...lots].sort(fefoCompare)){const take=Prisma.Decimal.min(lot.balance,used);lot.balance=lot.balance.minus(take);used=used.minus(take);}
   const plan=planFefo(lots,new Prisma.Decimal(line.quantity),date,nearDays.get(line.skuId)??null,opened.has(line.skuId));pending.set(line.skuId,before.plus(line.quantity));
   lines.push({...line,lotWarnings:[...new Set(plan.map(take=>take.warning).filter((w):w is NonNullable<typeof w>=>w!==null))]});}
- return {...quote,lines};
+ // F3.1: la cuenta corriente solo importa si la venta deja saldo (sin cliente, CUSTOMER_REQUIRED lo da la confirmación).
+ let creditLimitExceeded=false,creditLimit:Quote['creditLimit']=null;
+ const onAccount=new Prisma.Decimal(quote.pending);
+ if(account&&onAccount.gt(0)){
+  // RF-CLI-11: suspendida, compra al contado y paga, pero no suma deuda. Si la cuenta corriente ni siquiera está
+  // habilitada, la confirmación responde CREDIT_NOT_ENABLED, que es lo que corresponde.
+  // B1 del `revisor`: solo al confirmar. La vista previa del carrito manda `payments: []` mientras no hay cobro (todo
+  // queda pendiente): fallar ahí escondería el total de un cliente que sí puede comprar al contado.
+  if(!preview&&account.creditEnabled&&account.creditSuspended)fail(409,'CREDIT_SUSPENDED','La cuenta corriente de este cliente está suspendida: puede comprar al contado y pagar lo que debe, pero no sumar deuda.');
+  // RF-CLI-09 (CA-CLI-09): advierte sin bloquear si la deuda actual más lo nuevo a cuenta supera el límite.
+  // Solo con la cuenta corriente utilizable: sin ella la venta a cuenta no se confirma y el aviso confundiría.
+  if(preview&&account.creditEnabled&&!account.creditSuspended&&account.debtLimit!==null){const currentDebt=await customerDebt(tx,account.id),after=currentDebt.plus(onAccount);creditLimitExceeded=after.gt(account.debtLimit);creditLimit={limit:cents(account.debtLimit),currentDebt:cents(currentDebt),after:cents(after)};}
+ }
+ // RF-CLI-07, RN-COM-04: la vendedora recibe solo el aviso, nunca los importes de la cuenta corriente.
+ return {...quote,lines,creditLimitExceeded,...(role==='ADMIN'||role==='SUPERADMIN'?{creditLimit}:{})};
 }
 // F1.2 (RF-CAJ-04, M-14): el turno es de la caja; cualquier usuario vende y cobra en el turno abierto o en cierre.
 // Quién cobró queda en el autor de la venta, del cobro y de cada movimiento de cuenta, no en el dueño del turno.
@@ -114,7 +146,7 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
   if(input.customerId)await lockCustomerPerson(tx,input.customerId);
   const skuIds=input.lines.map(l=>id(l.skuId)).sort((a,b)=>a<b?-1:a>b?1:0);await tx.$queryRaw`SELECT id FROM Sku WHERE id IN (${Prisma.join(skuIds)}) ORDER BY id FOR UPDATE`;
   const dateRule=saleDateRule(input.businessDate,ctx.actor.role.code,input.businessDateReason);
-  const quote=await quoteData(tx,input,ctx.actor.role.code,dateRule);if(quote.quoteHash!==input.quoteHash)fail(409,'QUOTE_CHANGED','Los precios o condiciones cambiaron. Revisá la venta nuevamente.');if(new Prisma.Decimal(quote.overpaid).gt(0))bad('OVERPAYMENT','El pago supera el total. Ajustá los medios de pago.');
+  const quote=await quoteData(tx,input,ctx.actor.role.code,dateRule,false);if(quote.quoteHash!==input.quoteHash)fail(409,'QUOTE_CHANGED','Los precios o condiciones cambiaron. Revisá la venta nuevamente.');if(new Prisma.Decimal(quote.overpaid).gt(0))bad('OVERPAYMENT','El pago supera el total. Ajustá los medios de pago.');
   if(new Prisma.Decimal(quote.pending).gt(0)){if(!input.customerId)bad('CUSTOMER_REQUIRED','Seleccioná un cliente habilitado para dejar saldo pendiente.');const customer=await tx.customer.findUnique({where:{id:id(input.customerId!)},include:{person:true}});if(!customer?.creditEnabled||!customer.person.active)bad('CREDIT_NOT_ENABLED','El cliente no tiene cuenta corriente habilitada.');}
   // F1.3: los medios con lo aplicado ya resuelto por el cálculo (el efectivo sin importe aplica lo que falta).
   const payments=input.payments.map((p,index)=>({...p,amount:quote.payments[index]!.amount}));
@@ -130,11 +162,15 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
   if(sku.tracksStock)await allocateFefo(tx,{skuId:id(l.skuId),warehouseId:warehouse.id,quantity:new Prisma.Decimal(l.quantity),saleDate:dateRule.date,nearDays:fefoNearDays.get(l.skuId)??null,originKey:`sale:${sale.id}:line:${line.id}`,saleLineId:line.id,postedAt:new Date(),hasOpening:fefoOpened.has(l.skuId)});}
   const collectible=await tx.collectible.create({data:{saleId:sale.id,customerId:input.customerId?id(input.customerId):null,amount:new Prisma.Decimal(quote.total),currency:'ARS'}});
   const payment=input.payments.length?await postPayment(tx,{customerId:input.customerId,shiftId:input.shiftId,components:payments,allocations:[{collectibleId:String(collectible.id),amount:quote.paid}]},ctx.actor,`${ctx.operationKey}:payment`):null;
-  await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'sale.confirmed',entity:'Sale',entityId:String(sale.id),changes:{businessDate:sale.businessDate.toISOString().slice(0,10),registeredAt:sale.createdAt.toISOString(),saleDiscountPercent:input.saleDiscountPercent??'0',total:quote.total,negativeStock:quote.lines.some(l=>l.negativeStock),...(input.sendTicketEmail===true?{ticketEmailRequested:true}:{}),...(dateRule.backdated?{businessDateReason:input.businessDateReason!.trim()}:{}),...(input.discountReason!==undefined&&(Number(input.saleDiscountPercent??'0')>0||input.lines.some(l=>Number(l.manualDiscountPercent??'0')>0))?{discountReason:input.discountReason.trim(),manualDiscountRequested:{sale:input.saleDiscountPercent??'0',lines:input.lines.map(l=>l.manualDiscountPercent??'0')}}:{}),...(quote.paymentMethodRule&&quote.cashDiscountEligible?{paymentMethodRule:{id:quote.paymentMethodRule.ruleId,percent:quote.paymentMethodRule.percent}}:{})}}});
   const contact=input.customerId?await tx.customer.findUnique({where:{id:id(input.customerId)},include:{person:true}}):null;
+  const recipient=contact?.person.email?.trim(),recipientValid=validTicketEmail(recipient);
+  // F3.1 (RF-CLI-10, D-18): con el envío activo, el consentimiento de mensajes encola el ticket sin la casilla. Con el
+  // envío apagado no encola nada (D-29, D-57): queda NOT_REQUESTED, sin el 409, que es solo para el pedido explícito.
+  const emailStatus=ticketEmailStatus(recipientValid,input.sendTicketEmail===true,{consent:contact?.messagingConsent===true,enabled:ticketMailConfigured});
+  const byConsent=emailStatus==='PENDING'&&input.sendTicketEmail!==true;
+  await tx.auditEvent.create({data:{actorId:ctx.actor.id,action:'sale.confirmed',entity:'Sale',entityId:String(sale.id),changes:{businessDate:sale.businessDate.toISOString().slice(0,10),registeredAt:sale.createdAt.toISOString(),saleDiscountPercent:input.saleDiscountPercent??'0',total:quote.total,negativeStock:quote.lines.some(l=>l.negativeStock),...(input.sendTicketEmail===true?{ticketEmailRequested:true}:{}),...(byConsent?{ticketEmailByConsent:true}:{}),...(dateRule.backdated?{businessDateReason:input.businessDateReason!.trim()}:{}),...(input.discountReason!==undefined&&(Number(input.saleDiscountPercent??'0')>0||input.lines.some(l=>Number(l.manualDiscountPercent??'0')>0))?{discountReason:input.discountReason.trim(),manualDiscountRequested:{sale:input.saleDiscountPercent??'0',lines:input.lines.map(l=>l.manualDiscountPercent??'0')}}:{}),...(quote.paymentMethodRule&&quote.cashDiscountEligible?{paymentMethodRule:{id:quote.paymentMethodRule.ruleId,percent:quote.paymentMethodRule.percent}}:{})}}});
   const ticket=makeTicket(sale,contact?.person.name??'Consumidor final',quote,input);
-  const recipient=contact?.person.email?.trim();
-  await tx.saleTicket.create({data:{saleId:sale.id,payload:ticket as unknown as Prisma.InputJsonValue,email:{create:{recipient:validTicketEmail(recipient)?recipient:null,saleRecipient:validTicketEmail(recipient)?recipient:null,status:ticketEmailStatus(validTicketEmail(recipient),input.sendTicketEmail===true)}}}});
+  await tx.saleTicket.create({data:{saleId:sale.id,payload:ticket as unknown as Prisma.InputJsonValue,email:{create:{recipient:recipientValid?recipient:null,saleRecipient:recipientValid?recipient:null,status:emailStatus}}}});
   return{ticket,sale:saleDto(await tx.sale.findUniqueOrThrow({where:{id:sale.id},include:saleInclude})),payment,stockWarnings:quote.lines.filter(l=>l.negativeStock).map(l=>({skuId:l.skuId,stockAfter:l.stockAfter}))};
  },'sales.write');},
  async collect(input,actor){return runOperation(db,actor,'payment.create',input.idempotencyKey,input,async(tx,ctx)=>{const shift=await tx.shift.findUnique({where:{id:id(input.shiftId)}});if(!shift)fail(409,'OPEN_SHIFT_REQUIRED','No hay un turno abierto en la caja. Abrilo en Caja y turnos.');await lockAccounts(tx,[shift!.accountId,...input.components.map(c=>id(c.accountId))]);await lockShift(tx,input.shiftId,ctx.actor);return{payment:await postPayment(tx,input,ctx.actor,ctx.operationKey)};},'payments.write');},
@@ -174,7 +210,7 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
  async collections(query){
   if(!query.customerId&&!query.number)bad('COLLECTION_FILTER_REQUIRED','Elegí un cliente o ingresá el número exacto de venta.');
   return db.$transaction(async tx=>{
-   const clauses:Prisma.Sql[]=[Prisma.sql`(c.saleId IS NULL OR EXISTS(SELECT 1 FROM Sale s WHERE s.id=c.saleId AND s.cancelledAt IS NULL))`,Prisma.sql`c.currency='ARS'`,Prisma.sql`c.amount > COALESCE((SELECT SUM(a.amount) FROM PaymentAllocation a JOIN PaymentReceipt r ON r.id=a.receiptId WHERE a.collectibleId=c.id AND r.reversedAt IS NULL),0)`];
+   const clauses:Prisma.Sql[]=[...pendingCollectible(),Prisma.sql`c.amount > ${appliedToCollectible}`];
    if(query.customerId)clauses.push(Prisma.sql`c.customerId=${id(query.customerId)}`);
    if(query.number)clauses.push(Prisma.sql`EXISTS(SELECT 1 FROM Sale s WHERE s.id=c.saleId AND s.number=${query.number} AND s.status='CONFIRMED')`);
    if(query.afterId)clauses.push(Prisma.sql`c.id>${id(query.afterId)}`);
@@ -187,7 +223,9 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
   },{isolationLevel:'RepeatableRead'});
  },
  async payments(query,actor){let where:Prisma.PaymentReceiptWhereInput={};if(actor.role.code==='SELLER'){const date=businessDate();const start=new Date(date+'T03:00:00.000Z'),end=new Date(start.getTime()+86400000);where={authorId:actor.id,receivedAt:{gte:start,lt:end}};}const[rows,total]=await db.$transaction([db.paymentReceipt.findMany({where,orderBy:{id:'desc'},skip:(query.page-1)*query.pageSize,take:query.pageSize,include:{paymentComponent_receipt:true,paymentAllocation_receipt:{include:{collectible:{include:{sale:true}}}}}}),db.paymentReceipt.count({where})]);return{payments:rows.map(r=>({id:String(r.id),total:cents(r.total),reversedAt:r.reversedAt?.toISOString()??null,receivedAt:r.receivedAt.toISOString(),customerId:r.customerId?String(r.customerId):null,components:r.paymentComponent_receipt.map(c=>({method:c.method,amount:cents(c.amount)})),allocations:r.paymentAllocation_receipt.map(a=>({collectibleId:String(a.collectibleId),number:a.collectible.sale?.number??'Saldo inicial',amount:cents(a.amount)}))})),total,...query};},
- async customers(q){const rows=await db.customer.findMany({where:{person:{active:true,...(q?{name:{contains:q}}:{})}},include:{person:true,priceList:true},orderBy:{person:{name:'asc'}},take:50});return{customers:rows.map(c=>({id:String(c.id),personId:String(c.personId),name:c.person.name,creditEnabled:c.creditEnabled,discountPercent:c.priceList?.active?c.priceList.discountPercent.toString():'0',emailHint:maskEmail(c.person.email)}))};},
+ // F3.1 (RF-CLI-05): por nombre o por documento exacto y normalizado ("20.123.456" = "20123456"). Nunca devuelve el
+ // documento ni el correo: solo las pistas enmascaradas (D-022, D-19 (dudas)). Sin importes de la cuenta corriente.
+ async customers(q){const key=q?normalizeDocumentKey(q):null;const rows=await db.customer.findMany({where:{person:{active:true,...(q?{OR:[{name:{contains:q}},...(key?[{documentKey:key}]:[])]}:{})}},include:{person:true,priceList:true},orderBy:{person:{name:'asc'}},take:50});return{customers:rows.map(c=>({id:String(c.id),personId:String(c.personId),name:c.person.name,creditEnabled:c.creditEnabled,creditSuspended:c.creditSuspended,messagingConsent:c.messagingConsent,discountPercent:c.priceList?.active?c.priceList.discountPercent.toString():'0',emailHint:maskEmail(c.person.email),documentHint:documentHint(c.person.documentKey)}))};},
  async options(){const rows=await db.account.findMany({where:{active:true,currency:'ARS',kind:{in:['PETTY_CASH','BANK','PROCESSOR_PENDING']}},include:{accountOpening_account:{select:{id:true},take:1}},orderBy:{name:'asc'}});return{accounts:rows.filter(a=>a.accountOpening_account.length>0).map(a=>({id:String(a.id),code:a.code,name:a.name,kind:a.kind,methods:a.kind==='PETTY_CASH'?['CASH']:a.kind==='BANK'?['TRANSFER']:['DEBIT','CREDIT','QR']})),ticketEmailEnabled:ticketMailConfigured};},
  async policy(){const p=await db.commercePolicy.findUnique({where:{id:'MAIN'}});return{changeWarningMultiple:p?.changeWarningMultiple.toString()??'5'};},
  ...discountConfig(db),

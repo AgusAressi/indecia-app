@@ -69,7 +69,7 @@ try {
   await button('Clientes y proveedores').click(); await button('Crear persona').click(); const personName = 'UI Person ' + suffix;
   await field('Nombre').fill(personName); await field('Email').fill('synthetic@example.invalid'); await submit('Guardar persona', 'POST', '/people'); await row(personName).waitFor();
   const person = await db.person.findFirstOrThrow({ where: { name: personName } });
-  await rowAction(personName, 'Editar'); await field('Teléfono').fill('123456789'); await submit('Guardar persona', 'PATCH', '/people/' + person.id);
+  await rowAction(personName, 'Editar'); await field('Teléfono').fill('123456789'); await submit('Guardar datos', 'PATCH', '/people/' + person.id);
   for (const active of [false, true]) { await rowAction(personName, active ? 'Reactivar' : 'Deshabilitar'); await field('Motivo').fill('Synthetic person lifecycle'); await submit('Confirmar', 'PATCH', '/people/' + person.id + '/status'); assert.equal((await db.person.findUniqueOrThrow({ where: { id: person.id } })).active, active); }
   await rowAction(personName, 'Borrar'); await field('Motivo').fill('Synthetic delete person'); await submit('Confirmar', 'DELETE', '/people/' + person.id); await row(personName).waitFor({ state: 'detached' });
   console.log('PASS: Chromium people create/edit/disable/reactivate/delete.');

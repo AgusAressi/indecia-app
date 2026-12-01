@@ -14,7 +14,13 @@ export type PaymentInput = { customerId?: string; shiftId: string; idempotencyKe
 export interface QuoteLine { skuId:string; name:string; unit:'UNIT'|'KG'; quantity:string;unitPrice:string;discountPercent:string;discountAmount:string;netAmount:string;stockAvailable:string;stockAfter:string;negativeStock:boolean; discountSource:'CUSTOMER_LIST'|'MANUAL'|'SALE_MANUAL'|'CASH_POLICY'|'NONE'; }
 export type PaymentGroup = 'NONE'|'CASH_OR_TRANSFER'|'OTHER';
 export interface QuotePaymentRule { ruleId:string; percent:string; minGross:string; weekday:number }
-export interface Quote { quoteHash:string;subtotal:string;roundingAdjustment:string;total:string;paid:string;pending:string;overpaid:string;lines:QuoteLine[];cashDiscountEligible:boolean;payments:QuotePayment[];change:string;changeWarning:boolean;paymentGroup:PaymentGroup;paymentMethodRule:QuotePaymentRule|null; }
+/** F3.1 (RF-CLI-09): importes del límite de cuenta corriente, solo para administración (RF-CLI-07, RN-COM-04). */
+export interface QuoteCreditLimit { limit:string; currentDebt:string; after:string }
+/**
+ * F3.1 (RF-CLI-09, CA-CLI-09): `creditLimitExceeded` y `creditLimit` los suma la vista previa del store, fuera del
+ * `quoteHash` (son un aviso, no bloquean). La vendedora recibe solo el booleano; `creditLimit` no viaja en su respuesta.
+ */
+export interface Quote { quoteHash:string;subtotal:string;roundingAdjustment:string;total:string;paid:string;pending:string;overpaid:string;lines:QuoteLine[];cashDiscountEligible:boolean;payments:QuotePayment[];change:string;changeWarning:boolean;paymentGroup:PaymentGroup;paymentMethodRule:QuotePaymentRule|null;creditLimitExceeded?:boolean;creditLimit?:QuoteCreditLimit|null; }
 export type CorrectionInput = { reason:string; idempotencyKey:string; shiftId?:string };
 export type SalesQuery = {
  page:number; pageSize:number;

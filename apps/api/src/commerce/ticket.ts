@@ -15,12 +15,14 @@ export function ticketNumber(sequence: bigint): string {
   return `0002-${sequence.toString().padStart(8,'0')}`;
 }
 /**
- * F1.6 (RF-CLI-10): el ticket se encola solo si el cliente lo pide en el momento. El consentimiento para mensajes llega en
- * F3.1. Sin un correo válido no hay a quién mandarlo.
+ * F1.6 y F3.1 (RF-CLI-10): el ticket se encola si el cliente lo pide en el momento o, con el envío activo
+ * (`TICKET_EMAIL_ENABLED`), si dio el consentimiento de mensajes (D-18). Con el envío apagado, el consentimiento no encola
+ * nada (D-29, D-57): queda NOT_REQUESTED. El pedido explícito con el envío apagado se rechaza antes (409
+ * TICKET_EMAIL_DISABLED). Sin un correo válido no hay a quién mandarlo.
  */
-export function ticketEmailStatus(recipientValid: boolean, requested: boolean): 'PENDING' | 'NOT_REQUESTED' | 'NO_RECIPIENT' {
+export function ticketEmailStatus(recipientValid: boolean, requested: boolean, consent: { consent?: boolean; enabled?: boolean } = {}): 'PENDING' | 'NOT_REQUESTED' | 'NO_RECIPIENT' {
   if (!recipientValid) return 'NO_RECIPIENT';
-  return requested ? 'PENDING' : 'NOT_REQUESTED';
+  return requested || (consent.consent === true && consent.enabled === true) ? 'PENDING' : 'NOT_REQUESTED';
 }
 /**
  * F1.6 (D-022): el correo enmascarado para que el cliente confirme que es el suyo, sin mostrarlo entero en el mostrador.

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { PrismaClient, Prisma } from '@prisma/client';
+import { normalizeDocumentKey } from './document-key.js';
 
 export const APPROVED_SOURCE_CHECKSUM = '6b777633d2eeb0818ca0aa05e799083207e330e69d661cbc607c89215b16c3b2';
 export const PERSON_IMPORT_BATCH = 'loguisoft-personas-approved-v1';
@@ -11,6 +12,8 @@ export interface PreparedPerson extends ParsedPerson { selectedSourceId: number;
 export interface PersonImportSummary {
   sourceRows: number; people: number; customers: number; suppliers: number; both: number;
   excludedRows: number; aliases: number; blocks: number[]; migratedBalances: false; createdAccessUsers: 0;
+  /** F3.1 (M2 de `seguridad`): grupos de documentos repetidos después de normalizar. Solo la cantidad; con más de 0, aplicar falla (índice único). */
+  repeatedDocumentGroups: number;
 }
 const normalizeName = (s: string) => s.normalize('NFKC').toLocaleLowerCase('es').trim().replace(/\s+/g, ' ');
 const nullable = (v: unknown): string | null => typeof v === 'string' && v.trim() ? v.trim() : null;
@@ -70,6 +73,16 @@ export function selectApprovedPersonRows(parsed: ParsedPerson[]): PreparedPerson
   return rows;
 }
 
+/**
+ * F3.1 (M2 de `seguridad`): cuántos grupos de documentos quedan repetidos después de normalizar, con la misma regla que
+ * el importador (`'0'` es sin documento). Solo la cantidad: nunca devuelve los documentos.
+ */
+export function repeatedDocumentGroups(documents: unknown[]): number {
+  const counts = new Map<string, number>();
+  for (const value of documents) { const key = value === '0' ? null : normalizeDocumentKey(nullable(value)); if (key) counts.set(key, (counts.get(key) ?? 0) + 1); }
+  return [...counts.values()].filter(n => n > 1).length;
+}
+
 export function prepareApprovedPersons(text: string): { checksum: string; rows: PreparedPerson[]; summary: PersonImportSummary } {
   const checksum = createHash('sha256').update(text, 'utf8').digest('hex');
   if (checksum !== APPROVED_SOURCE_CHECKSUM) throw new Error('This file does not match the reviewed and approved source. Review a new file before importing.');
@@ -77,7 +90,8 @@ export function prepareApprovedPersons(text: string): { checksum: string; rows: 
   const rows = selectApprovedPersonRows(parsed);
   const kept = rows.filter(r => !r.excluded);
   const blocks = Array.from({ length: Math.max(...rows.map(r => r.blockNumber)) }, (_, i) => rows.filter(r => r.blockNumber === i + 1).length);
-  const summary: PersonImportSummary = { sourceRows: rows.length, people: kept.length, customers: kept.filter(r => [2,4].includes(r.source.TipoPersonaID)).length, suppliers: kept.filter(r => [3,4].includes(r.source.TipoPersonaID)).length, both: kept.filter(r => r.source.TipoPersonaID === 4).length, excludedRows: rows.length - kept.length, aliases: rows.length - kept.length, blocks, migratedBalances: false, createdAccessUsers: 0 };
+  const summary: PersonImportSummary = { sourceRows: rows.length, people: kept.length, customers: kept.filter(r => [2,4].includes(r.source.TipoPersonaID)).length, suppliers: kept.filter(r => [3,4].includes(r.source.TipoPersonaID)).length, both: kept.filter(r => r.source.TipoPersonaID === 4).length, excludedRows: rows.length - kept.length, aliases: rows.length - kept.length, blocks, migratedBalances: false, createdAccessUsers: 0, repeatedDocumentGroups: 0 };
+  summary.repeatedDocumentGroups = repeatedDocumentGroups(kept.map(r => r.source.NroTipoDocumento));
   if (JSON.stringify(blocks) !== '[100,100,90]' || summary.people !== 285 || summary.customers !== 232 || summary.suppliers !== 139 || summary.both !== 86) throw new Error('Approved reconciliation counts differ.');
   return { checksum, rows, summary };
 }
@@ -101,6 +115,7 @@ export async function applyPreparedPersons(db: PrismaClient, plan: ReturnType<ty
       const person = await tx.person.create({ data: {
         name: r.NombreCompleto.trim(), tradeName: nullable(r.NombreFantasia),
         document: r.NroTipoDocumento === '0' ? null : nullable(r.NroTipoDocumento),
+        documentKey: r.NroTipoDocumento === '0' ? null : normalizeDocumentKey(nullable(r.NroTipoDocumento)),
         documentTypeSource: r.TipoDocumentoID == null ? null : String(r.TipoDocumentoID),
         phone: nullable(r.Telefono), email: nullable(r.CorreoElectronico), address: nullable(r.DireccionReal),
         locality: r.LocalidadID === 0 || r.LocalidadNombre === 'SIN LOCALIDAD' ? null : nullable(r.LocalidadNombre),

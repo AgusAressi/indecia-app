@@ -148,4 +148,7 @@
   .ui-module-modal .sale-price-change-totals { margin:0; max-width:none; }
   .sale-price-change-totals small { color:var(--color-text-2); font-size:var(--text-md); }
   .sale-price-change-next { margin:0; font-weight:500; }
+  /* F3.1: avisos de la cuenta corriente (suspendida, límite superado). Ícono y texto: no bloquean la venta. */
+  .sale-credit-alert { margin:8px 0; }.sale-credit-alert p { margin:0; }
+  .sale-credit-amounts { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:4px 16px; margin:4px 0 6px; }.sale-credit-amounts div { display:flex; flex-direction:column; }.sale-credit-amounts dt { font-size:12px; color:var(--color-text-2); }.sale-credit-amounts dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; }
 }
