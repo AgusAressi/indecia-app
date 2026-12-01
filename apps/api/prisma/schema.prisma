@@ -104,6 +104,8 @@ model Person {
   createdAt DateTime @default(now()) @db.DateTime(6)
   name String @db.VarChar(191)
   document String? @db.VarChar(40)
+  /// F3.1 (RN-CLI-04, decisión 3): `document` normalizado (solo A-Z y 0-9, en mayúsculas); nulo si no queda nada. Ver `src/imports/document-key.ts`.
+  documentKey String? @unique @db.VarChar(40)
   email String? @db.VarChar(254)
   phone String? @db.VarChar(80)
   active Boolean @default(true)
@@ -126,6 +128,13 @@ model Customer {
   id BigInt @id @default(autoincrement()) @db.UnsignedBigInt
   createdAt DateTime @default(now()) @db.DateTime(6)
   creditEnabled Boolean @default(false)
+  /// F3.1 (RF-CLI-11): compra al contado y paga, sin deuda nueva.
+  creditSuspended Boolean @default(false)
+  /// F3.1 (RF-CLI-09): límite opcional que advierte sin bloquear; CHECK >= 0 en la migración.
+  debtLimit Decimal? @db.Decimal(18,2)
+  /// F3.1 (RF-CLI-10): consentimiento de mensajes y fecha (UTC) del último alta o baja.
+  messagingConsent Boolean @default(false)
+  messagingConsentAt DateTime? @db.DateTime(6)
   personId BigInt @unique @db.UnsignedBigInt
   person Person @relation("Customer_person", fields: [personId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   priceListId BigInt? @db.UnsignedBigInt

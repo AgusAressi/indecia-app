@@ -1,6 +1,7 @@
 # 06 · Arquitectura y componentes
 
-> Estado: **v1.7 completo** · Responsable: Mati (D-011) · Versión: v1.7 (2026-11-13)
+> Estado: **v1.8 completo** · Responsable: Mati (D-011) · Versión: v1.8 (2026-11-28)
+> Cambios v1.7 → v1.8 (28/11/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 suma los clientes de F3.1 PR A (4.7): cuenta corriente con suspensión y límite que avisa sin bloquear (RF-CLI-08, 09 y 11), consentimiento de mensajes (RF-CLI-10), DNI único normalizado (RN-CLI-04), búsqueda por DNI desde la venta (RF-CLI-05), alta básica de la vendedora (`08` 4.2) y lo que ve la vendedora en `/people` (D-19 (dudas)). Permiso nuevo `customers.manage` (A S).
 > Cambios v1.6 → v1.7 (13/11/2026, TP2, editado por la IA de Agus con el ok de Agus; decidido con Mati, D-027): 2.2, el respaldo diario corre con una tarea programada de Windows, con recuperación al arrancar por la opción de ejecutar lo antes posible si se omitió el inicio, en lugar del programador dentro de Node; respondida la pregunta de si la PC servidor queda prendida de noche (sí). Quedan sin cambiar, para que los revise Mati: la tabla de 2 ("Usuarios de Tailscale: dueña, vendedora y Agus"; D-027 deja un solo usuario) y el presupuesto de 2.1 (3 usuarios).
 > Cambios v1.5 → v1.6 (10/11/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 suma el ticket por email solo a pedido (RF-CLI-10, F1.6), porque el envío a todo cliente con email era una decisión del prototipo que el TP1 cambió. `sendTicketEmail` opcional en `POST /sales` (no en la vista previa, fuera del `quoteHash`, dentro de la idempotencia); `ticketEmailEnabled` en `GET /commerce/options`, porque el envío está apagado hasta configurarlo (D-29 (dudas)); `emailHint` (correo enmascarado, nunca el correo) en `GET /commerce/customers` (D-022); estados del ticket por email (4.6); rutas `GET /sales/{id}/ticket` y `POST /sales/{id}/ticket/email` en la tabla 4.2. El consentimiento para mensajes va en F3.1.
 > Cambios v1.4 → v1.5 (10/11/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 describe el contrato implementado en la Fase 1 del TP2. Convenciones del prototipo: `idempotencyKey` en el cuerpo, 400/409 con `{code, message}`, `quoteHash` y 409 `QUOTE_CHANGED` (D-4 (dudas)); rutas de caja con conteo a ciegas y cierre en dos pasos (F1.2, D-27 (dudas)); anulación de una venta pagada en un paso (F1.5, D-6 y D-42 (dudas)); reversión de un cobro solo con cuenta corriente y sin descuento por medio (D-47, D-50 y D-51 (dudas)); reglas de descuento por medio y parámetros (F1.4, D-5, D-40, D-43 y D-49 (dudas)); medios de pago con `amount`, `tendered` y `change` (F1.3, D-37 a D-39 (dudas)); consulta de ventas (4.5: D-34, D-36, D-44 y D-52 (dudas)); compras de la tanda 1 (D-11 (dudas)); pool de conexiones y reintento (D-53 (dudas)); recepción de la vendedora y fecha obligatoria en F2.2 (D-12 (dudas)); corrección de un turno confirmado; rutas reales de recepciones, pagos y gastos; cuerpo de error según el tipo (revisión del `revisor`). "(dudas)" = `docs/changes/2026-11-tp2-fase-0/dudas.md`, para no mezclarlas con D-001 a D-026.
@@ -314,8 +315,11 @@ Rol: **A** = Administrador (dueña) · **S** = Superadmin (Agus) · **V** = Vend
 | Caja | Confirmar el cierre | `POST /cash/shifts/{id}/close` | A S V (cierre que empezó otra persona y traslado a caja mayor: A S) | sí | `countedCash`, `retainedCash`, `transferToAccountId`, `reason`. Un turno abierto por caja (RF-CAJ-04) |
 | Caja | Traslado entre cuentas, ajuste de un turno | `POST /cash/transfers`, `POST /cash/shifts/{id}/adjustments` | A S | sí | Con `reason`, auditado (RF-CAJ-02/03) |
 | Caja | Corregir un turno confirmado | `POST /cash/shifts/{id}/corrections` | A S | sí | `amount`, `reason`, `shiftId` opcional. La compensación va al turno abierto de la caja o, si no hay, queda sin turno; el ajuste referencia el turno corregido (RF-CAJ-03, M-14) |
-| Clientes | Buscar cliente (nombre o DNI) | `GET /clientes?q=` | A S V | — | — |
-| Ventas | Clientes para la venta | `GET /commerce/customers?q=` | A S V | — | Hasta 50 activos, por nombre. Cada uno con `emailHint`, el correo **enmascarado** o `null` si no tiene uno válido: el dominio entero solo si es de un proveedor masivo (`a•••@gmail.com`); uno propio o de trabajo también se enmascara (`a•••@e•••.com.ar`); **nunca el correo** (F1.6, D-022) |
+| Clientes | Buscar cliente (nombre o DNI) | `GET /people?q=` | A S V | — | V, documento y contactos enmascarados (4.7) |
+| Clientes | Alta de cliente | `POST /people` | A S V (V: solo la ficha básica de un cliente) | — | `messagingConsent` opcional; documento único (409 `DOCUMENT_TAKEN`) (4.7) |
+| Clientes | Cuenta corriente: habilitar, suspender, límite | `PATCH /people/{id}/customer-account` | A S | — | Con `reason`, auditado con el antes y el después (4.7) |
+| Clientes | Consentimiento de mensajes | `PATCH /people/{id}/consent` | A S V | — | Fecha del servidor; auditado sin el correo (4.7) |
+| Ventas | Clientes para la venta | `GET /commerce/customers?q=` | A S V | — | Hasta 50 activos, por nombre o por documento (4.7). Cada uno con `emailHint`, el correo **enmascarado** o `null` si no tiene uno válido: el dominio entero solo si es de un proveedor masivo (`a•••@gmail.com`); uno propio o de trabajo también se enmascara (`a•••@e•••.com.ar`); **nunca el correo** (F1.6, D-022) |
 | Ventas | Opciones de cobro | `GET /commerce/options` | A S V | — | Cuentas y medios habilitados, y `ticketEmailEnabled`: si el envío por email está activo (D-29 (dudas)) |
 | Clientes | Preferencias del cliente | `GET /clientes/{id}/preferencias` | A S V | — | Etiquetas, habituales, aptos; **sin importes** para V (RF-CLI-07) |
 | Clientes | Confirmar o rechazar etiqueta sugerida | `POST /clientes/{id}/sugerencias/{s}/decision` | A S V | — | Nunca automática (RN-CLI-01) |
@@ -432,6 +436,44 @@ Respuesta (resumida):
   respetan los pedidos desde el ticket (`sale.ticket.email.queued`) y al confirmar (`sale.confirmed` con
   `ticketEmailRequested`). Control previo y posterior: `docs/changes/2026-11-ticket-email/precheck.sql`.
 - El **consentimiento** para mensajes (la otra vía de RF-CLI-10) se implementa en **F3.1**.
+
+### 4.7 Clientes: cuenta corriente, consentimiento y DNI (F3.1 PR A)
+- **Documento único (RN-CLI-04):** el servidor guarda `documentKey`, el documento sin puntos, guiones ni espacios y en
+  mayúsculas, único en toda `Person` (clientes y proveedores). Un documento repetido da 409 `DOCUMENT_TAKEN`, sin decir
+  de quién es. Control previo de repetidos: `docs/changes/2026-11-f3-1-clientes/precheck.sql` (lo corre Agus).
+- **Cuenta corriente** (`PATCH /people/{id}/customer-account`, A S, permiso `customers.manage`): `creditEnabled`,
+  `creditSuspended`, `debtLimit` (texto decimal ≥ 0 con hasta 2 decimales, o `null`) y `reason` (3 a 255). Al menos un
+  campo de cuenta (400 `NOTHING_TO_UPDATE`; límite mal escrito, 400 `INVALID_DEBT_LIMIT`). Auditado
+  (`customer.account.updated`, con el antes y el después y el motivo; sin cambios, no audita).
+  - **Suspendida (RF-CLI-11):** compra al contado y paga; una venta que deja saldo a cuenta da 409 `CREDIT_SUSPENDED`
+    **al confirmar**, con el cliente bloqueado en la misma transacción. La vista previa no falla: el carrito la pide con
+    `payments: []` mientras no hay cobro, y tiene que mostrar el total; la pantalla sabe que está suspendida por
+    `/commerce/customers` y no ofrece la cuenta corriente. Aplica con la
+    cuenta corriente habilitada; sin ella, la confirmación sigue dando `CREDIT_NOT_ENABLED`. Para "revertir solo un
+    cobro" sigue contando como cuenta corriente (D-47, D-50).
+  - **Límite (RF-CLI-09, CA-CLI-09):** solo con la cuenta corriente habilitada y no suspendida. Si la deuda más lo nuevo
+    a cuenta lo supera, la vista previa devuelve
+    `creditLimitExceeded: true` y la venta se confirma igual. A S reciben además `creditLimit` (`limit`, `currentDebt`,
+    `after`, textos con 2 decimales); **V solo el aviso, sin importes** (RF-CLI-07, 4.3). `creditLimit` llega (A S)
+    cuando el cliente tiene límite y la venta deja saldo, aunque no lo supere; si no, `null`. Supera = mayor estricto.
+    La deuda actual se calcula como `GET /collections` (ventas no anuladas y saldos iniciales, menos cobros no
+    revertidos). El aviso queda fuera del `quoteHash`.
+- **Consentimiento de mensajes (RF-CLI-10):** `messagingConsent` en el alta y `PATCH /people/{id}/consent`
+  (`granted`), con la fecha del servidor en `messagingConsentAt`. Auditado (`customer.consent.granted` o `.revoked`) sin
+  el correo. **Con el envío activo** (`ticketEmailEnabled`) y correo válido, la venta deja el ticket `PENDING` sin la
+  casilla; **con el envío apagado no encola nada** (D-29, D-57 (dudas)).
+- **Búsqueda (RF-CLI-05):** `GET /commerce/customers?q=` busca por nombre o por `documentKey` exacto. Devuelve
+  `creditSuspended`, `messagingConsent` (para que Vender avise que el ticket sale igual) y `documentHint` (los últimos
+  3 caracteres), nunca el documento.
+- **`GET /people?q=`:** el documento se busca **exacto** y normalizado para todos los roles (antes era por contenido);
+  nombre por contenido. A S buscan además por correo y teléfono; **V no**, porque los recibe enmascarados.
+- **Vendedora (`08` 4.2, D-19 (dudas)):**
+  - `POST /people`: solo cliente (`isCustomer: true`, `isSupplier: false`), con nombre, documento, teléfono, correo y
+    `messagingConsent`; sin cuenta corriente.
+  - `GET /people`: nombre, si tiene cuenta corriente y el consentimiento; documento, teléfono y correo **enmascarados**
+    (`documentHint`, `phoneHint`, `emailHint`). Nunca deuda, límite ni saldo.
+  - `PATCH /people/{id}`: cambia correo o teléfono, pero **no los borra** (null o vacío: 403
+    `CONTACT_REMOVAL_FORBIDDEN`, D-142 (dudas)). Cambiar el correo no retira el consentimiento.
 
 ## 5. Integraciones y límites de confianza
 

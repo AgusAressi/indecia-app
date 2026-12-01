@@ -70,7 +70,16 @@ try {
   assert(!(await call('GET', '/accounts', actors.super)).accounts.some(a => a.id === bica.id));
   await call('PATCH', `/accounts/${bica.id}`, actors.super, { active: true, reason, idempotencyKey: key() }, 404);
 
-  await call('POST', '/people', actors.seller, { name: 'Forbidden', isCustomer: true, isSupplier: false }, 403);
+  // F3.1 (`08` 4.2, D-19 (dudas)): la vendedora da de alta solo la ficha básica de un cliente y la recibe enmascarada.
+  await call('POST', '/people', actors.seller, { name: 'Forbidden', isCustomer: false, isSupplier: true }, 403);
+  const sellerCustomer = (await call('POST', '/people', actors.seller, { name: 'ABM seller customer', document: '20.111.333', email: 'seller.customer@example.invalid', isCustomer: true, isSupplier: false, messagingConsent: true }, 201)).person;
+  assert.equal(sellerCustomer.document, null); assert.equal(sellerCustomer.email, null); assert.equal(sellerCustomer.documentHint, '•••333'); assert.equal(sellerCustomer.messagingConsent, true);
+  assert.equal((await db.person.findUniqueOrThrow({ where: { id: BigInt(sellerCustomer.id) } })).documentKey, '20111333');
+  await call('PATCH', `/people/${sellerCustomer.id}/customer-account`, actors.seller, { creditEnabled: true, reason }, 403);
+  const creditAccount = (await call('PATCH', `/people/${sellerCustomer.id}/customer-account`, actors.admin, { creditEnabled: true, debtLimit: '1000', reason })).person;
+  assert.equal(creditAccount.creditEnabled, true); assert.equal(creditAccount.debtLimit, '1000.00'); assert.equal(creditAccount.document, '20.111.333');
+  const taken = await call('POST', '/people', actors.admin, { name: 'ABM duplicate', document: '20111333', isCustomer: true, isSupplier: false }, 409);
+  assert.equal(taken.code, 'DOCUMENT_TAKEN');
   const person = (await call('POST', '/people', actors.admin, { name: 'ABM person', isCustomer: true, isSupplier: true, email: 'abm@example.invalid' }, 201)).person;
   const customer = await db.customer.findUniqueOrThrow({ where: { personId: BigInt(person.id) } });
   const debt = await db.customerOpening.create({ data: { customerId: customer.id, cutoff: new Date(), sourceKey: key(), amount: '25' } });

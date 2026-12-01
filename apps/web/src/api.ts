@@ -194,6 +194,10 @@ export function errorMessage(error: unknown, login = false): string {
     INVALID_LINES: 'Cargá entre 1 y 100 productos contados.',
     STOCK_INCONSISTENT: 'El stock de un producto no cierra entre lotes y faltantes. Avisale a Agus antes de contarlo.',
     INVALID_MONTH: 'Elegí un mes válido.',
+    // F3.1 · Clientes.
+    DOCUMENT_TAKEN: 'Ya hay una persona con ese documento.',
+    INVALID_DEBT_LIMIT: 'Ingresá un límite en pesos, mayor o igual a cero y con hasta dos decimales.',
+    CREDIT_SUSPENDED: 'La cuenta corriente de este cliente está suspendida: puede comprar al contado y pagar lo que debe, pero no sumar deuda.',
     SURCHARGE_NOT_CONFIGURED: 'Esta lista tiene un recargo que aún necesita configuración. Revisalo con administración.',
   };
   if (error instanceof ApiError && error.detail) {

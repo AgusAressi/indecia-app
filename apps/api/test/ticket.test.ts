@@ -111,6 +111,14 @@ test('F1.6: el ticket por email se encola solo si se pidió y hay un correo vál
   assert.equal(ticketEmailStatus(false, true), 'NO_RECIPIENT');
   assert.equal(ticketEmailStatus(false, false), 'NO_RECIPIENT');
 });
+// F3.1 (RF-CLI-10, D-18, D-29, D-57): con el consentimiento, el ticket se encola sin la casilla solo con el envío activo.
+test('F3.1: el consentimiento encola el ticket solo con el envío activo y un correo válido', () => {
+  assert.equal(ticketEmailStatus(true, false, { consent: true, enabled: true }), 'PENDING', 'Encendido: sin la casilla');
+  assert.equal(ticketEmailStatus(true, false, { consent: true, enabled: false }), 'NOT_REQUESTED', 'Apagado: no encola nada');
+  assert.equal(ticketEmailStatus(true, false, { consent: false, enabled: true }), 'NOT_REQUESTED', 'Sin consentimiento');
+  assert.equal(ticketEmailStatus(false, false, { consent: true, enabled: true }), 'NO_RECIPIENT', 'Sin correo válido');
+  assert.equal(ticketEmailStatus(true, true, { consent: false, enabled: true }), 'PENDING', 'El pedido explícito sigue igual');
+});
 test('F1.6 (D-022): el correo se muestra enmascarado para confirmarlo sin revelarlo', () => {
   assert.equal(maskEmail('ana.perez@gmail.com'), 'a•••@gmail.com');
   assert.equal(maskEmail('Ana@Hotmail.com.ar'), 'A•••@hotmail.com.ar');

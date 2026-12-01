@@ -23,3 +23,9 @@ test('explicit survivor wins even when it appears before the excluded duplicate'
   assert.equal(selected[8]!.excluded,false); assert.equal(selected[9]!.selectedSourceId,171187); assert.equal(selected[9]!.excluded,true);
   assert.throws(() => selectApprovedPersonRows(parsed.slice(1)), /Duplicate selection|survivors/);
 });
+
+test('F3.1 (M2): repeatedDocumentGroups cuenta los grupos repetidos después de normalizar, sin el "0" ni los vacíos', async () => {
+  const { repeatedDocumentGroups } = await import('../src/imports/personas.ts');
+  assert.equal(repeatedDocumentGroups(['20.123.456', '20123456', ' 20-123-456 ', '0', '0', '', '-', null, '30-11111111-2', '30111111112', '27999888']), 2);
+  assert.equal(repeatedDocumentGroups(['1', '2', '0', '0']), 0);
+});

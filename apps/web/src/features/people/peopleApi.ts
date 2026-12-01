@@ -1,5 +1,11 @@
 import { ApiError, request } from '../../api';
 
+/**
+ * F3.1 (D-19 (dudas), RN-COM-04): lo que llega depende del rol, y lo decide el servidor.
+ * - Vendedora: `document`, `email` y `phone` en null, con las pistas enmascaradas (`documentHint`, `emailHint`,
+ *   `phoneHint`); nunca la suspensión, el límite ni la fecha del consentimiento.
+ * - Administración y Superadmin: todos los datos, más `creditSuspended`, `debtLimit` y `messagingConsentAt`.
+ */
 export type PersonSummary = {
   id: string;
   name: string;
@@ -9,6 +15,16 @@ export type PersonSummary = {
   active: boolean;
   isCustomer: boolean;
   isSupplier: boolean;
+  creditEnabled?: boolean;
+  messagingConsent?: boolean;
+  documentHint?: string | null;
+  emailHint?: string | null;
+  phoneHint?: string | null;
+  creditSuspended?: boolean;
+  /** Texto con 2 decimales, o null sin límite. */
+  debtLimit?: string | null;
+  /** ISO, fecha del servidor. */
+  messagingConsentAt?: string | null;
 };
 export type PeopleResult = { people: PersonSummary[]; total: number; page: number; pageSize: number };
 export type PeopleQuery = { q: string; page: number; pageSize: number; kind?: 'customer' | 'supplier' };
@@ -19,8 +35,12 @@ export type CreatePersonInput = {
   email: string | null;
   isCustomer: boolean;
   isSupplier: boolean;
+  /** F3.1: solo si es cliente. */
+  messagingConsent?: boolean;
 };
-export type UpdatePersonInput = { email: string | null } | Pick<CreatePersonInput, 'name' | 'document' | 'phone' | 'email'>;
+export type UpdatePersonInput = Partial<Pick<CreatePersonInput, 'name' | 'document' | 'phone' | 'email'>>;
+/** F3.1 (RF-CLI-08/09/11): solo los campos que cambian; `debtLimit` como texto decimal o null. */
+export type CustomerAccountInput = { creditEnabled?: boolean; creditSuspended?: boolean; debtLimit?: string | null; reason: string };
 
 /** El contenedor omite kind para SELLER antes de construir esta consulta. */
 export function listPeople(query: PeopleQuery, signal?: AbortSignal): Promise<PeopleResult> {
@@ -46,4 +66,16 @@ export function setPersonStatus(id: string, active: boolean, reason: string, csr
 export function deletePerson(id: string, reason: string, csrfToken: string): Promise<void> {
   if (!id) throw new ApiError(400);
   return request<void>(`/people/${encodeURIComponent(id)}`, { method: 'DELETE', csrfToken, body: { reason } });
+}
+
+/** F3.1: cuenta corriente (A y S, `customers.manage`). */
+export function updateCustomerAccount(id: string, input: CustomerAccountInput, csrfToken: string): Promise<{ person: PersonSummary }> {
+  if (!id) throw new ApiError(400);
+  return request<{ person: PersonSummary }>(`/people/${encodeURIComponent(id)}/customer-account`, { method: 'PATCH', csrfToken, body: input });
+}
+
+/** F3.1 (RF-CLI-10): consentimiento de mensajes (A, S y V). La fecha la pone el servidor. */
+export function setMessagingConsent(id: string, granted: boolean, csrfToken: string): Promise<{ person: PersonSummary }> {
+  if (!id) throw new ApiError(400);
+  return request<{ person: PersonSummary }>(`/people/${encodeURIComponent(id)}/consent`, { method: 'PATCH', csrfToken, body: { granted } });
 }

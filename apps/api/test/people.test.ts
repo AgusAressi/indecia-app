@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { buildApp } from '../src/app.js';
-import { registerPeople, type PeopleStore, type PeopleActor, type PersonRecord, type ContactPatch } from '../src/people.js';
+import { registerPeople, DocumentTakenError, type PeopleStore, type PeopleActor, type PersonRecord, type ContactPatch, type CustomerAccountPatch } from '../src/people.js';
+import { normalizeDocumentKey } from '../src/imports/document-key.js';
+import { Prisma } from '@prisma/client';
 import type { AuthStore, AuthUser } from '../src/auth/store.js';
 
 const origin = 'https://indecia.test';
@@ -13,17 +15,32 @@ function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
   const actor: PeopleActor = { id: 9n, role: { code: role } };
   const authUser: AuthUser = { ...actor, login: 'fixture', passwordHash: 'not-returned', active: true, mustChangePassword: false };
   const records: PersonRecord[] = [
-    { id: 1n, name: 'Cliente de prueba', document: '12345678', email: null, phone: '123', active: true, customer_person: { id: 1n }, supplier_person: null },
+    { id: 1n, name: 'Cliente de prueba', document: '12.345.678', email: 'cliente.ficticio@gmail.com', phone: '3564 400111', active: true, customer_person: { id: 1n, creditEnabled: true, creditSuspended: true, debtLimit: new Prisma.Decimal('30000'), messagingConsent: true, messagingConsentAt: new Date('2026-11-28T12:00:00Z') }, supplier_person: null },
     { id: 2n, name: 'Proveedor de prueba', document: null, email: 'shared@example.test', phone: null, active: true, customer_person: null, supplier_person: { id: 1n } },
     { id: 3n, name: 'Persona con ambos perfiles', document: null, email: 'shared@example.test', phone: null, active: true, customer_person: { id: 2n }, supplier_person: { id: 2n } },
   ];
   Object.assign(records[0]!, { rawImport: { private: true }, balance: 999, passwordHash: 'private' });
   let mutations = 0;
+  const accountChanges: Array<{ id: bigint; changes: CustomerAccountPatch; reason: string }> = [];
+  // Como el índice único de `Person.documentKey` (RN-CLI-04): otro con el mismo documento normalizado.
+  const taken = (document: string | null | undefined, except?: bigint) => { const key = normalizeDocumentKey(document); if (key && records.some(p => p.id !== except && normalizeDocumentKey(p.document) === key)) throw new DocumentTakenError(); };
   const store: PeopleStore = {
     async create(input, user) {
-      if (user.role.code === 'SELLER') return { kind: 'forbidden' };
-      const row: PersonRecord = { id: 4n, name: input.name, document: input.document ?? null, email: input.email ?? null, phone: input.phone ?? null, active: true, customer_person: input.isCustomer ? { id: 4n } : null, supplier_person: input.isSupplier ? { id: 4n } : null };
+      if (user.role.code === 'SELLER' && (!input.isCustomer || input.isSupplier)) return { kind: 'forbidden' };
+      taken(input.document);
+      const row: PersonRecord = { id: 4n, name: input.name, document: input.document ?? null, email: input.email ?? null, phone: input.phone ?? null, active: true, customer_person: input.isCustomer ? { id: 4n, messagingConsent: input.messagingConsent === true } : null, supplier_person: input.isSupplier ? { id: 4n } : null };
       records.push(row); mutations++; return { kind: 'updated', person: row };
+    },
+    async updateCustomerAccount(id, changes, reason, user) {
+      if (user.role.code === 'SELLER') return { kind: 'forbidden' };
+      const person = records.find(p => p.id === id); if (!person?.customer_person) return { kind: 'not-found' };
+      accountChanges.push({ id, changes, reason }); mutations++;
+      Object.assign(person.customer_person, { ...changes, ...(changes.debtLimit !== undefined ? { debtLimit: changes.debtLimit === null ? null : new Prisma.Decimal(changes.debtLimit) } : {}) });
+      return { kind: 'updated', person };
+    },
+    async setConsent(id, granted) {
+      const person = records.find(p => p.id === id); if (!person?.customer_person) return { kind: 'not-found' };
+      person.customer_person.messagingConsent = granted; mutations++; return { kind: 'updated', person };
     },
     async setActive(id, active) {
       const person = records.find(p => p.id === id); if (!person) return { kind: 'not-found' };
@@ -40,6 +57,7 @@ function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
     async patch(id, changes, user) {
       const row = records.find(p => p.id === id && (user.role.code !== 'SELLER' || p.customer_person));
       if (!row) return null;
+      if (changes.document !== undefined) taken(changes.document, id);
       Object.assign(row, changes); mutations++; return row;
     },
   };
@@ -49,7 +67,7 @@ function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
   const app = buildApp({ checkDatabase: async () => {}, auth: { store: authStore, publicOrigin: origin, secureCookies: true } });
   registerPeople(app, { store, currentUser: () => actor });
   const headers = { origin, cookie: `indecia_session=${token}`, 'x-csrf-token': csrf };
-  return { app, headers, records, mutations: () => mutations };
+  return { app, headers, records, accountChanges, mutations: () => mutations };
 }
 
 test('people endpoints require session and protect mutations with Origin and CSRF', async () => {
@@ -74,7 +92,13 @@ test('seller lists only customer profiles and cannot edit supplier-only people b
     assert.equal((await app.inject({ method: 'PATCH', url: '/people/2', headers, payload: { email: 'supplier@example.test' } })).statusCode, 404);
     const allowed = await app.inject({ method: 'PATCH', url: '/people/1', headers, payload: { email: 'customer@example.test' } });
     assert.equal(allowed.statusCode, 200);
-    assert.equal(allowed.json().person.email, 'customer@example.test');
+    // F3.1 (D-19 (dudas)): la vendedora edita el correo, pero la respuesta se lo devuelve enmascarado.
+    assert.equal(allowed.json().person.email, null); assert.equal(allowed.json().person.emailHint, 'c•••@e•••.test');
+    // F3.1 (Agus, 01/12): la vendedora no borra contactos, ni con null ni con un texto vacío.
+    for (const payload of [{ email: null }, { phone: null }, { email: '' }, { phone: '  ' }]) {
+      const removal = await app.inject({ method: 'PATCH', url: '/people/1', headers, payload });
+      assert.equal(removal.statusCode, 403, JSON.stringify(payload)); assert.equal(removal.json().code, 'CONTACT_REMOVAL_FORBIDDEN');
+    }
   } finally { await app.close(); }
 });
 
@@ -84,7 +108,7 @@ test('admin listing paginates/searches contacts without leaking balances, raw im
     const all = await app.inject({ url: '/people', headers });
     assert.equal(all.json().total, 3);
     assert.equal(all.headers['cache-control'], 'no-store');
-    assert.deepEqual(Object.keys(all.json().people[0]).sort(), ['id', 'name', 'document', 'email', 'phone', 'active', 'isCustomer', 'isSupplier'].sort());
+    assert.deepEqual(Object.keys(all.json().people[0]).sort(), ['id', 'name', 'document', 'email', 'phone', 'active', 'isCustomer', 'isSupplier', 'creditEnabled', 'creditSuspended', 'debtLimit', 'messagingConsent', 'messagingConsentAt'].sort());
     assert.equal(all.body.includes('rawImport'), false); assert.equal(all.body.includes('passwordHash'), false); assert.equal(all.body.includes('balance'), false);
     const page = await app.inject({ url: '/people?page=2&pageSize=1', headers });
     assert.equal(page.json().total, 3); assert.equal(page.json().page, 2); assert.equal(page.json().people.length, 1);
@@ -127,9 +151,11 @@ test('people ABM permits administrators, validates reasons and rejects sellers',
   } finally { await app.close(); }
   const seller = fixture('SELLER');
   try {
-    for (const [method, url, payload] of [ ['POST', '/people', { name: 'No permitido', isCustomer: true, isSupplier: false }], ['PATCH', '/people/1/status', { active: false, reason: 'Intento prohibido' }], ['DELETE', '/people/1', { reason: 'Intento prohibido' }] ] as const) {
+    // F3.1 (`08` 4.2, decisión 2): la vendedora no crea proveedores, ni cambia el estado ni borra.
+    for (const [method, url, payload] of [ ['POST', '/people', { name: 'No permitido', isCustomer: false, isSupplier: true }], ['POST', '/people', { name: 'No permitido', isCustomer: true, isSupplier: true }], ['PATCH', '/people/1/status', { active: false, reason: 'Intento prohibido' }], ['DELETE', '/people/1', { reason: 'Intento prohibido' }] ] as const) {
       assert.equal((await seller.app.inject({ method, url, headers: seller.headers, payload })).statusCode, 403);
     }
+    assert.equal(seller.mutations(), 0);
   } finally { await seller.app.close(); }
 });
 
@@ -169,4 +195,90 @@ test('changedContactFields: ignora lo que no se mandó (undefined) y lo que no c
   const before = { name: 'A', email: null, phone: '1', document: 'X' };
   assert.deepEqual(changedContactFields(before, { name: 'A', email: undefined, phone: '2' }), ['phone']);
   assert.deepEqual(changedContactFields(before, { email: null, document: null }), ['document']);
+});
+
+// ── F3.1 PR A: alta de la vendedora, enmascarado (D-19 (dudas)), cuenta corriente, consentimiento y DNI único ──
+test('F3.1: la vendedora da de alta un cliente básico y en /people recibe documento, correo y teléfono enmascarados, sin cuenta corriente', async () => {
+  const { app, headers } = fixture('SELLER');
+  try {
+    const created = await app.inject({ method: 'POST', url: '/people', headers, payload: { name: 'Cliente nuevo ficticio', document: '30.111.222', email: 'nuevo.ficticio@hotmail.com', phone: '3564 000999', isCustomer: true, isSupplier: false, messagingConsent: true } });
+    assert.equal(created.statusCode, 201);
+    assert.deepEqual(created.json().person, { id: '4', name: 'Cliente nuevo ficticio', active: true, isCustomer: true, isSupplier: false, creditEnabled: false, messagingConsent: true, document: null, email: null, phone: null, documentHint: '•••222', emailHint: 'n•••@hotmail.com', phoneHint: '•••999' });
+    const listed = await app.inject({ url: '/people?q=Cliente%20de%20prueba', headers });
+    const person = listed.json().people[0];
+    assert.deepEqual(person, { id: '1', name: 'Cliente de prueba', active: true, isCustomer: true, isSupplier: false, creditEnabled: true, messagingConsent: true, document: null, email: null, phone: null, documentHint: '•••678', emailHint: 'c•••@gmail.com', phoneHint: '•••111' });
+    // RN-COM-04: ni la suspensión, ni el límite, ni el documento, el correo o el teléfono completos.
+    for (const value of ['12.345.678', '12345678', 'cliente.ficticio', '400111', '30000', 'creditSuspended', 'debtLimit']) assert.equal(listed.body.includes(value), false, value);
+    // El consentimiento sin ser cliente no tiene sentido.
+    assert.equal((await app.inject({ method: 'POST', url: '/people', headers, payload: { name: 'X', isCustomer: false, isSupplier: false, messagingConsent: true } })).statusCode, 403);
+  } finally { await app.close(); }
+});
+
+test('F3.1: administración y Superadmin reciben los datos completos y la cuenta corriente', async () => {
+  for (const role of ['ADMIN', 'SUPERADMIN'] as const) {
+    const { app, headers } = fixture(role);
+    try {
+      const person = (await app.inject({ url: '/people?q=Cliente%20de%20prueba', headers })).json().people[0];
+      assert.deepEqual(person, { id: '1', name: 'Cliente de prueba', active: true, isCustomer: true, isSupplier: false, creditEnabled: true, messagingConsent: true, document: '12.345.678', email: 'cliente.ficticio@gmail.com', phone: '3564 400111', creditSuspended: true, debtLimit: '30000.00', messagingConsentAt: '2026-11-28T12:00:00.000Z' });
+      assert.equal('documentHint' in person, false);
+      assert.equal((await app.inject({ method: 'POST', url: '/people', headers, payload: { name: 'Proveedor ficticio', isCustomer: false, isSupplier: false, messagingConsent: false } })).statusCode, 400);
+    } finally { await app.close(); }
+  }
+});
+
+test('F3.1: cuenta corriente solo para A y S, con motivo, límite decimal o null y cuerpo estricto', async () => {
+  const seller = fixture('SELLER');
+  try {
+    const denied = await seller.app.inject({ method: 'PATCH', url: '/people/1/customer-account', headers: seller.headers, payload: { creditSuspended: false, reason: 'Intento de la vendedora' } });
+    assert.equal(denied.statusCode, 403); assert.equal(seller.mutations(), 0);
+  } finally { await seller.app.close(); }
+  const { app, headers, accountChanges, mutations } = fixture('ADMIN');
+  const patch = (payload: Record<string, unknown>, id = '1') => app.inject({ method: 'PATCH', url: `/people/${id}/customer-account`, headers, payload });
+  try {
+    for (const payload of [
+      { creditSuspended: true }, { creditSuspended: true, reason: 'no' }, { creditSuspended: true, reason: 'x'.repeat(256) },
+      { reason: 'Sin cambios pedidos' }, { creditSuspended: 'true', reason: 'Motivo ficticio' }, { debtLimit: 30000, reason: 'Motivo ficticio' },
+      { debtLimit: '-1', reason: 'Motivo ficticio' }, { debtLimit: '1.234', reason: 'Motivo ficticio' }, { debtLimit: '1e5', reason: 'Motivo ficticio' },
+      { debtLimit: ' 100', reason: 'Motivo ficticio' }, { debtLimit: '', reason: 'Motivo ficticio' }, { creditEnabled: true, reason: 'Motivo ficticio', messagingConsent: true },
+    ]) assert.equal((await patch(payload)).statusCode, 400, JSON.stringify(payload));
+    assert.equal(mutations(), 0);
+    const limited = await patch({ debtLimit: '30000.5', creditSuspended: false, reason: '  Límite acordado  ' });
+    assert.equal(limited.statusCode, 200, limited.body); assert.equal(limited.json().person.debtLimit, '30000.50'); assert.equal(limited.json().person.creditSuspended, false);
+    assert.equal(limited.headers['cache-control'], 'no-store');
+    assert.deepEqual(accountChanges.at(-1), { id: 1n, changes: { debtLimit: '30000.5', creditSuspended: false }, reason: 'Límite acordado' });
+    const unlimited = await patch({ debtLimit: null, reason: 'Sin límite' }); assert.equal(unlimited.statusCode, 200, unlimited.body); assert.equal(unlimited.json().person.debtLimit, null);
+    assert.equal((await patch({ debtLimit: '0', reason: 'Límite cero' })).statusCode, 200);
+    assert.equal((await patch({ creditEnabled: true, reason: 'Proveedor sin cuenta' }, '2')).statusCode, 404);
+  } finally { await app.close(); }
+});
+
+test('F3.1: consentimiento de mensajes para A, S y V, con un booleano de verdad', async () => {
+  const { app, headers } = fixture('SELLER');
+  try {
+    const revoked = await app.inject({ method: 'PATCH', url: '/people/1/consent', headers, payload: { granted: false } });
+    assert.equal(revoked.statusCode, 200); assert.equal(revoked.json().person.messagingConsent, false); assert.equal(revoked.json().person.email, null);
+    for (const payload of [{ granted: 'true' }, {}, { granted: true, email: 'x@example.test' }]) assert.equal((await app.inject({ method: 'PATCH', url: '/people/1/consent', headers, payload })).statusCode, 400);
+    assert.equal((await app.inject({ method: 'PATCH', url: '/people/2/consent', headers, payload: { granted: true } })).statusCode, 404);
+  } finally { await app.close(); }
+});
+
+test('F3.1 (RN-CLI-04): DNI repetido con y sin puntos, al crear y al editar, da 409 DOCUMENT_TAKEN sin decir de quién es', async () => {
+  for (const role of ['ADMIN', 'SELLER'] as const) {
+    const { app, headers } = fixture(role);
+    try {
+      for (const document of ['12345678', '12.345.678', ' 12-345-678 ']) {
+        const response = await app.inject({ method: 'POST', url: '/people', headers, payload: { name: 'Otro ficticio', document, isCustomer: true, isSupplier: false } });
+        assert.equal(response.statusCode, 409, document);
+        assert.deepEqual(response.json(), { code: 'DOCUMENT_TAKEN', message: 'Ya hay una persona con ese documento.' });
+      }
+      // Un documento que normalizado queda vacío no choca con nada.
+      assert.equal((await app.inject({ method: 'POST', url: '/people', headers, payload: { name: 'Sin documento útil', document: '--', isCustomer: true, isSupplier: false } })).statusCode, 201);
+    } finally { await app.close(); }
+  }
+  const { app, headers } = fixture('ADMIN');
+  try {
+    const edited = await app.inject({ method: 'PATCH', url: '/people/3', headers, payload: { document: '12.345.678' } });
+    assert.equal(edited.statusCode, 409); assert.equal(edited.json().code, 'DOCUMENT_TAKEN'); assert.equal(edited.body.includes('Cliente de prueba'), false);
+    assert.equal((await app.inject({ method: 'PATCH', url: '/people/1', headers, payload: { document: '12345678' } })).statusCode, 200, 'El propio documento no choca');
+  } finally { await app.close(); }
 });

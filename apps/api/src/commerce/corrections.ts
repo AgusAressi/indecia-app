@@ -99,6 +99,8 @@ export async function reversePayment(db:PrismaClient,value:string,input:Correcti
   if(before.reversedAt)fail('PAYMENT_ALREADY_REVERSED','El cobro ya está revertido.');
   // M-13 (D-6, P-1): solo se revierte aparte el cobro de un cliente con cuenta corriente. El de un consumidor final o de un
   // cliente sin cuenta corriente dejaría una venta de contado con saldo: se corrige anulando la venta.
+  // F3.1 (decisión 6 de Agus, D-47, D-50): se mira solo `creditEnabled`, no `creditSuspended`. Una cuenta suspendida sigue
+  // siendo cuenta corriente: revertir un cobro corrige un error, no es deuda nueva (RF-CLI-11), así que se permite.
   const credit=before.customerId===null?null:await tx.customer.findUnique({where:{id:before.customerId},select:{creditEnabled:true}});
   if(!credit?.creditEnabled)fail('CONSUMER_PAYMENT_NEEDS_CANCEL',before.customerId===null?'Este cobro es de un consumidor final: anulá la venta, que revierte el cobro en el mismo paso.':'Este cobro es de un cliente sin cuenta corriente: anulá la venta, que revierte el cobro en el mismo paso.');
   // D-51: una venta con descuento por medio de pago (D-5) no puede quedar a cuenta corriente con el precio de efectivo.

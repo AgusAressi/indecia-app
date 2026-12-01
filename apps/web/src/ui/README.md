@@ -17,8 +17,9 @@ Para otra pantalla, crear primero su API y hooks en `src/features/`, y adaptar s
 datos a los componentes visuales. Los filtros y la paginación del servidor se
 resuelven en el contenedor; nunca ordenar una página aislada con `sortRows`.
 
-Personas omite `kind` para SELLER y sus mutaciones solo envían `{ email }` al editar
-con ese rol. Los callbacks de éxito conservan los mensajes existentes y recargan
+Personas omite `kind` para SELLER. Con ese rol (F3.1) el alta es solo de un cliente, y al editar
+manda solo el teléfono o el correo que se escribieron (vacío = no cambiar), porque no recibe los actuales.
+Las reglas de qué campos lleva el formulario están en `features/people/customers.ts`. Los callbacks de éxito conservan los mensajes existentes y recargan
 la lectura. Los hooks exponen `clearError()` para limpiar errores al abrir o
 cancelar operaciones sin mezclar el estado visual con la capa de red.
 
