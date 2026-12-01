@@ -1,5 +1,5 @@
 import { Alert, Button, Checkbox, TextInput } from '../../ui';
-import { accountChanges, CONSENT_LABEL, consentDate, parseDebtLimit, validReason, type AccountFormValues } from './customers';
+import { accountChanges, ANONYMIZE_SUPPLIER_NOTE, CONSENT_LABEL, consentDate, parseDebtLimit, validReason, type AccountFormValues, type AnonymizeOffer } from './customers';
 import type { PersonSummary } from './peopleApi';
 
 /**
@@ -44,5 +44,22 @@ export function CustomerAccountSection({ person, values, onChange, onSubmit, sav
       </fieldset>
     </form>
     {error && <Alert tone="danger" blocking>{error}</Alert>}
+  </section>;
+}
+
+/**
+ * F3.1 PR B (`06` 4.8): "Anonimizar cliente", solo A y S (la pantalla pasa `offer` de `anonymizeOffer`; la API igual da
+ * 403 a la vendedora). El botón no anonimiza: abre la confirmación, que avisa que no se puede deshacer y pide el motivo.
+ */
+export function AnonymizeSection({ offer, saving, onAnonymize }: { offer: AnonymizeOffer; saving: boolean; onAnonymize: () => void }) {
+  if (offer === 'hidden') return null;
+  return <section className="people-section" aria-labelledby="person-anonymize-title">
+    <h3 id="person-anonymize-title">Anonimizar cliente</h3>
+    {offer === 'supplier'
+      ? <Alert tone="info" blocking={false}>{ANONYMIZE_SUPPLIER_NOTE}</Alert>
+      : <>
+        <p className="people-section-help">Para un pedido del titular de borrar sus datos. Se borran sus datos personales y se conservan sus ventas y cobros. No se puede deshacer.</p>
+        <div className="people-section-actions"><Button variant="danger" disabled={saving} onClick={onAnonymize}>Anonimizar cliente…</Button></div>
+      </>}
   </section>;
 }

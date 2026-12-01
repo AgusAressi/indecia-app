@@ -1,6 +1,6 @@
 import { IdCard, Mail, Phone, Tags, Type } from 'lucide-react';
 import { Badge, BadgeCell, EmailCell, PhoneCell, TextCell, type ColumnDef } from '../../ui';
-import { creditStatus } from './customers';
+import { creditStatus, isAnonymized } from './customers';
 import type { PersonSummary } from './peopleApi';
 
 export type PersonColumnKey = 'name' | 'profile' | 'document' | 'phone' | 'email';
@@ -12,7 +12,7 @@ export type PersonColumnKey = 'name' | 'profile' | 'document' | 'phone' | 'email
  */
 export function peopleColumns(seller: boolean): ColumnDef<PersonSummary, PersonColumnKey>[] {
   return [
-    { key: 'name', header: 'Nombre', icon: Type, width: '220px', cell: person => <span className="flex min-w-0 items-center gap-2"><TextCell value={person.name} />{!person.active && <span className="shrink-0"><Badge color="gray">Inactivo</Badge></span>}</span> },
+    { key: 'name', header: 'Nombre', icon: Type, width: '220px', cell: person => <span className="flex min-w-0 items-center gap-2"><TextCell value={person.name} />{!person.active && <span className="shrink-0"><Badge color="gray">Inactivo</Badge></span>}{isAnonymized(person) && <span className="shrink-0"><Badge color="gray">Anonimizado</Badge></span>}</span> },
     { key: 'profile', header: 'Perfil', icon: Tags, width: '220px', cell: person => {
       const credit = creditStatus(person);
       return <BadgeCell badges={[

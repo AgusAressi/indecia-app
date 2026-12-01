@@ -108,6 +108,13 @@ export async function reversePayment(db:PrismaClient,value:string,input:Correcti
   const paidCollectibles=before.paymentAllocation_receipt.map(a=>a.collectibleId);
   if(paidCollectibles.length&&await tx.priceAdjustment.count({where:{line:{sale:{collectible_sale:{id:{in:paidCollectibles}}}},ruleSnapshot:{path:'$.source',equals:'CASH_POLICY'}}}))fail('PAYMENT_METHOD_DISCOUNT_NEEDS_CANCEL','Este cobro pagó una venta con descuento por medio de pago: anulá la venta, que revierte el cobro en el mismo paso.');
   const shift=await lockForReversal(tx,[before],input.shiftId);
+  // F3.1 PR B (`06` 4.8, decisión 5): a un cliente anonimizado no le cambia la cuenta corriente. Person → Customer se
+  // bloquean después del turno y antes del cobro y los cobrables, el mismo orden que el cobro (postPayment) y la
+  // anonimización (Person → Customer → Collectible), así no hay abrazo mortal y no se cuela una reversión mientras se anonimiza.
+  const owner=await tx.customer.findUniqueOrThrow({where:{id:before.customerId!},select:{personId:true}});
+  await tx.$queryRaw`SELECT id FROM Person WHERE id=${owner.personId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM Customer WHERE id=${before.customerId!} FOR UPDATE`;
+  if((await tx.person.findUniqueOrThrow({where:{id:owner.personId},select:{anonymizedAt:true}})).anonymizedAt)fail('PERSON_ANONYMIZED','Este cliente fue anonimizado: su cuenta corriente ya no cambia, así que el cobro no se revierte.');
   await tx.$queryRaw`SELECT id FROM PaymentReceipt WHERE id=${receiptId} FOR UPDATE`;
   const receipt=await tx.paymentReceipt.findUniqueOrThrow({where:{id:receiptId}});
   if(receipt.reversedAt)fail('PAYMENT_ALREADY_REVERSED','El cobro ya está revertido.');

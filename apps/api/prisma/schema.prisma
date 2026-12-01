@@ -91,6 +91,8 @@ model User {
 
 model Person {
   deletedAt DateTime? @db.DateTime(6)
+  /// F3.1 PR B (`06` 4.8): cuándo se anonimizó. Irreversible; la persona ya no se edita ni se reactiva.
+  anonymizedAt DateTime? @db.DateTime(6)
   tradeName String? @db.VarChar(191)
   address String? @db.VarChar(500)
   locality String? @db.VarChar(191)

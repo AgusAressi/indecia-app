@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { buildApp } from '../src/app.js';
-import { registerPeople, DocumentTakenError, type PeopleStore, type PeopleActor, type PersonRecord, type ContactPatch, type CustomerAccountPatch } from '../src/people.js';
+import { registerPeople, DocumentTakenError, PersonAnonymizedError, type PeopleStore, type PeopleActor, type PersonRecord, type ContactPatch, type CustomerAccountPatch } from '../src/people.js';
 import { normalizeDocumentKey } from '../src/imports/document-key.js';
+import { isGenericCustomerName } from '../src/customers/anonymize.js';
 import { Prisma } from '@prisma/client';
 import type { AuthStore, AuthUser } from '../src/auth/store.js';
 
@@ -22,6 +23,9 @@ function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
   Object.assign(records[0]!, { rawImport: { private: true }, balance: 999, passwordHash: 'private' });
   let mutations = 0;
   const accountChanges: Array<{ id: bigint; changes: CustomerAccountPatch; reason: string }> = [];
+  const anonymizations: Array<{ id: bigint; reason: string }> = [];
+  // F3.1 PR B: como el store real, una persona anonimizada no se modifica (409 PERSON_ANONYMIZED en la ruta).
+  const editable = (person: PersonRecord | undefined) => { if (person?.anonymizedAt) throw new PersonAnonymizedError(); return person; };
   // Como el índice único de `Person.documentKey` (RN-CLI-04): otro con el mismo documento normalizado.
   const taken = (document: string | null | undefined, except?: bigint) => { const key = normalizeDocumentKey(document); if (key && records.some(p => p.id !== except && normalizeDocumentKey(p.document) === key)) throw new DocumentTakenError(); };
   const store: PeopleStore = {
@@ -33,29 +37,38 @@ function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
     },
     async updateCustomerAccount(id, changes, reason, user) {
       if (user.role.code === 'SELLER') return { kind: 'forbidden' };
-      const person = records.find(p => p.id === id); if (!person?.customer_person) return { kind: 'not-found' };
+      const person = editable(records.find(p => p.id === id)); if (!person?.customer_person) return { kind: 'not-found' };
       accountChanges.push({ id, changes, reason }); mutations++;
       Object.assign(person.customer_person, { ...changes, ...(changes.debtLimit !== undefined ? { debtLimit: changes.debtLimit === null ? null : new Prisma.Decimal(changes.debtLimit) } : {}) });
       return { kind: 'updated', person };
     },
     async setConsent(id, granted) {
-      const person = records.find(p => p.id === id); if (!person?.customer_person) return { kind: 'not-found' };
+      const person = editable(records.find(p => p.id === id)); if (!person?.customer_person) return { kind: 'not-found' };
       person.customer_person.messagingConsent = granted; mutations++; return { kind: 'updated', person };
     },
     async setActive(id, active) {
-      const person = records.find(p => p.id === id); if (!person) return { kind: 'not-found' };
+      const person = editable(records.find(p => p.id === id)); if (!person) return { kind: 'not-found' };
       person.active = active; mutations++; return { kind: 'updated', person };
     },
     async remove(id) {
-      const person = records.find(p => p.id === id); if (!person) return { kind: 'not-found' };
+      const person = editable(records.find(p => p.id === id)); if (!person) return { kind: 'not-found' };
       records.splice(records.indexOf(person), 1); mutations++; return { kind: 'updated', person };
     },
     async list(query, user) {
       const visible = records.filter(p => (user.role.code !== 'SELLER' || p.customer_person) && (query.kind !== 'customer' || p.customer_person) && (query.kind !== 'supplier' || p.supplier_person) && (!query.q || [p.name, p.document, p.email, p.phone].some(v => v?.toLowerCase().includes(query.q!.toLowerCase()))));
       return { total: visible.length, people: visible.slice((query.page - 1) * query.pageSize, query.page * query.pageSize) };
     },
+    async anonymize(id, reason, user) {
+      if (user.role.code === 'SELLER') return { kind: 'forbidden' };
+      const person = records.find(p => p.id === id); if (!person?.customer_person) return { kind: 'not-found' };
+      if (person.anonymizedAt) return { kind: 'anonymized', alreadyAnonymized: true, person };
+      if (person.supplier_person) return { kind: 'rejected', code: 'PERSON_IS_SUPPLIER' };
+      anonymizations.push({ id, reason }); mutations++;
+      Object.assign(person, { name: `Cliente anonimizado #${id}`, document: null, email: null, phone: null, anonymizedAt: new Date() });
+      return { kind: 'anonymized', alreadyAnonymized: false, person };
+    },
     async patch(id, changes, user) {
-      const row = records.find(p => p.id === id && (user.role.code !== 'SELLER' || p.customer_person));
+      const row = editable(records.find(p => p.id === id && (user.role.code !== 'SELLER' || p.customer_person)));
       if (!row) return null;
       if (changes.document !== undefined) taken(changes.document, id);
       Object.assign(row, changes); mutations++; return row;
@@ -67,7 +80,7 @@ function fixture(role: 'SUPERADMIN' | 'ADMIN' | 'SELLER') {
   const app = buildApp({ checkDatabase: async () => {}, auth: { store: authStore, publicOrigin: origin, secureCookies: true } });
   registerPeople(app, { store, currentUser: () => actor });
   const headers = { origin, cookie: `indecia_session=${token}`, 'x-csrf-token': csrf };
-  return { app, headers, records, accountChanges, mutations: () => mutations };
+  return { app, headers, records, accountChanges, anonymizations, mutations: () => mutations };
 }
 
 test('people endpoints require session and protect mutations with Origin and CSRF', async () => {
@@ -108,7 +121,7 @@ test('admin listing paginates/searches contacts without leaking balances, raw im
     const all = await app.inject({ url: '/people', headers });
     assert.equal(all.json().total, 3);
     assert.equal(all.headers['cache-control'], 'no-store');
-    assert.deepEqual(Object.keys(all.json().people[0]).sort(), ['id', 'name', 'document', 'email', 'phone', 'active', 'isCustomer', 'isSupplier', 'creditEnabled', 'creditSuspended', 'debtLimit', 'messagingConsent', 'messagingConsentAt'].sort());
+    assert.deepEqual(Object.keys(all.json().people[0]).sort(), ['id', 'name', 'document', 'email', 'phone', 'active', 'anonymized', 'isCustomer', 'isSupplier', 'creditEnabled', 'creditSuspended', 'debtLimit', 'messagingConsent', 'messagingConsentAt'].sort());
     assert.equal(all.body.includes('rawImport'), false); assert.equal(all.body.includes('passwordHash'), false); assert.equal(all.body.includes('balance'), false);
     const page = await app.inject({ url: '/people?page=2&pageSize=1', headers });
     assert.equal(page.json().total, 3); assert.equal(page.json().page, 2); assert.equal(page.json().people.length, 1);
@@ -203,10 +216,10 @@ test('F3.1: la vendedora da de alta un cliente básico y en /people recibe docum
   try {
     const created = await app.inject({ method: 'POST', url: '/people', headers, payload: { name: 'Cliente nuevo ficticio', document: '30.111.222', email: 'nuevo.ficticio@hotmail.com', phone: '3564 000999', isCustomer: true, isSupplier: false, messagingConsent: true } });
     assert.equal(created.statusCode, 201);
-    assert.deepEqual(created.json().person, { id: '4', name: 'Cliente nuevo ficticio', active: true, isCustomer: true, isSupplier: false, creditEnabled: false, messagingConsent: true, document: null, email: null, phone: null, documentHint: '•••222', emailHint: 'n•••@hotmail.com', phoneHint: '•••999' });
+    assert.deepEqual(created.json().person, { id: '4', name: 'Cliente nuevo ficticio', active: true, anonymized: false, isCustomer: true, isSupplier: false, creditEnabled: false, messagingConsent: true, document: null, email: null, phone: null, documentHint: '•••222', emailHint: 'n•••@hotmail.com', phoneHint: '•••999' });
     const listed = await app.inject({ url: '/people?q=Cliente%20de%20prueba', headers });
     const person = listed.json().people[0];
-    assert.deepEqual(person, { id: '1', name: 'Cliente de prueba', active: true, isCustomer: true, isSupplier: false, creditEnabled: true, messagingConsent: true, document: null, email: null, phone: null, documentHint: '•••678', emailHint: 'c•••@gmail.com', phoneHint: '•••111' });
+    assert.deepEqual(person, { id: '1', name: 'Cliente de prueba', active: true, anonymized: false, isCustomer: true, isSupplier: false, creditEnabled: true, messagingConsent: true, document: null, email: null, phone: null, documentHint: '•••678', emailHint: 'c•••@gmail.com', phoneHint: '•••111' });
     // RN-COM-04: ni la suspensión, ni el límite, ni el documento, el correo o el teléfono completos.
     for (const value of ['12.345.678', '12345678', 'cliente.ficticio', '400111', '30000', 'creditSuspended', 'debtLimit']) assert.equal(listed.body.includes(value), false, value);
     // El consentimiento sin ser cliente no tiene sentido.
@@ -219,7 +232,7 @@ test('F3.1: administración y Superadmin reciben los datos completos y la cuenta
     const { app, headers } = fixture(role);
     try {
       const person = (await app.inject({ url: '/people?q=Cliente%20de%20prueba', headers })).json().people[0];
-      assert.deepEqual(person, { id: '1', name: 'Cliente de prueba', active: true, isCustomer: true, isSupplier: false, creditEnabled: true, messagingConsent: true, document: '12.345.678', email: 'cliente.ficticio@gmail.com', phone: '3564 400111', creditSuspended: true, debtLimit: '30000.00', messagingConsentAt: '2026-11-28T12:00:00.000Z' });
+      assert.deepEqual(person, { id: '1', name: 'Cliente de prueba', active: true, anonymized: false, isCustomer: true, isSupplier: false, creditEnabled: true, messagingConsent: true, document: '12.345.678', email: 'cliente.ficticio@gmail.com', phone: '3564 400111', creditSuspended: true, debtLimit: '30000.00', messagingConsentAt: '2026-11-28T12:00:00.000Z' });
       assert.equal('documentHint' in person, false);
       assert.equal((await app.inject({ method: 'POST', url: '/people', headers, payload: { name: 'Proveedor ficticio', isCustomer: false, isSupplier: false, messagingConsent: false } })).statusCode, 400);
     } finally { await app.close(); }
@@ -281,4 +294,73 @@ test('F3.1 (RN-CLI-04): DNI repetido con y sin puntos, al crear y al editar, da 
     assert.equal(edited.statusCode, 409); assert.equal(edited.json().code, 'DOCUMENT_TAKEN'); assert.equal(edited.body.includes('Cliente de prueba'), false);
     assert.equal((await app.inject({ method: 'PATCH', url: '/people/1', headers, payload: { document: '12345678' } })).statusCode, 200, 'El propio documento no choca');
   } finally { await app.close(); }
+});
+
+// ── F3.1 PR B (`06` 4.8): anonimización ──
+test('F3.1 PR B: la vendedora no anonimiza (403 del permiso customers.manage) y el cuerpo es estricto', async () => {
+  const seller = fixture('SELLER');
+  try {
+    const denied = await seller.app.inject({ method: 'POST', url: '/people/1/anonymize', headers: seller.headers, payload: { reason: 'Pedido de baja ficticio' } });
+    assert.equal(denied.statusCode, 403); assert.equal(seller.mutations(), 0); assert.equal(seller.anonymizations.length, 0);
+  } finally { await seller.app.close(); }
+  const { app, headers, mutations } = fixture('ADMIN');
+  try {
+    const post = (payload: unknown, id = '1') => app.inject({ method: 'POST', url: `/people/${id}/anonymize`, headers, payload: payload as Record<string, unknown> });
+    for (const payload of [{}, { reason: 'no' }, { reason: '   ab   ' }, { reason: 'x'.repeat(256) }, { reason: 12345 }, { reason: null }, { reason: 'Pedido ficticio', force: true }, []]) {
+      assert.equal((await post(payload)).statusCode, 400, JSON.stringify(payload));
+    }
+    for (const id of ['0', 'abc', '18446744073709551616']) assert.equal((await post({ reason: 'Pedido ficticio' }, id)).statusCode, 400, id);
+    assert.equal(mutations(), 0);
+  } finally { await app.close(); }
+});
+
+test('F3.1 PR B: A y S anonimizan con motivo recortado; repetir responde alreadyAnonymized; después todo da 409 PERSON_ANONYMIZED', async () => {
+  for (const role of ['ADMIN', 'SUPERADMIN'] as const) {
+    const { app, headers, anonymizations, mutations } = fixture(role);
+    try {
+      const post = (id = '1') => app.inject({ method: 'POST', url: `/people/${id}/anonymize`, headers, payload: { reason: '  Pedido de baja ficticio  ' } });
+      const done = await post();
+      assert.equal(done.statusCode, 200, done.body); assert.equal(done.headers['cache-control'], 'no-store');
+      assert.equal(done.json().alreadyAnonymized, false);
+      assert.equal(done.json().person.anonymized, true); assert.equal(done.json().person.name, 'Cliente anonimizado #1');
+      assert.equal(done.json().person.document, null); assert.equal(done.json().person.email, null);
+      assert.deepEqual(anonymizations, [{ id: 1n, reason: 'Pedido de baja ficticio' }]);
+      const again = await post();
+      assert.equal(again.statusCode, 200); assert.equal(again.json().alreadyAnonymized, true); assert.equal(mutations(), 1);
+      for (const [method, url, payload] of [
+        ['PATCH', '/people/1', { name: 'Otro nombre ficticio' }], ['PATCH', '/people/1/status', { active: false, reason: 'Baja ficticia' }],
+        ['PATCH', '/people/1/customer-account', { creditEnabled: true, reason: 'Cuenta ficticia' }], ['PATCH', '/people/1/consent', { granted: true }],
+        ['DELETE', '/people/1', { reason: 'Borrado ficticio' }],
+      ] as const) {
+        const response = await app.inject({ method, url, headers, payload });
+        assert.equal(response.statusCode, 409, url); assert.equal(response.json().code, 'PERSON_ANONYMIZED', url);
+      }
+      assert.equal(mutations(), 1);
+      const listed = (await app.inject({ url: '/people', headers })).json().people;
+      assert.deepEqual(listed.map((p: { id: string; anonymized: boolean }) => [p.id, p.anonymized]), [['1', true], ['2', false], ['3', false]]);
+      // Proveedor (también cliente): 409; solo proveedor o inexistente: 404.
+      const supplier = await post('3');
+      assert.equal(supplier.statusCode, 409); assert.equal(supplier.json().code, 'PERSON_IS_SUPPLIER');
+      assert.equal((await post('2')).statusCode, 404); assert.equal((await post('99')).statusCode, 404);
+    } finally { await app.close(); }
+  }
+});
+
+test('F3.1 PR B: la vendedora recibe `anonymized` en /people y 409 al editar o cambiar el consentimiento de una anonimizada', async () => {
+  const { app, headers, records } = fixture('SELLER');
+  try {
+    const before = (await app.inject({ url: '/people', headers })).json().people;
+    assert.deepEqual(before.map((p: { id: string; anonymized: boolean }) => [p.id, p.anonymized]), [['1', false], ['3', false]]);
+    records[0]!.anonymizedAt = new Date();
+    assert.equal((await app.inject({ url: '/people', headers })).json().people[0].anonymized, true);
+    for (const [url, payload] of [['/people/1', { email: 'otro@example.test' }], ['/people/1/consent', { granted: false }]] as const) {
+      const response = await app.inject({ method: 'PATCH', url, headers, payload });
+      assert.equal(response.statusCode, 409, url); assert.equal(response.json().code, 'PERSON_ANONYMIZED');
+    }
+  } finally { await app.close(); }
+});
+
+test('D-143: el "Consumidor final" de Loguisoft se reconoce sin tildes, mayúsculas, signos ni espacios de más', () => {
+  for (const name of ['Consumidor final', 'CONSUMIDOR FINAL', ' consumidor  final. ', 'Consumidor-Final', 'Consumidor final 2']) assert.equal(isGenericCustomerName(name), true, name);
+  for (const name of ['Consumidor final Pérez', 'Final consumidor', 'Consumidora final', 'Lucía Demo']) assert.equal(isGenericCustomerName(name), false, name);
 });

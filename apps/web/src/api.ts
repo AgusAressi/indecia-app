@@ -198,6 +198,7 @@ export function errorMessage(error: unknown, login = false): string {
     DOCUMENT_TAKEN: 'Ya hay una persona con ese documento.',
     INVALID_DEBT_LIMIT: 'Ingresá un límite en pesos, mayor o igual a cero y con hasta dos decimales.',
     CREDIT_SUSPENDED: 'La cuenta corriente de este cliente está suspendida: puede comprar al contado y pagar lo que debe, pero no sumar deuda.',
+    PERSON_ANONYMIZED: 'Este cliente está anonimizado: ya no se puede usar en una venta o un cobro ni cambiar su ficha. Actualizá la pantalla y, si estás vendiendo, elegí otro cliente o vendé sin cliente.',
     SURCHARGE_NOT_CONFIGURED: 'Esta lista tiene un recargo que aún necesita configuración. Revisalo con administración.',
   };
   if (error instanceof ApiError && error.detail) {

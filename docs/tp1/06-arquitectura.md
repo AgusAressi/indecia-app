@@ -1,6 +1,8 @@
 # 06 · Arquitectura y componentes
 
-> Estado: **v1.8 completo** · Responsable: Mati (D-011) · Versión: v1.8 (2026-11-28)
+> Estado: **v1.9 completo** · Responsable: Mati (D-011) · Versión: v1.9 (2026-12-01)
+> Cambios v1.8 → v1.9 (01/12/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 suma la anonimización de clientes de F3.1 PR B (4.8; `08` 2.2, CP-SEG-12 y 13, D-32).
+>
 > Cambios v1.7 → v1.8 (28/11/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 suma los clientes de F3.1 PR A (4.7): cuenta corriente con suspensión y límite que avisa sin bloquear (RF-CLI-08, 09 y 11), consentimiento de mensajes (RF-CLI-10), DNI único normalizado (RN-CLI-04), búsqueda por DNI desde la venta (RF-CLI-05), alta básica de la vendedora (`08` 4.2) y lo que ve la vendedora en `/people` (D-19 (dudas)). Permiso nuevo `customers.manage` (A S).
 > Cambios v1.6 → v1.7 (13/11/2026, TP2, editado por la IA de Agus con el ok de Agus; decidido con Mati, D-027): 2.2, el respaldo diario corre con una tarea programada de Windows, con recuperación al arrancar por la opción de ejecutar lo antes posible si se omitió el inicio, en lugar del programador dentro de Node; respondida la pregunta de si la PC servidor queda prendida de noche (sí). Quedan sin cambiar, para que los revise Mati: la tabla de 2 ("Usuarios de Tailscale: dueña, vendedora y Agus"; D-027 deja un solo usuario) y el presupuesto de 2.1 (3 usuarios).
 > Cambios v1.5 → v1.6 (10/11/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 suma el ticket por email solo a pedido (RF-CLI-10, F1.6), porque el envío a todo cliente con email era una decisión del prototipo que el TP1 cambió. `sendTicketEmail` opcional en `POST /sales` (no en la vista previa, fuera del `quoteHash`, dentro de la idempotencia); `ticketEmailEnabled` en `GET /commerce/options`, porque el envío está apagado hasta configurarlo (D-29 (dudas)); `emailHint` (correo enmascarado, nunca el correo) en `GET /commerce/customers` (D-022); estados del ticket por email (4.6); rutas `GET /sales/{id}/ticket` y `POST /sales/{id}/ticket/email` en la tabla 4.2. El consentimiento para mensajes va en F3.1.
@@ -319,6 +321,7 @@ Rol: **A** = Administrador (dueña) · **S** = Superadmin (Agus) · **V** = Vend
 | Clientes | Alta de cliente | `POST /people` | A S V (V: solo la ficha básica de un cliente) | — | `messagingConsent` opcional; documento único (409 `DOCUMENT_TAKEN`) (4.7) |
 | Clientes | Cuenta corriente: habilitar, suspender, límite | `PATCH /people/{id}/customer-account` | A S | — | Con `reason`, auditado con el antes y el después (4.7) |
 | Clientes | Consentimiento de mensajes | `PATCH /people/{id}/consent` | A S V | — | Fecha del servidor; auditado sin el correo (4.7) |
+| Clientes | Anonimizar un cliente | `POST /people/{id}/anonymize` | A S | — | Con `reason`; rechaza con deuda o saldo a favor; irreversible; auditado (4.8) |
 | Ventas | Clientes para la venta | `GET /commerce/customers?q=` | A S V | — | Hasta 50 activos, por nombre o por documento (4.7). Cada uno con `emailHint`, el correo **enmascarado** o `null` si no tiene uno válido: el dominio entero solo si es de un proveedor masivo (`a•••@gmail.com`); uno propio o de trabajo también se enmascara (`a•••@e•••.com.ar`); **nunca el correo** (F1.6, D-022) |
 | Ventas | Opciones de cobro | `GET /commerce/options` | A S V | — | Cuentas y medios habilitados, y `ticketEmailEnabled`: si el envío por email está activo (D-29 (dudas)) |
 | Clientes | Preferencias del cliente | `GET /clientes/{id}/preferencias` | A S V | — | Etiquetas, habituales, aptos; **sin importes** para V (RF-CLI-07) |
@@ -474,6 +477,31 @@ Respuesta (resumida):
     (`documentHint`, `phoneHint`, `emailHint`). Nunca deuda, límite ni saldo.
   - `PATCH /people/{id}`: cambia correo o teléfono, pero **no los borra** (null o vacío: 403
     `CONTACT_REMOVAL_FORBIDDEN`, D-142 (dudas)). Cambiar el correo no retira el consentimiento.
+
+### 4.8 Clientes: anonimización (F3.1 PR B)
+- **`POST /people/{id}/anonymize`** (A S, permiso `customers.manage`; V: 403), con `reason` (3 a 255). Solo para una
+  persona que es cliente. Una sola transacción, con el cliente bloqueado como en la venta (`08` 2.2, CP-SEG-12).
+- **Rechazos (nada cambia):** 409 `CUSTOMER_HAS_DEBT` con deuda en cuenta corriente (CP-SEG-13, misma deuda que
+  `GET /collections`); 409 `CUSTOMER_HAS_CREDIT` con saldo a favor (algún comprobante con más cobrado que su importe; hoy
+  no puede darse por RF-CLI-08, es un control defensivo); 409 `PERSON_IS_SUPPLIER` si también es proveedor; 409
+  `PERSON_HAS_USER` si tiene un usuario; 409 `GENERIC_CUSTOMER` si es el cliente genérico "Consumidor final" (por el
+  nombre, sin tildes ni signos; D-143); 404 si no existe o no es cliente.
+- **Qué cambia:** el nombre pasa a "Cliente anonimizado #{id de la persona}"; documento, `documentKey`, correo, teléfono,
+  nombre de fantasía, domicilio, localidad, zona, notas, IIBB, tipo de documento y condición fiscal de origen, a `null`;
+  consentimiento de mensajes, a `false` y sin fecha. Se marca `Person.anonymizedAt`.
+- **Copias (D-32):** el nombre en `SaleTicket.payload` de sus ventas; `TicketEmail.recipient` y `saleRecipient` a `null`
+  (excepción legal a D-59); los correos sin enviar (`PENDING`, `FAILED`, `NOT_REQUESTED`) pasan a `NO_RECIPIENT`, el que
+  se está enviando (`SENDING`) termina; `HistoricalSale.customerName` de sus filas de Loguisoft (por sus referencias,
+  alias incluidos); `PersonImportRow.raw` de sus filas todavía no purgadas. **La auditoría no se modifica** (RNF-05): ya
+  no guarda datos personales, salvo el destino enmascarado de los envíos (D-56).
+- **Auditoría:** `person.anonymized`, con quién, cuándo, el motivo y solo cantidades de copias tocadas.
+- **Repetir el pedido:** si ya está anonimizada, 200 con `alreadyAnonymized: true`; vuelve a pasar la limpieza de la
+  persona y de las copias (para reparar una que haya quedado), sin auditoría nueva (D-143).
+- **Después:** no se edita, no se reactiva, no cambia el consentimiento ni la cuenta corriente (409
+  `PERSON_ANONYMIZED`), no se borra, no aparece en `GET /commerce/customers` y no se le vende ni se le revierte un cobro
+  (`POST /sales`, `POST /sales/quote` y la reversión de un cobro: 409 `PERSON_ANONYMIZED`). Anular una venta suya sigue
+  permitido: revierte sus cobros y la venta deja de contar, sin cambiar el saldo. Sus ventas y cobros quedan con su `customerId` y
+  siguen sumando en los informes. `GET /people` la muestra con `anonymized: true`.
 
 ## 5. Integraciones y límites de confianza
 

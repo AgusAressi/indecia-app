@@ -10,6 +10,7 @@ import { activeLots, allocateFefo, fefoCompare, nearDaysBySku, planFefo, skusWit
 import { isRole, type RoleCode } from '../auth/policy.js';
 import { normalizeDocumentKey } from '../imports/document-key.js';
 import { documentHint } from '../contact-hints.js';
+import { appliedToCollectible, customerDebt, pendingCollectible } from './customer-balance.js';
 import type { Actor, CommerceStore, SaleInput, ComponentInput, Quote, PaymentInput } from './types.js';
 type Tx=Prisma.TransactionClient;
 const methods=['CASH','TRANSFER','DEBIT','CREDIT','QR'] as const;
@@ -22,17 +23,8 @@ async function lockCustomerPerson(tx:Tx,customerId:string){
  await tx.$queryRaw`SELECT id FROM Person WHERE id=${customer!.personId} FOR UPDATE`;
  await tx.$queryRaw`SELECT id FROM Customer WHERE id=${id(customerId)} FOR UPDATE`;
 }
-/**
- * Lo que todavía se debe de cada cobrable en pesos: el de una venta no anulada o un saldo inicial, menos lo aplicado por
- * cobros no revertidos. Lo usan `GET /collections` y la deuda del límite (F3.1, RF-CLI-09), así las dos cuentan igual.
- */
-const pendingCollectible=()=>[Prisma.sql`(c.saleId IS NULL OR EXISTS(SELECT 1 FROM Sale s WHERE s.id=c.saleId AND s.cancelledAt IS NULL))`,Prisma.sql`c.currency='ARS'`];
-const appliedToCollectible=Prisma.sql`COALESCE((SELECT SUM(a.amount) FROM PaymentAllocation a JOIN PaymentReceipt r ON r.id=a.receiptId WHERE a.collectibleId=c.id AND r.reversedAt IS NULL),0)`;
-/** F3.1 (RF-CLI-09): deuda actual del cliente en cuenta corriente, con `Decimal` (la suma vuelve como texto). */
-async function customerDebt(tx:Tx,customerId:bigint):Promise<Prisma.Decimal>{
- const rows=await tx.$queryRaw<{debt:string|null}[]>(Prisma.sql`SELECT CAST(COALESCE(SUM(c.amount-${appliedToCollectible}),0) AS CHAR) AS debt FROM Collectible c WHERE ${Prisma.join([...pendingCollectible(),Prisma.sql`c.customerId=${customerId}`],' AND ')}`);
- return new Prisma.Decimal(rows[0]?.debt??'0');
-}
+// F3.1: `pendingCollectible`, `appliedToCollectible` y `customerDebt` viven en `customer-balance.ts` (los comparte la
+// anonimización de Clientes, F3.1 PR B).
 /**
  * `preview`: la vista previa suma el aviso del límite (RF-CLI-09); al confirmar no hace falta, porque no bloquea.
  * La cuenta suspendida (RF-CLI-11) se controla siempre: al confirmar, `quoteData` corre con el cliente ya bloqueado
@@ -43,7 +35,12 @@ async function quoteData(tx:Tx,input:SaleInput,role:RoleCode,dateRule=saleDateRu
  const {date}=dateRule;
  if(await tx.accountantExport.findUnique({where:{month:date.slice(0,7)}}))fail(409,'SALE_MONTH_EXPORTED',`Las ventas de ${date.slice(5,7)}/${date.slice(0,4)} ya se pasaron al contador: elegí otra fecha.`);
  let list='0',account:{id:bigint;creditEnabled:boolean;creditSuspended:boolean;debtLimit:Prisma.Decimal|null}|null=null;
- if(input.customerId){const customer=await tx.customer.findUnique({where:{id:id(input.customerId)},include:{person:true,priceList:true}});if(!customer||!customer.person.active)fail(400,'CUSTOMER_UNAVAILABLE','Cliente no disponible.');account=customer;if(customer.priceList?.active){if(customer.priceList.surchargePercent.gt(0))fail(409,'SURCHARGE_NOT_CONFIGURED','Esta lista tiene un recargo que requiere configuración antes de vender.');list=customer.priceList.discountPercent.toString();}}
+ if(input.customerId){const customer=await tx.customer.findUnique({where:{id:id(input.customerId)},include:{person:true,priceList:true}});if(!customer||!customer.person.active)fail(400,'CUSTOMER_UNAVAILABLE','Cliente no disponible.');
+  // F3.1 PR B (`06` 4.8): a un cliente anonimizado no se le vende (ni a cuenta ni al contado). Acá lo ven la vista previa y
+  // la confirmación; al confirmar, `quoteData` corre con el cliente ya bloqueado (`lockCustomerPerson`), así que no se
+  // cuela una venta mientras se anonimiza.
+  if(customer!.person.anonymizedAt)fail(409,'PERSON_ANONYMIZED','Este cliente fue anonimizado: no se le puede vender. Elegí otro cliente o vendé sin cliente.');
+  account=customer;if(customer.priceList?.active){if(customer.priceList.surchargePercent.gt(0))fail(409,'SURCHARGE_NOT_CONFIGURED','Esta lista tiene un recargo que requiere configuración antes de vender.');list=customer.priceList.discountPercent.toString();}}
  const policy=await tx.commercePolicy.findUnique({where:{id:'MAIN'}});
  const now=new Date();
  const skus=await tx.sku.findMany({where:{id:{in:input.lines.map(l=>id(l.skuId))},active:true,product:{active:true}},include:{product:true,basePrice_sku:{where:{validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},orderBy:[{validFrom:'desc'},{id:'desc'}],take:1}}});
@@ -205,7 +202,7 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
    // Auditoría: quién y cuándo (el evento) y el destino enmascarado, nunca el correo completo (D-022).
    await tx.auditEvent.create({data:{actorId:actor.id,action:'sale.ticket.email.queued',entity:'Sale',entityId:String(saleId),changes:{previousStatus:row.status,recipientChanged:recipient.trim().toLowerCase()!==(row.recipient?.trim().toLowerCase()??null),recipientHint:maskEmail(recipient),redacted}}});
    return{status:'PENDING'};
-  });
+  },{isolationLevel:'ReadCommitted'}); // F3.1 PR B (B2): leer el TicketEmail confirmado después de esperar su bloqueo (una anonimización lo deja sin destino).
  },
  async collections(query){
   if(!query.customerId&&!query.number)bad('COLLECTION_FILTER_REQUIRED','Elegí un cliente o ingresá el número exacto de venta.');
@@ -225,7 +222,8 @@ export function prismaCommerceStore(db:PrismaClient, ticketMailConfigured = fals
  async payments(query,actor){let where:Prisma.PaymentReceiptWhereInput={};if(actor.role.code==='SELLER'){const date=businessDate();const start=new Date(date+'T03:00:00.000Z'),end=new Date(start.getTime()+86400000);where={authorId:actor.id,receivedAt:{gte:start,lt:end}};}const[rows,total]=await db.$transaction([db.paymentReceipt.findMany({where,orderBy:{id:'desc'},skip:(query.page-1)*query.pageSize,take:query.pageSize,include:{paymentComponent_receipt:true,paymentAllocation_receipt:{include:{collectible:{include:{sale:true}}}}}}),db.paymentReceipt.count({where})]);return{payments:rows.map(r=>({id:String(r.id),total:cents(r.total),reversedAt:r.reversedAt?.toISOString()??null,receivedAt:r.receivedAt.toISOString(),customerId:r.customerId?String(r.customerId):null,components:r.paymentComponent_receipt.map(c=>({method:c.method,amount:cents(c.amount)})),allocations:r.paymentAllocation_receipt.map(a=>({collectibleId:String(a.collectibleId),number:a.collectible.sale?.number??'Saldo inicial',amount:cents(a.amount)}))})),total,...query};},
  // F3.1 (RF-CLI-05): por nombre o por documento exacto y normalizado ("20.123.456" = "20123456"). Nunca devuelve el
  // documento ni el correo: solo las pistas enmascaradas (D-022, D-19 (dudas)). Sin importes de la cuenta corriente.
- async customers(q){const key=q?normalizeDocumentKey(q):null;const rows=await db.customer.findMany({where:{person:{active:true,...(q?{OR:[{name:{contains:q}},...(key?[{documentKey:key}]:[])]}:{})}},include:{person:true,priceList:true},orderBy:{person:{name:'asc'}},take:50});return{customers:rows.map(c=>({id:String(c.id),personId:String(c.personId),name:c.person.name,creditEnabled:c.creditEnabled,creditSuspended:c.creditSuspended,messagingConsent:c.messagingConsent,discountPercent:c.priceList?.active?c.priceList.discountPercent.toString():'0',emailHint:maskEmail(c.person.email),documentHint:documentHint(c.person.documentKey)}))};},
+ // F3.1 PR B (`06` 4.8): un cliente anonimizado no aparece en Vender.
+ async customers(q){const key=q?normalizeDocumentKey(q):null;const rows=await db.customer.findMany({where:{person:{active:true,anonymizedAt:null,...(q?{OR:[{name:{contains:q}},...(key?[{documentKey:key}]:[])]}:{})}},include:{person:true,priceList:true},orderBy:{person:{name:'asc'}},take:50});return{customers:rows.map(c=>({id:String(c.id),personId:String(c.personId),name:c.person.name,creditEnabled:c.creditEnabled,creditSuspended:c.creditSuspended,messagingConsent:c.messagingConsent,discountPercent:c.priceList?.active?c.priceList.discountPercent.toString():'0',emailHint:maskEmail(c.person.email),documentHint:documentHint(c.person.documentKey)}))};},
  async options(){const rows=await db.account.findMany({where:{active:true,currency:'ARS',kind:{in:['PETTY_CASH','BANK','PROCESSOR_PENDING']}},include:{accountOpening_account:{select:{id:true},take:1}},orderBy:{name:'asc'}});return{accounts:rows.filter(a=>a.accountOpening_account.length>0).map(a=>({id:String(a.id),code:a.code,name:a.name,kind:a.kind,methods:a.kind==='PETTY_CASH'?['CASH']:a.kind==='BANK'?['TRANSFER']:['DEBIT','CREDIT','QR']})),ticketEmailEnabled:ticketMailConfigured};},
  async policy(){const p=await db.commercePolicy.findUnique({where:{id:'MAIN'}});return{changeWarningMultiple:p?.changeWarningMultiple.toString()??'5'};},
  ...discountConfig(db),

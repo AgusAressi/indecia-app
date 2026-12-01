@@ -25,6 +25,8 @@ export type PersonSummary = {
   debtLimit?: string | null;
   /** ISO, fecha del servidor. */
   messagingConsentAt?: string | null;
+  /** F3.1 PR B (`06` 4.8): ya anonimizada. Irreversible: la ficha queda en solo lectura. */
+  anonymized?: boolean;
 };
 export type PeopleResult = { people: PersonSummary[]; total: number; page: number; pageSize: number };
 export type PeopleQuery = { q: string; page: number; pageSize: number; kind?: 'customer' | 'supplier' };
@@ -41,6 +43,10 @@ export type CreatePersonInput = {
 export type UpdatePersonInput = Partial<Pick<CreatePersonInput, 'name' | 'document' | 'phone' | 'email'>>;
 /** F3.1 (RF-CLI-08/09/11): solo los campos que cambian; `debtLimit` como texto decimal o null. */
 export type CustomerAccountInput = { creditEnabled?: boolean; creditSuspended?: boolean; debtLimit?: string | null; reason: string };
+/** F3.1 PR B (`06` 4.8): motivo de 3 a 255 caracteres. */
+export type AnonymizeInput = { reason: string };
+/** 200; `alreadyAnonymized: true` si ya lo estaba (sin cambios ni auditoría nueva). */
+export type AnonymizeResult = { alreadyAnonymized?: boolean };
 
 /** El contenedor omite kind para SELLER antes de construir esta consulta. */
 export function listPeople(query: PeopleQuery, signal?: AbortSignal): Promise<PeopleResult> {
@@ -78,4 +84,10 @@ export function updateCustomerAccount(id: string, input: CustomerAccountInput, c
 export function setMessagingConsent(id: string, granted: boolean, csrfToken: string): Promise<{ person: PersonSummary }> {
   if (!id) throw new ApiError(400);
   return request<{ person: PersonSummary }>(`/people/${encodeURIComponent(id)}/consent`, { method: 'PATCH', csrfToken, body: { granted } });
+}
+
+/** F3.1 PR B (`06` 4.8): anonimizar un cliente (A y S, `customers.manage`). Irreversible; los rechazos los decide el servidor. */
+export function anonymizePerson(id: string, input: AnonymizeInput, csrfToken: string): Promise<AnonymizeResult> {
+  if (!id) throw new ApiError(400);
+  return request<AnonymizeResult>(`/people/${encodeURIComponent(id)}/anonymize`, { method: 'POST', csrfToken, body: input });
 }

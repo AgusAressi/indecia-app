@@ -1,6 +1,7 @@
 // F3.1 · Reglas de pantalla de la ficha del cliente, separadas de React para poder probarlas.
 // La seguridad la pone el servidor: estas funciones solo deciden qué se muestra y qué se manda.
-import type { CreatePersonInput, CustomerAccountInput, PersonSummary, UpdatePersonInput } from './peopleApi';
+import { ApiError, errorMessage } from '../../api';
+import type { AnonymizeInput, AnonymizeResult, CreatePersonInput, CustomerAccountInput, PersonSummary, UpdatePersonInput } from './peopleApi';
 
 /**
  * Leyenda informativa de la Ley 25.326, art. 6, que se ve en el alta (ajuste de Agus a la decisión 2 de F3.1).
@@ -151,4 +152,54 @@ export function consentDate(iso: string | null | undefined): string | null {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
   return new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Cordoba', day: '2-digit', month: '2-digit', year: 'numeric' }).format(date);
+}
+
+// ── Anonimización (F3.1 PR B, `06` 4.8, `08` 2.2, D-32) ─────────────────────────────────────────────────────────────
+
+/** Ya anonimizada: la ficha queda en solo lectura y la lista no ofrece edición, estado, consentimiento ni cuenta corriente. */
+export function isAnonymized(person: Pick<PersonSummary, 'anonymized'>): boolean {
+  return person.anonymized === true;
+}
+
+/**
+ * Qué muestra la ficha. La vendedora nunca la ve (`customers.manage` es de A y S; la API igual le da 403). Si también es
+ * proveedor se avisa en vez de ofrecer el botón (409 `PERSON_IS_SUPPLIER`). Si tiene usuario no se sabe desde el DTO: lo
+ * rechaza el servidor (409 `PERSON_HAS_USER`) y se muestra el error.
+ */
+export type AnonymizeOffer = 'hidden' | 'available' | 'supplier';
+export function anonymizeOffer(person: Pick<PersonSummary, 'isCustomer' | 'isSupplier' | 'anonymized'>, seller: boolean): AnonymizeOffer {
+  if (seller || !person.isCustomer || isAnonymized(person)) return 'hidden';
+  return person.isSupplier ? 'supplier' : 'available';
+}
+
+/** Cuerpo de `POST /people/:id/anonymize`: el motivo recortado (la API pide de 3 a 255). */
+export function anonymizeBody(reason: string): AnonymizeInput {
+  return { reason: reason.trim() };
+}
+
+export const ANONYMIZE_EXPLANATION = 'Se borran el nombre, el DNI, el teléfono, el correo, el domicilio, las notas y los demás datos personales. El cliente queda como "Cliente anonimizado" con un número. Sus ventas y cobros se conservan y siguen sumando en los informes.';
+export const ANONYMIZE_IRREVERSIBLE = 'No se puede deshacer: los datos borrados no se pueden recuperar desde el sistema.';
+export const ANONYMIZED_VIEW = 'Sus datos personales se borraron. Las ventas y los cobros se conservan con su número. La ficha no se puede editar, reactivar ni cambiar su cuenta corriente o sus mensajes.';
+export const ANONYMIZE_SUPPLIER_NOTE = 'Esta persona también es proveedor: no se puede anonimizar. Consultalo con el administrador del sistema.';
+
+/** Aviso al terminar: si ya estaba anonimizada (pedido repetido), se dice sin alarmar. */
+export function anonymizeNotice(result: AnonymizeResult | undefined): string {
+  return result?.alreadyAnonymized ? 'Este cliente ya estaba anonimizado. No cambió nada.' : 'Cliente anonimizado. Sus ventas y cobros se conservan.';
+}
+
+/** Rechazos de la anonimización, en lenguaje del mostrador y con qué hacer. El resto, con el mapa general de errores. */
+export function anonymizeErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    switch (error.code) {
+      case 'CUSTOMER_HAS_DEBT': return 'Este cliente tiene deuda en cuenta corriente: primero se tiene que cobrar lo que debe, y después se puede anonimizar.';
+      case 'CUSTOMER_HAS_CREDIT': return 'Este cliente tiene saldo a favor. Antes de anonimizarlo hay que devolverlo o aplicarlo: avisale al administrador del sistema.';
+      case 'PERSON_IS_SUPPLIER': return ANONYMIZE_SUPPLIER_NOTE;
+      case 'PERSON_HAS_USER': return 'Esta persona tiene un usuario del sistema: no se puede anonimizar mientras lo tenga. Consultalo con el administrador del sistema.';
+      case 'GENERIC_CUSTOMER': return 'Es el cliente genérico "Consumidor final", no una persona: no se anonimiza.';
+      case 'PERSON_ANONYMIZED': return 'Este cliente ya está anonimizado. Actualizá la lista.';
+    }
+    if (error.status === 403) return 'Solo la administración puede anonimizar clientes.';
+    if (error.status === 404) return 'Esta persona ya no está o no es cliente. Actualizá la lista.';
+  }
+  return errorMessage(error);
 }
