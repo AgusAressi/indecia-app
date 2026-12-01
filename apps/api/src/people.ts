@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isRole, permissionsByRole, type RoleCode } from './auth/policy.js';
 import { normalizeDocumentKey } from './imports/document-key.js';
 import { documentHint, maskEmail, phoneHint } from './contact-hints.js';
+import { anonymizeCustomer, type AnonymizeRejection } from './customers/anonymize.js';
 
 export interface PeopleActor { id: bigint; role: { code: RoleCode }; }
 /** F3.1: los campos de cuenta corriente y consentimiento son opcionales en el tipo para que los stores de prueba no los repitan. */
@@ -13,6 +14,8 @@ export interface CustomerRecord {
 export interface PersonRecord {
   id: bigint; name: string; document: string | null; documentKey?: string | null; email: string | null;
   phone: string | null; active: boolean;
+  /** F3.1 PR B (`06` 4.8): opcional en el tipo para que los stores de prueba no lo repitan. */
+  anonymizedAt?: Date | null;
   customer_person: CustomerRecord | null;
   supplier_person: { id: bigint } | null;
 }
@@ -22,6 +25,11 @@ export interface PersonCreate extends ContactPatch { name: string; isCustomer: b
 /** F3.1 (RF-CLI-08/09/11): `debtLimit` llega validado como string decimal (≥ 0, hasta 2 decimales) o null. */
 export interface CustomerAccountPatch { creditEnabled?: boolean; creditSuspended?: boolean; debtLimit?: string | null; }
 export type PersonMutation = { kind: 'updated'; person: PersonRecord } | { kind: 'not-found' | 'forbidden' };
+/** F3.1 PR B (`06` 4.8): resultado de `POST /people/{id}/anonymize`. */
+export type AnonymizeMutation =
+  | { kind: 'not-found' | 'forbidden' }
+  | { kind: 'rejected'; code: AnonymizeRejection }
+  | { kind: 'anonymized'; alreadyAnonymized: boolean; person: PersonRecord };
 export interface PeopleStore {
   create?(data: PersonCreate, actor: PeopleActor): Promise<PersonMutation>;
   setActive?(id: bigint, active: boolean, reason: string, actor: PeopleActor): Promise<PersonMutation>;
@@ -30,12 +38,18 @@ export interface PeopleStore {
   patch(id: bigint, changes: ContactPatch, actor: PeopleActor): Promise<PersonRecord | null>;
   updateCustomerAccount?(id: bigint, changes: CustomerAccountPatch, reason: string, actor: PeopleActor): Promise<PersonMutation>;
   setConsent?(id: bigint, granted: boolean, actor: PeopleActor): Promise<PersonMutation>;
+  anonymize?(id: bigint, reason: string, actor: PeopleActor): Promise<AnonymizeMutation>;
 }
 /**
  * F3.1 (RN-CLI-04): otro `Person` ya tiene ese documento normalizado. El 409 no dice de quién es: sería una forma de
  * averiguar a quién pertenece un DNI.
  */
 export class DocumentTakenError extends Error { constructor() { super('DOCUMENT_TAKEN'); } }
+/**
+ * F3.1 PR B (`06` 4.8): la persona está anonimizada y es irreversible: no se edita, no se reactiva y no cambia su
+ * consentimiento ni su cuenta corriente. Lo tira el store con la persona bloqueada; la ruta responde 409.
+ */
+export class PersonAnonymizedError extends Error { constructor() { super('PERSON_ANONYMIZED'); } }
 /**
  * P2002 sobre `Person.documentKey`. Según el motor y el adaptador, `meta.target` llega como el nombre del índice
  * (`Person_documentKey_key`) o como la lista de campos (`['documentKey']`); el adaptador de MariaDB también puede
@@ -50,7 +64,7 @@ async function translateDocumentConflict<T>(work: Promise<T>): Promise<T> {
   try { return await work; } catch (error) { if (isDocumentKeyConflict(error)) throw new DocumentTakenError(); throw error; }
 }
 const selection = {
-  id: true, name: true, document: true, documentKey: true, email: true, phone: true, active: true,
+  id: true, name: true, document: true, documentKey: true, email: true, phone: true, active: true, anonymizedAt: true,
   customer_person: { select: { id: true, creditEnabled: true, creditSuspended: true, debtLimit: true, messagingConsent: true, messagingConsentAt: true } },
   supplier_person: { select: { id: true } },
 } as const;
@@ -63,7 +77,7 @@ const selection = {
 export function personDto(person: PersonRecord, role: RoleCode) {
   const customer = person.customer_person;
   const common = {
-    id: String(person.id), name: person.name, active: person.active,
+    id: String(person.id), name: person.name, active: person.active, anonymized: !!person.anonymizedAt,
     isCustomer: customer !== null, isSupplier: person.supplier_person !== null,
     creditEnabled: customer?.creditEnabled ?? false, messagingConsent: customer?.messagingConsent ?? false,
   };
@@ -123,10 +137,12 @@ export function prismaPeopleStore(db: PrismaClient): PeopleStore {
       const previous = await tx.person.findFirst({ where: { id, deletedAt: null }, select: selection });
       if (!previous) return { kind: 'not-found' };
       const change = data as { active?: boolean; deletedAt?: Date; reason: string };
+      // F3.1 PR B (`06` 4.8, orquestador 01/12): una anonimizada no se activa, no se desactiva ni se da de baja.
+      if (previous.anonymizedAt) throw new PersonAnonymizedError();
       const person = await tx.person.update({ where: { id }, data: { active: change.deletedAt ? false : change.active, ...(change.deletedAt ? { deletedAt: change.deletedAt } : {}) }, select: selection });
       await tx.auditEvent.create({ data: { actorId: actor.id, action: change.deletedAt ? 'person.deleted' : 'person.status.updated', entity: 'Person', entityId: String(id), changes: { before: { active: previous.active }, after: { active: person.active, deleted: !!change.deletedAt }, reason: change.reason } } });
       return { kind: 'updated', person };
-    }));
+    }, { isolationLevel: 'ReadCommitted' })); // F3.1 PR B (B1): leer lo confirmado después de esperar el bloqueo de Person (anonimización).
   }
   return {
     create: (data, actor) => manage(null, data, actor),
@@ -160,13 +176,14 @@ export function prismaPeopleStore(db: PrismaClient): PeopleStore {
         if (!currentActor?.active || currentActor.mustChangePassword || !isRole(currentActor.role.code)) return null;
         await tx.$queryRaw`SELECT id FROM Person WHERE id = ${id} FOR UPDATE`;
         const person = await tx.person.findFirst({ where: { id, deletedAt: null }, select: selection });
+        if (person?.anonymizedAt) throw new PersonAnonymizedError();
         // F3.1: también acá, con el rol leído de la base, la vendedora no borra contactos.
         if (!person || (currentActor.role.code === 'SELLER' && (!person.customer_person || !person.active || changes.document !== undefined || changes.email === null || changes.phone === null))) return null;
         const data: Prisma.PersonUpdateInput = { ...changes, ...(changes.document !== undefined ? { documentKey: normalizeDocumentKey(changes.document) } : {}) };
         const updated = await tx.person.update({ where: { id }, data, select: selection });
         await tx.auditEvent.create({ data: { actorId: actor.id, action: 'person.contacts.updated', entity: 'Person', entityId: String(id), changes: { fields: changedContactFields(person, changes), isCustomer: updated.customer_person !== null, isSupplier: updated.supplier_person !== null } } });
         return updated;
-      }));
+      }, { isolationLevel: 'ReadCommitted' })); // F3.1 PR B (B1): leer lo confirmado después de esperar el bloqueo de Person (anonimización).
     },
     /**
      * F3.1 (RF-CLI-08/09/11): cuenta corriente, solo `customers.manage`. Bloqueos: User → Person → Customer (el mismo orden
@@ -179,6 +196,7 @@ export function prismaPeopleStore(db: PrismaClient): PeopleStore {
         await tx.$queryRaw`SELECT id FROM Person WHERE id = ${id} FOR UPDATE`;
         const person = await tx.person.findFirst({ where: { id, deletedAt: null }, select: selection });
         if (!person?.customer_person) return { kind: 'not-found' } as const;
+        if (person.anonymizedAt) throw new PersonAnonymizedError();
         const customerId = person.customer_person.id;
         await tx.$queryRaw`SELECT id FROM Customer WHERE id = ${customerId} FOR UPDATE`;
         const before = await tx.customer.findUniqueOrThrow({ where: { id: customerId } });
@@ -206,6 +224,7 @@ export function prismaPeopleStore(db: PrismaClient): PeopleStore {
         await tx.$queryRaw`SELECT id FROM Person WHERE id = ${id} FOR UPDATE`;
         const person = await tx.person.findFirst({ where: { id, deletedAt: null }, select: selection });
         if (!person?.customer_person || (role === 'SELLER' && !person.active)) return { kind: 'not-found' } as const;
+        if (person.anonymizedAt) throw new PersonAnonymizedError();
         const customerId = person.customer_person.id;
         await tx.$queryRaw`SELECT id FROM Customer WHERE id = ${customerId} FOR UPDATE`;
         const current = await tx.customer.findUniqueOrThrow({ where: { id: customerId } });
@@ -214,6 +233,19 @@ export function prismaPeopleStore(db: PrismaClient): PeopleStore {
         await tx.auditEvent.create({ data: { actorId: actor.id, action: granted ? 'customer.consent.granted' : 'customer.consent.revoked', entity: 'Customer', entityId: String(customerId), changes: { personId: String(id) } } });
         return { kind: 'updated', person: await tx.person.findUniqueOrThrow({ where: { id }, select: selection }) } as const;
       }, { isolationLevel: 'ReadCommitted' }); // M1 de `seguridad`: leer lo confirmado después de esperar los bloqueos.
+    },
+    /**
+     * F3.1 PR B (`06` 4.8): anonimizar, solo `customers.manage`. Bloqueo del actor acá (User primero, como el resto) y
+     * todo lo demás en `anonymizeCustomer`, en esta misma transacción. ReadCommitted: la deuda se lee después de esperar
+     * los bloqueos de Person, Customer y sus cobrables.
+     */
+    async anonymize(id, reason, actor) {
+      return db.$transaction(async tx => {
+        if (!await lockActor(tx, actor, 'customers.manage')) return { kind: 'forbidden' } as const;
+        const outcome = await anonymizeCustomer(tx, id, actor, reason);
+        if (outcome.kind !== 'anonymized') return outcome;
+        return { ...outcome, person: await tx.person.findUniqueOrThrow({ where: { id }, select: selection }) };
+      }, { isolationLevel: 'ReadCommitted', maxWait: 15000, timeout: 30000 });
     },
   };
 }
@@ -228,6 +260,21 @@ function actorFor(request: FastifyRequest, reply: FastifyReply, currentUser: Peo
   return { id: actor.id, role: { code: actor.role.code } };
 }
 const documentTaken = (reply: FastifyReply) => reply.code(409).send({ code: 'DOCUMENT_TAKEN', message: 'Ya hay una persona con ese documento.' });
+const personAnonymized = (reply: FastifyReply) => reply.code(409).send({ code: 'PERSON_ANONYMIZED', message: 'Este cliente fue anonimizado: no se puede modificar.' });
+/** F3.1 PR B: los errores del store que son un 409 (documento repetido, persona anonimizada). */
+async function conflicts<T>(reply: FastifyReply, work: () => Promise<T>): Promise<{ value: T } | undefined> {
+  try { return { value: await work() }; } catch (error) {
+    if (error instanceof DocumentTakenError) { documentTaken(reply); return undefined; }
+    if (error instanceof PersonAnonymizedError) { personAnonymized(reply); return undefined; }
+    throw error;
+  }
+}
+const anonymizeRejections: Record<AnonymizeRejection, string> = {
+  PERSON_IS_SUPPLIER: 'También es proveedor: no se puede anonimizar.',
+  PERSON_HAS_USER: 'Tiene un usuario del sistema: no se puede anonimizar.',
+  CUSTOMER_HAS_DEBT: 'Tiene saldo pendiente en la cuenta corriente: no se puede anonimizar hasta saldarlo.',
+  CUSTOMER_HAS_CREDIT: 'Tiene saldo a favor en la cuenta corriente: revisalo antes de anonimizar.',
+};
 // F3.1 (RF-CLI-09): Decimal(18,2) → hasta 16 enteros y 2 decimales; sin signo, así que ≥ 0.
 const DEBT_LIMIT = /^\d{1,16}(?:\.\d{1,2})?$/;
 export function registerPeople(app: FastifyInstance, { store, currentUser }: PeopleOptions) {
@@ -276,7 +323,8 @@ export function registerPeople(app: FastifyInstance, { store, currentUser }: Peo
     const actor = actorFor(request, reply, currentUser); if (!actor) return;
     if (actor.role.code === 'SELLER') return reply.code(403).send({ message: 'No tenés permiso para gestionar personas.' });
     const id = personId(request, reply); if (id === undefined) return;
-    return result(reply, await store.setActive?.(id, request.body.active, request.body.reason.trim(), actor), actor);
+    const done = await conflicts(reply, async () => store.setActive?.(id, request.body.active, request.body.reason.trim(), actor)); if (!done) return;
+    return result(reply, done.value, actor);
   });
   app.delete<{ Params: { id: string }; Body: { reason: string } }>('/people/:id', {
     config: { permission: 'customers.write' },
@@ -286,7 +334,8 @@ export function registerPeople(app: FastifyInstance, { store, currentUser }: Peo
     const actor = actorFor(request, reply, currentUser); if (!actor) return;
     if (actor.role.code === 'SELLER') return reply.code(403).send({ message: 'No tenés permiso para borrar personas.' });
     const id = personId(request, reply); if (id === undefined) return;
-    const value = await store.remove?.(id, request.body.reason.trim(), actor);
+    const done = await conflicts(reply, async () => store.remove?.(id, request.body.reason.trim(), actor)); if (!done) return;
+    const value = done.value;
     if (value?.kind === 'updated') return reply.code(204).send();
     return result(reply, value, actor);
   });
@@ -305,7 +354,8 @@ export function registerPeople(app: FastifyInstance, { store, currentUser }: Peo
     if (creditEnabled === undefined && creditSuspended === undefined && debtLimit === undefined) return reply.code(400).send({ code: 'NOTHING_TO_UPDATE', message: 'Indicá qué cambia de la cuenta corriente.' });
     if (typeof debtLimit === 'string' && !DEBT_LIMIT.test(debtLimit)) return reply.code(400).send({ code: 'INVALID_DEBT_LIMIT', message: 'Ingresá un límite en pesos, mayor o igual a cero y con hasta dos decimales.' });
     const changes: CustomerAccountPatch = { ...(creditEnabled !== undefined ? { creditEnabled } : {}), ...(creditSuspended !== undefined ? { creditSuspended } : {}), ...(debtLimit !== undefined ? { debtLimit } : {}) };
-    return result(reply, await store.updateCustomerAccount?.(id, changes, request.body.reason.trim(), actor), actor);
+    const done = await conflicts(reply, async () => store.updateCustomerAccount?.(id, changes, request.body.reason.trim(), actor)); if (!done) return;
+    return result(reply, done.value, actor);
   });
   // F3.1 (RF-CLI-10): consentimiento de mensajes. A S V (`customers.write`).
   app.patch<{ Params: { id: string }; Body: { granted: boolean } }>('/people/:id/consent', {
@@ -316,7 +366,23 @@ export function registerPeople(app: FastifyInstance, { store, currentUser }: Peo
     reply.header('Cache-Control', 'no-store');
     const actor = actorFor(request, reply, currentUser); if (!actor) return;
     const id = personId(request, reply); if (id === undefined) return;
-    return result(reply, await store.setConsent?.(id, request.body.granted, actor), actor);
+    const done = await conflicts(reply, async () => store.setConsent?.(id, request.body.granted, actor)); if (!done) return;
+    return result(reply, done.value, actor);
+  });
+  // F3.1 PR B (`06` 4.8, CP-SEG-12 y 13): anonimizar un cliente. Solo A y S (`customers.manage`); la vendedora recibe 403
+  // del permiso. Con motivo (3 a 255, recortado). Repetirlo responde 200 con `alreadyAnonymized: true`.
+  app.post<{ Params: { id: string }; Body: { reason: string } }>('/people/:id/anonymize', {
+    config: { permission: 'customers.manage' },
+    preValidation: strictFields(['reason']),
+    schema: { params, body: { type: 'object', additionalProperties: false, required: ['reason'], properties: { reason } } },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const actor = actorFor(request, reply, currentUser); if (!actor) return;
+    const id = personId(request, reply); if (id === undefined) return;
+    const value = await store.anonymize?.(id, request.body.reason.trim(), actor);
+    if (value?.kind === 'rejected') return reply.code(409).send({ code: value.code, message: anonymizeRejections[value.code] });
+    if (value?.kind === 'anonymized') return { alreadyAnonymized: value.alreadyAnonymized, person: personDto(value.person, actor.role.code) };
+    return result(reply, value, actor);
   });
   app.get<{ Querystring: { page?: number; pageSize?: number; q?: string; kind?: 'customer' | 'supplier' } }>('/people', {
     config: { permission: 'customers.write' },
@@ -362,8 +428,8 @@ export function registerPeople(app: FastifyInstance, { store, currentUser }: Peo
       if (!name) return reply.code(400).send({ message: 'El nombre no puede quedar vacío.' });
       changes.name = name;
     }
-    let person: PersonRecord | null;
-    try { person = await store.patch(id, changes, actor); } catch (error) { if (error instanceof DocumentTakenError) return documentTaken(reply); throw error; }
+    const done = await conflicts(reply, () => store.patch(id, changes, actor)); if (!done) return;
+    const person = done.value;
     if (!person) return reply.code(404).send({ message: 'Persona no encontrada.' });
     return { person: personDto(person, actor.role.code) };
   });

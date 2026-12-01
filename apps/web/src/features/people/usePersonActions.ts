@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { ApiError, errorMessage } from '../../api';
-import { createPerson, deletePerson, setMessagingConsent, setPersonStatus, updateCustomerAccount, updatePerson, type CustomerAccountInput, type PersonSummary } from './peopleApi';
-import { ACCOUNT_NOTHING_TO_UPDATE, createPersonBody, SELLER_NOTHING_TO_SAVE, updatePersonBody, type PersonFormValues } from './customers';
+import { anonymizePerson, createPerson, deletePerson, setMessagingConsent, setPersonStatus, updateCustomerAccount, updatePerson, type CustomerAccountInput, type PersonSummary } from './peopleApi';
+import { ACCOUNT_NOTHING_TO_UPDATE, anonymizeBody, anonymizeErrorMessage, anonymizeNotice, createPersonBody, SELLER_NOTHING_TO_SAVE, updatePersonBody, type PersonFormValues } from './customers';
 
 type Params = {
   csrfToken: string;
@@ -25,19 +25,19 @@ export function usePersonActions({ csrfToken, seller, onExpired, onDone }: Param
   callbacks.current = { onExpired, onDone };
   const clearError = useCallback(() => setError(null), []);
 
-  async function run<T>(mutation: () => Promise<T>, notice: string, field: PersonErrorField = 'form'): Promise<{ ok: true; value: T } | { ok: false }> {
+  async function run<T>(mutation: () => Promise<T>, notice: string | ((value: T) => string), field: PersonErrorField = 'form', describe: (failure: unknown) => string = errorMessage): Promise<{ ok: true; value: T } | { ok: false }> {
     if (pending.current) return { ok: false };
     pending.current = true;
     setSaving(true); setError(null);
     try {
       const value = await mutation();
-      callbacks.current.onDone(notice);
+      callbacks.current.onDone(typeof notice === 'string' ? notice : notice(value));
       return { ok: true, value };
     } catch (failure) {
       callbacks.current.onExpired(failure);
       if (failure instanceof ApiError && failure.code === 'DOCUMENT_TAKEN') setError({ field: 'document', text: errorMessage(failure) });
       else if (field === 'account' && failure instanceof ApiError && failure.code === 'NOTHING_TO_UPDATE') setError({ field, text: ACCOUNT_NOTHING_TO_UPDATE });
-      else setError({ field, text: failure instanceof LocalError ? failure.message : errorMessage(failure) });
+      else setError({ field, text: failure instanceof LocalError ? failure.message : describe(failure) });
       return { ok: false };
     } finally {
       pending.current = false;
@@ -85,6 +85,14 @@ export function usePersonActions({ csrfToken, seller, onExpired, onDone }: Param
     return result.ok ? result.value : null;
   }
 
-  return { saving, error, save, changeStatus, remove, saveAccount, changeConsent, clearError };
+  /** F3.1 PR B (`06` 4.8): irreversible, con motivo; los rechazos (deuda, saldo a favor, proveedor, usuario) los da el servidor. */
+  function anonymize(person: PersonSummary, reason: string): Promise<boolean> {
+    return run(async () => {
+      if (seller) throw new ApiError(403);
+      return anonymizePerson(person.id, anonymizeBody(reason), csrfToken);
+    }, anonymizeNotice, 'form', anonymizeErrorMessage).then(result => result.ok);
+  }
+
+  return { saving, error, save, changeStatus, remove, saveAccount, changeConsent, anonymize, clearError };
 }
 

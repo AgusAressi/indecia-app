@@ -12,7 +12,7 @@ import type { ComponentInput } from '../src/commerce/types.js';
 // (RN-CLI-04) y búsqueda por DNI (RF-CLI-05).
 test('MySQL: CA-CLI-09, cuenta suspendida, consentimiento y ticket, DNI único y búsqueda por DNI', { skip: process.env.CUSTOMERS_DB_TEST !== '1' }, async () => {
   const url = new URL(process.env.DATABASE_URL ?? '');
-  assert.ok(['localhost', '127.0.0.1'].includes(url.hostname) && url.pathname.endsWith('_dev'), 'Solo base local *_dev');
+  assert.ok(['localhost', '127.0.0.1'].includes(url.hostname) && url.pathname.endsWith('_dev') && url.pathname !== '/indecia_dev', 'Solo base local *_dev de prueba, nunca indecia_dev');
   const db = createDatabase(), marker = `f31-${randomUUID().slice(0, 10)}`, rollback = new Error('ROLLBACK_F31');
   try {
     await assert.rejects(db.$transaction(async tx => {
