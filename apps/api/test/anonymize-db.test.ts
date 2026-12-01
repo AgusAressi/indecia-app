@@ -130,6 +130,16 @@ test('MySQL: anonimización de clientes (CP-SEG-12, CP-SEG-13, `06` 4.8)', { ski
       const again: any = await people.anonymize!(person, 'Otro pedido ficticio', A);
       assert.equal(again.kind, 'anonymized'); assert.equal(again.alreadyAnonymized, true);
       assert.equal(await audits(person), 1);
+      // D-143: la repetición vuelve a limpiar (repara una copia que haya quedado), sin auditar otra vez.
+      const firstAnonymizedAt = (await tx.person.findUniqueOrThrow({ where: { id: person } })).anonymizedAt!;
+      await tx.person.update({ where: { id: person }, data: { email: 'filtrado@example.test', notes: 'nota ficticia filtrada' } });
+      await tx.$executeRaw`UPDATE TicketEmail t JOIN Sale s ON s.id = t.saleId SET t.saleRecipient = 'filtrado@example.test' WHERE s.customerId = ${customer}`;
+      const repaired: any = await people.anonymize!(person, 'Reparación ficticia', A);
+      assert.equal(repaired.alreadyAnonymized, true); assert.equal(await audits(person), 1);
+      const fixed = await tx.person.findUniqueOrThrow({ where: { id: person } });
+      assert.equal(fixed.email, null); assert.equal(fixed.notes, null); assert.equal(fixed.name, name);
+      assert.equal(fixed.anonymizedAt?.getTime(), firstAnonymizedAt.getTime());
+      assert.equal(await tx.ticketEmail.count({ where: { saleRecipient: { not: null }, ticket: { sale: { customerId: customer } } } }), 0);
 
       // ── Después: no se edita, no se reactiva, ni consentimiento ni cuenta corriente; no aparece en Vender ──
       await assert.rejects(() => people.patch(person, { name: 'Nombre nuevo ficticio' }, A), PersonAnonymizedError);
@@ -173,6 +183,10 @@ test('MySQL: anonimización de clientes (CP-SEG-12, CP-SEG-13, `06` 4.8)', { ski
       const withUser: any = await people.create!({ name: `${marker} Con usuario`, isCustomer: true, isSupplier: false }, A);
       await tx.user.create({ data: { login: `${marker}-u`, passwordHash: 'not-an-authentication-credential', roleId: (await role('SELLER')).id, personId: withUser.person.id } });
       assert.deepEqual(await people.anonymize!(withUser.person.id, reason, A), { kind: 'rejected', code: 'PERSON_HAS_USER' });
+      // D-143: el "Consumidor final" de Loguisoft no se anonimiza.
+      const generic: any = await people.create!({ name: 'CONSUMIDOR  FINAL.', isCustomer: true, isSupplier: false }, A);
+      assert.deepEqual(await people.anonymize!(generic.person.id, reason, A), { kind: 'rejected', code: 'GENERIC_CUSTOMER' });
+      assert.equal((await tx.person.findUniqueOrThrow({ where: { id: generic.person.id } })).name, 'CONSUMIDOR  FINAL.');
       const supplierOnly: any = await people.create!({ name: `${marker} Solo proveedor`, isCustomer: false, isSupplier: true }, A);
       assert.deepEqual(await people.anonymize!(supplierOnly.person.id, reason, A), { kind: 'not-found' });
       assert.deepEqual(await people.anonymize!(18446744073709551615n, reason, A), { kind: 'not-found' });

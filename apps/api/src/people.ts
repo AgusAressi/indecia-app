@@ -272,8 +272,9 @@ async function conflicts<T>(reply: FastifyReply, work: () => Promise<T>): Promis
 const anonymizeRejections: Record<AnonymizeRejection, string> = {
   PERSON_IS_SUPPLIER: 'También es proveedor: no se puede anonimizar.',
   PERSON_HAS_USER: 'Tiene un usuario del sistema: no se puede anonimizar.',
+  GENERIC_CUSTOMER: 'Es el cliente genérico "Consumidor final": no se anonimiza.',
   CUSTOMER_HAS_DEBT: 'Tiene saldo pendiente en la cuenta corriente: no se puede anonimizar hasta saldarlo.',
-  CUSTOMER_HAS_CREDIT: 'Tiene saldo a favor en la cuenta corriente: revisalo antes de anonimizar.',
+  CUSTOMER_HAS_CREDIT: 'Tiene saldo a favor: antes de anonimizarlo hay que devolverlo o aplicarlo.',
 };
 // F3.1 (RF-CLI-09): Decimal(18,2) → hasta 16 enteros y 2 decimales; sin signo, así que ≥ 0.
 const DEBT_LIMIT = /^\d{1,16}(?:\.\d{1,2})?$/;

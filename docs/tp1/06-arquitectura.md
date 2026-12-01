@@ -484,7 +484,8 @@ Respuesta (resumida):
 - **Rechazos (nada cambia):** 409 `CUSTOMER_HAS_DEBT` con deuda en cuenta corriente (CP-SEG-13, misma deuda que
   `GET /collections`); 409 `CUSTOMER_HAS_CREDIT` con saldo a favor (algún comprobante con más cobrado que su importe; hoy
   no puede darse por RF-CLI-08, es un control defensivo); 409 `PERSON_IS_SUPPLIER` si también es proveedor; 409
-  `PERSON_HAS_USER` si tiene un usuario; 404 si no existe o no es cliente.
+  `PERSON_HAS_USER` si tiene un usuario; 409 `GENERIC_CUSTOMER` si es el cliente genérico "Consumidor final" (por el
+  nombre, sin tildes ni signos; D-143); 404 si no existe o no es cliente.
 - **Qué cambia:** el nombre pasa a "Cliente anonimizado #{id de la persona}"; documento, `documentKey`, correo, teléfono,
   nombre de fantasía, domicilio, localidad, zona, notas, IIBB, tipo de documento y condición fiscal de origen, a `null`;
   consentimiento de mensajes, a `false` y sin fecha. Se marca `Person.anonymizedAt`.
@@ -494,7 +495,8 @@ Respuesta (resumida):
   alias incluidos); `PersonImportRow.raw` de sus filas todavía no purgadas. **La auditoría no se modifica** (RNF-05): ya
   no guarda datos personales, salvo el destino enmascarado de los envíos (D-56).
 - **Auditoría:** `person.anonymized`, con quién, cuándo, el motivo y solo cantidades de copias tocadas.
-- **Repetir el pedido:** si ya está anonimizada, 200 con `alreadyAnonymized: true`, sin cambios ni auditoría nueva.
+- **Repetir el pedido:** si ya está anonimizada, 200 con `alreadyAnonymized: true`; vuelve a pasar la limpieza de la
+  persona y de las copias (para reparar una que haya quedado), sin auditoría nueva (D-143).
 - **Después:** no se edita, no se reactiva, no cambia el consentimiento ni la cuenta corriente (409
   `PERSON_ANONYMIZED`), no se borra, no aparece en `GET /commerce/customers` y no se le vende ni se le revierte un cobro
   (`POST /sales`, `POST /sales/quote` y la reversión de un cobro: 409 `PERSON_ANONYMIZED`). Anular una venta suya sigue

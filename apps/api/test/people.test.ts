@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { buildApp } from '../src/app.js';
 import { registerPeople, DocumentTakenError, PersonAnonymizedError, type PeopleStore, type PeopleActor, type PersonRecord, type ContactPatch, type CustomerAccountPatch } from '../src/people.js';
 import { normalizeDocumentKey } from '../src/imports/document-key.js';
+import { isGenericCustomerName } from '../src/customers/anonymize.js';
 import { Prisma } from '@prisma/client';
 import type { AuthStore, AuthUser } from '../src/auth/store.js';
 
@@ -357,4 +358,9 @@ test('F3.1 PR B: la vendedora recibe `anonymized` en /people y 409 al editar o c
       assert.equal(response.statusCode, 409, url); assert.equal(response.json().code, 'PERSON_ANONYMIZED');
     }
   } finally { await app.close(); }
+});
+
+test('D-143: el "Consumidor final" de Loguisoft se reconoce sin tildes, mayúsculas, signos ni espacios de más', () => {
+  for (const name of ['Consumidor final', 'CONSUMIDOR FINAL', ' consumidor  final. ', 'Consumidor-Final', 'Consumidor final 2']) assert.equal(isGenericCustomerName(name), true, name);
+  for (const name of ['Consumidor final Pérez', 'Final consumidor', 'Consumidora final', 'Lucía Demo']) assert.equal(isGenericCustomerName(name), false, name);
 });

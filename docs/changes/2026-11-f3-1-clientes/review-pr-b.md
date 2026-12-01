@@ -51,7 +51,7 @@
 
 ## Verificación (Node 24)
 - `npm run typecheck`: pasa.
-- `npm test`: en la API, 231 tests, de los que pasan 220 y 11 se omiten (son los de MySQL); en la web, 205 de 205.
+- `npm test`: en la API, 232 tests, de los que pasan 221 y 11 se omiten (son los de MySQL); en la web, 205 de 205.
 - `npm run build`: pasa.
 - **MySQL de prueba**, cada script con su base reseteada:
   - los cinco `verify-*` pasan;
@@ -106,17 +106,22 @@
 - **Otro correo a mano:** si alguien escribe a mano el correo del ex cliente para mandarle un ticket (D-56), ese correo
   queda en `TicketEmail.recipient`.
 
-## Preguntas para Agus (no bloquean)
-1. **Volver a anonimizar:** ¿tiene que limpiar de nuevo, sin auditoría? Hoy no toca nada; con la limpieza serviría para
-   reparar una fuga.
-2. **"Consumidor final" de Loguisoft:** si se importó como cliente y alguien lo anonimiza, cambia el nombre de todas sus
-   ventas históricas. ¿Lo bloqueamos?
-3. **Reimportar el histórico** con ventas nuevas de un cliente anonimizado le devuelve el nombre. ¿El histórico se
-   importa una sola vez?
-4. **Personas dadas de baja:** la API las anonimiza, pero `/people` no las muestra, así que no hay camino en la pantalla.
-   ¿Hace falta uno?
-5. **Saldos a favor y `sourceHash`:** ¿se aceptan como residuales los seudónimos de Loguisoft (`sourceHash`,
-   `sourceId`)?
+## Preguntas para Agus: respondidas el 01/12 (D-143)
+1. **Volver a anonimizar** limpia todo de nuevo, sin auditar otra vez. **Hecho en este PR**, con su test (una copia
+   filtrada a propósito se repara).
+2. **"Consumidor final" de Loguisoft:** no se anonimiza (409 `GENERIC_CUSTOMER`). Se reconoce por el nombre, sin tildes,
+   mayúsculas, signos ni espacios de más. **Hecho en este PR**, con test unitario y de MySQL.
+3. **Reimportar el historial:** no es una sola vez. Queda como condición de MIG-04/05: el importador respeta a los
+   anonimizados (en `PLAN_IMPLEMENTACION.md`).
+4. **Anonimizar un cliente borrado:** queda en pendientes (`PLAN_IMPLEMENTACION.md`).
+5. **Seudónimos de Loguisoft** (`sourceHash`, `sourceId`): riesgo residual documentado (arriba).
+
+Quedan dos preguntas chicas del `revisor` para Agus, que no bloquean: "Consumidor final 2" (con número) también se
+reconoce como el genérico, ¿está bien?; y ¿hace falta esconder el botón de anonimizar en el "Consumidor final" (hoy
+recién avisa al confirmar)?
+
+Además, a pedido de Agus, los textos de pantalla no nombran a nadie: "avisale al administrador del sistema" (saldo a
+favor, usuario, proveedor).
 
 ## Anotado
 - **`05` §6.4 y `08` H-SEG-03** todavía dicen que la auditoría se anonimiza. Queda para Mati en D-143.

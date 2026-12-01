@@ -37,9 +37,11 @@ test('Cada rechazo se explica en lenguaje del mostrador y dice qué hacer', () =
   const debt = anonymizeErrorMessage(new ApiError(409, 'CUSTOMER_HAS_DEBT'));
   assert.match(debt, /deuda en cuenta corriente/);
   assert.match(debt, /primero se tiene que cobrar/);
-  assert.match(anonymizeErrorMessage(new ApiError(409, 'CUSTOMER_HAS_CREDIT')), /saldo a favor, y eso no debería pasar/);
+  assert.match(anonymizeErrorMessage(new ApiError(409, 'CUSTOMER_HAS_CREDIT')), /saldo a favor\. Antes de anonimizarlo hay que devolverlo o aplicarlo: avisale al administrador del sistema\./);
   assert.match(anonymizeErrorMessage(new ApiError(409, 'PERSON_IS_SUPPLIER')), /también es proveedor/);
   assert.match(anonymizeErrorMessage(new ApiError(409, 'PERSON_HAS_USER')), /usuario del sistema/);
+  assert.match(anonymizeErrorMessage(new ApiError(409, 'GENERIC_CUSTOMER')), /Consumidor final/);
+  for (const code of ['CUSTOMER_HAS_CREDIT', 'PERSON_HAS_USER', 'PERSON_IS_SUPPLIER']) assert.doesNotMatch(anonymizeErrorMessage(new ApiError(409, code)), /Agus/);
   assert.match(anonymizeErrorMessage(new ApiError(409, 'PERSON_ANONYMIZED')), /ya está anonimizado/);
   assert.equal(anonymizeErrorMessage(new ApiError(403)), 'Solo la administración puede anonimizar clientes.');
   assert.match(anonymizeErrorMessage(new ApiError(404)), /no es cliente/);

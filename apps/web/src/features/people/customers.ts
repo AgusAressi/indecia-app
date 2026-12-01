@@ -180,7 +180,7 @@ export function anonymizeBody(reason: string): AnonymizeInput {
 export const ANONYMIZE_EXPLANATION = 'Se borran el nombre, el DNI, el teléfono, el correo, el domicilio, las notas y los demás datos personales. El cliente queda como "Cliente anonimizado" con un número. Sus ventas y cobros se conservan y siguen sumando en los informes.';
 export const ANONYMIZE_IRREVERSIBLE = 'No se puede deshacer: los datos borrados no se pueden recuperar desde el sistema.';
 export const ANONYMIZED_VIEW = 'Sus datos personales se borraron. Las ventas y los cobros se conservan con su número. La ficha no se puede editar, reactivar ni cambiar su cuenta corriente o sus mensajes.';
-export const ANONYMIZE_SUPPLIER_NOTE = 'Esta persona también es proveedor: no se puede anonimizar. Consultalo con Agus.';
+export const ANONYMIZE_SUPPLIER_NOTE = 'Esta persona también es proveedor: no se puede anonimizar. Consultalo con el administrador del sistema.';
 
 /** Aviso al terminar: si ya estaba anonimizada (pedido repetido), se dice sin alarmar. */
 export function anonymizeNotice(result: AnonymizeResult | undefined): string {
@@ -192,9 +192,10 @@ export function anonymizeErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.code) {
       case 'CUSTOMER_HAS_DEBT': return 'Este cliente tiene deuda en cuenta corriente: primero se tiene que cobrar lo que debe, y después se puede anonimizar.';
-      case 'CUSTOMER_HAS_CREDIT': return 'Este cliente figura con saldo a favor, y eso no debería pasar: no se puede anonimizar. Avisale a Agus.';
+      case 'CUSTOMER_HAS_CREDIT': return 'Este cliente tiene saldo a favor. Antes de anonimizarlo hay que devolverlo o aplicarlo: avisale al administrador del sistema.';
       case 'PERSON_IS_SUPPLIER': return ANONYMIZE_SUPPLIER_NOTE;
-      case 'PERSON_HAS_USER': return 'Esta persona tiene un usuario del sistema: no se puede anonimizar mientras lo tenga. Consultalo con Agus.';
+      case 'PERSON_HAS_USER': return 'Esta persona tiene un usuario del sistema: no se puede anonimizar mientras lo tenga. Consultalo con el administrador del sistema.';
+      case 'GENERIC_CUSTOMER': return 'Es el cliente genérico "Consumidor final", no una persona: no se anonimiza.';
       case 'PERSON_ANONYMIZED': return 'Este cliente ya está anonimizado. Actualizá la lista.';
     }
     if (error.status === 403) return 'Solo la administración puede anonimizar clientes.';
