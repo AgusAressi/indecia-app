@@ -1,0 +1,18 @@
+{
+  "_comentario": "Ejemplo con valores ficticios. Copiar a C:\\Indecia-respaldo\\config\\respaldo.json y reemplazar las dos claves públicas (age1…). Acá nunca van contraseñas ni claves privadas: esas van en el archivo de opciones de MySQL y en rclone.conf, dentro de C:\\Indecia-respaldo\\secreto.",
+  "mysqldump": "C:\\Program Files\\MySQL\\MySQL Server 8.4\\bin\\mysqldump.exe",
+  "mysql": "C:\\Program Files\\MySQL\\MySQL Server 8.4\\bin\\mysql.exe",
+  "age": "C:\\Indecia-respaldo\\bin\\age.exe",
+  "rclone": "C:\\Indecia-respaldo\\bin\\rclone.exe",
+  "mysqlOptionsFile": "C:\\Indecia-respaldo\\secreto\\mysql.cnf",
+  "database": "indecia",
+  "recipients": [
+    "age1REEMPLAZAR-CON-LA-PUBLICA-DE-AGUS",
+    "age1REEMPLAZAR-CON-LA-PUBLICA-DE-LA-DUENA"
+  ],
+  "rcloneConfig": "C:\\Indecia-respaldo\\secreto\\rclone.conf",
+  "rcloneRemote": "indecia-drive:Indecia-respaldos",
+  "localCopyDir": null,
+  "workDir": "C:\\Indecia-respaldo\\trabajo",
+  "logDir": "C:\\Indecia-respaldo\\logs"
+}

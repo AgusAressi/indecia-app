@@ -1,0 +1,39 @@
+import { canReviewTasks, localDateTime } from './tasks';
+
+/**
+ * D-146 (`06` 4.9): aviso del respaldo cifrado en el inicio para administración y superadmin. El problema lo calcula el
+ * servidor; acá solo se decide el texto para el mostrador, sin jerga técnica ni códigos de error ni tamaños.
+ */
+export type BackupProblem = 'NEVER' | 'STUCK' | 'FAILED' | 'STALE' | 'SMALL' | 'NOT_UPLOADED';
+export type BackupLastRun = {
+  runDate: string; startedAt: string; finishedAt: string | null; result: 'RUNNING' | 'OK' | 'FAILED';
+  sizeBytes: number | null; uploaded: boolean | null; localCopy: boolean | null; errorCode: string | null;
+};
+export type BackupStatus = { lastRun: BackupLastRun | null; lastOk: { finishedAt: string | null; sizeBytes: number | null } | null; problem: BackupProblem | null };
+export type BackupNotice = { tone: 'warning' | 'info'; title: string; text: string };
+
+/** Mismo permiso que la revisión diaria (`tasks.review`, A y S): la vendedora no pide el estado (403) ni ve el aviso. */
+export const canReadBackupStatus = (permissions: readonly string[]) => canReviewTasks(permissions);
+
+/** "16/11", en la hora de Córdoba; vacío si la fecha no se puede leer. */
+function localDay(iso: string | null | undefined): string {
+  return iso ? localDateTime(iso).split(' ')[0] ?? '' : '';
+}
+
+// No "al administrador": así se llama el rol de la dueña, que es quien lee el aviso.
+const ASK = 'Avisale a quien mantiene el sistema.';
+
+export function backupNoticeText(status: BackupStatus | null): BackupNotice | null {
+  if (!status || status.problem === null) return null;
+  const day = localDay(status.lastOk?.finishedAt);
+  const lastGood = day ? `El último respaldo bueno es del ${day}.` : 'Todavía no hay ningún respaldo bueno.';
+  switch (status.problem) {
+    case 'NEVER': return { tone: 'warning', title: 'Todavía no hay respaldos de los datos', text: `El respaldo automático todavía no está configurado o nunca llegó a correr. ${ASK}` };
+    case 'STUCK': return { tone: 'warning', title: 'El último respaldo quedó trabado', text: `Empezó y no terminó. ${lastGood} ${ASK}` };
+    case 'FAILED': return { tone: 'warning', title: 'El último respaldo no se completó', text: `${lastGood} ${ASK}` };
+    case 'STALE': return { tone: 'warning', title: 'Hace más de un día que no hay un respaldo bueno', text: `${lastGood} ${ASK}` };
+    case 'SMALL': return { tone: 'warning', title: 'El último respaldo salió mucho más chico de lo normal', text: `${day ? `El del ${day} ` : 'El último '}puede estar incompleto y hay que revisarlo. ${ASK}` };
+    case 'NOT_UPLOADED': return { tone: 'info', title: 'No se completó la copia en la nube', text: `El respaldo${day ? ` del ${day}` : ''} se hizo, pero la copia en la nube quedó incompleta. Se puede seguir trabajando; si se repite, avisale a quien mantiene el sistema.` };
+    default: return { tone: 'warning', title: 'Hay un problema con el respaldo', text: `${lastGood} ${ASK}` };
+  }
+}

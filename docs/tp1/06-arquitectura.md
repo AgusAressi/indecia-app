@@ -1,6 +1,8 @@
 # 06 · Arquitectura y componentes
 
-> Estado: **v1.10 completo** · Responsable: Mati (D-011) · Versión: v1.10 (2026-12-01)
+> Estado: **v1.11 completo** · Responsable: Mati (D-011) · Versión: v1.11 (2026-12-02)
+> Cambios v1.10 → v1.11 (02/12/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 suma el estado del respaldo cifrado (4.9; `08` §7, F-08, D-146).
+>
 > Cambios v1.9 → v1.10 (01/12/2026, TP2, editado por la IA de Agus con el ok de Agus): la migración (4.2) pasa de `POST /migraciones/*` a un CLI con acta firmada por la dueña (F3.7, D-23 y D-144).
 >
 > Cambios v1.8 → v1.9 (01/12/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 suma la anonimización de clientes de F3.1 PR B (4.8; `08` 2.2, CP-SEG-12 y 13, D-32).
@@ -504,6 +506,29 @@ Respuesta (resumida):
   (`POST /sales`, `POST /sales/quote` y la reversión de un cobro: 409 `PERSON_ANONYMIZED`). Anular una venta suya sigue
   permitido: revierte sus cobros y la venta deja de contar, sin cambiar el saldo. Sus ventas y cobros quedan con su `customerId` y
   siguen sumando en los informes. `GET /people` la muestra con `anonymized: true`.
+
+### 4.9 Estado del respaldo cifrado (D-146)
+- **Quién escribe:** el script nocturno `scripts/ops/respaldo.mjs` (tarea de Windows, fuera del proceso de Node), con el
+  usuario de MySQL `indecia_backup`, que solo lee la base y puede `INSERT`/`UPDATE` en `ScheduledRun` (excepción al
+  principio 3 de `08`). Una fila por día: `job = 'BACKUP'`, `runDate` = fecha comercial del inicio.
+  - `result`: `RUNNING` al empezar; `OK` o `FAILED` al terminar.
+  - `detail` (solo números y códigos, nunca datos de la base, rutas ni secretos): `sizeBytes`, `durationMs`,
+    `sha256Prefix` (16 hex), `uploaded` (bool), `localCopy` (bool o `null` si no hay copia local configurada),
+    `errorCode` (`CONFIG_INVALID`, `INSTALL_IN_PROGRESS`, `DUMP_FAILED`, `DUMP_INCOMPLETE`, `ENCRYPT_FAILED`,
+    `LOCAL_COPY_FAILED`, `UPLOAD_FAILED`, `RETENTION_FAILED` o `null`) y `counts` (`sales`, `stockMovements`,
+    `customers`, `lastSaleId`, para comparar al restaurar).
+  - `result = OK` si la copia diaria llegó a Drive o la copia local salió bien. `uploaded` es `true` solo si llegó todo
+    lo que tocaba subir (diaria, y mensual o anual cuando corresponde); si no, `false`, y la mensual o anual se reintenta
+    al día siguiente.
+- **`GET /system/backup/status`** (A S, permiso `tasks.review`; V: 403). Responde `{ lastRun, lastOk, problem }`:
+  - `lastRun`: `{ runDate, startedAt, finishedAt, result, sizeBytes, uploaded, localCopy, errorCode }` o `null`;
+  - `lastOk`: `{ finishedAt, sizeBytes }` del último `OK`, o `null`;
+  - `problem` (lo calcula el servidor, en este orden): `NEVER` (nunca hubo un respaldo), `STUCK` (`RUNNING` hace más de
+    2 h), `FAILED` (el último terminó mal), `STALE` (ningún `OK` en las últimas 26 h), `SMALL` (el último `OK` pesa
+    menos de la mitad que el `OK` anterior), `NOT_UPLOADED` (el último `OK` no llegó a Drive; aviso leve) o `null`.
+  - Sin `counts` ni `sha256Prefix`: eso queda para la restauración.
+- **Inicio (A y S):** si `problem` no es `null`, un aviso que no bloquea, con un texto para el mostrador y sin detalles
+  técnicos. La vendedora no lo pide ni lo ve.
 
 ## 5. Integraciones y límites de confianza
 
