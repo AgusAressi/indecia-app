@@ -10,6 +10,8 @@ import type { AuthStore } from '../src/auth/store.js';
 const NOW = new Date('2026-12-02T12:00:00Z');
 const ago = (ms: number) => new Date(NOW.getTime() - ms);
 const H = 60 * 60_000;
+// D-147: un respaldo bueno (OK en Drive) de hace 20 h, para probar las reglas leves sin disparar STALE.
+const good20 = (): BackupRun => run({ runDate: '2026-12-01', startedAt: ago(20 * H + 60_000), finishedAt: ago(20 * H) });
 const run = (extra: Partial<BackupRun> = {}): BackupRun => ({ runDate: '2026-12-02', startedAt: ago(3 * H), finishedAt: ago(3 * H - 60_000), result: 'OK', sizeBytes: 1000, uploaded: true, localCopy: true, errorCode: null, ...extra });
 
 test('D-146: NEVER sin filas; null con un OK reciente, subido y de tamaño normal', () => {
@@ -30,7 +32,7 @@ test('D-146: un RUNNING de menos de 2 h se ignora y se miran las reglas con el �
   const running = run({ result: 'RUNNING', startedAt: ago(10 * 60_000), finishedAt: null, sizeBytes: null, uploaded: null });
   assert.equal(backupProblem([running, run({ result: 'FAILED', errorCode: 'DUMP_FAILED' })], NOW), 'FAILED');
   assert.equal(backupProblem([running, run({ finishedAt: ago(20 * H) })], NOW), null);
-  assert.equal(backupProblem([running, run({ uploaded: false })], NOW), 'NOT_UPLOADED');
+  assert.equal(backupProblem([running, run({ uploaded: false }), good20()], NOW), 'NOT_UPLOADED');
   // El primero en curso y nunca hubo uno terminado: no hay OK en 26 h.
   assert.equal(backupProblem([running], NOW), 'STALE');
 });
@@ -48,6 +50,18 @@ test('D-146: STALE si ningún OK terminó en las últimas 26 h (borde exacto: to
   assert.equal(backupProblem([run({ finishedAt: null })], NOW), 'STALE');
 });
 
+test('D-147: para STALE solo cuenta como bueno un OK que llegó a Drive (uploaded === true)', () => {
+  // Hace 2 días hubo uno bueno; desde entonces, solo OK con la copia local (uploaded false o desconocido).
+  const old = run({ runDate: '2026-11-30', finishedAt: ago(50 * H) });
+  assert.equal(backupProblem([run({ uploaded: false }), old], NOW), 'STALE');
+  assert.equal(backupProblem([run({ uploaded: null }), old], NOW), 'STALE');
+  // Con uno bueno dentro de las 26 h, el OK de hoy sin Drive da el aviso leve, no el rojo.
+  assert.equal(backupProblem([run({ uploaded: false }), run({ finishedAt: ago(20 * H) })], NOW), 'NOT_UPLOADED');
+  const status = backupStatus([run({ uploaded: false }), old], NOW);
+  assert.deepEqual(status.lastGood, { finishedAt: ago(50 * H).toISOString() });
+  assert.equal(status.lastOk?.finishedAt, ago(3 * H - 60_000).toISOString());
+});
+
 test('D-146: SMALL si el último OK pesa menos de la mitad que el OK anterior (la mitad justa: no); gana a NOT_UPLOADED', () => {
   assert.equal(backupProblem([run({ sizeBytes: 499 }), run({ sizeBytes: 1000 })], NOW), 'SMALL');
   assert.equal(backupProblem([run({ sizeBytes: 500 }), run({ sizeBytes: 1000 })], NOW), null);
@@ -60,9 +74,21 @@ test('D-146: SMALL si el último OK pesa menos de la mitad que el OK anterior (l
 });
 
 test('D-146: NOT_UPLOADED solo con uploaded === false en el último OK', () => {
-  assert.equal(backupProblem([run({ uploaded: false })], NOW), 'NOT_UPLOADED');
-  assert.equal(backupProblem([run({ uploaded: null })], NOW), null);
+  assert.equal(backupProblem([run({ uploaded: false }), good20()], NOW), 'NOT_UPLOADED');
+  assert.equal(backupProblem([run({ uploaded: null }), good20()], NOW), null);
   assert.equal(backupProblem([run(), run({ uploaded: false })], NOW), null);
+});
+
+test('D-147: PARTIAL_OK si el último OK llegó entero a Drive pero falló la copia local o el borrado de las viejas', () => {
+  assert.equal(backupProblem([run({ errorCode: 'LOCAL_COPY_FAILED' })], NOW), 'PARTIAL_OK');
+  assert.equal(backupProblem([run({ errorCode: 'RETENTION_FAILED', localCopy: null })], NOW), 'PARTIAL_OK');
+  // Si no llegó entero a Drive, manda NOT_UPLOADED; sin el dato de la subida, no se inventa un aviso.
+  assert.equal(backupProblem([run({ uploaded: false, errorCode: 'LOCAL_COPY_FAILED' }), good20()], NOW), 'NOT_UPLOADED');
+  assert.equal(backupProblem([run({ uploaded: null, errorCode: 'RETENTION_FAILED' }), good20()], NOW), null);
+  // Solo mira el último OK, y los graves le ganan.
+  assert.equal(backupProblem([run(), run({ errorCode: 'LOCAL_COPY_FAILED' })], NOW), null);
+  assert.equal(backupProblem([run({ errorCode: 'LOCAL_COPY_FAILED', sizeBytes: 100 }), run({ sizeBytes: 1000 })], NOW), 'SMALL');
+  assert.equal(backupProblem([run({ result: 'FAILED', errorCode: 'DUMP_FAILED' }), run({ errorCode: 'LOCAL_COPY_FAILED' })], NOW), 'FAILED');
 });
 
 test('D-146: un detail malformado no rompe la respuesta: cada campo con tipo inesperado queda en null', () => {
@@ -95,14 +121,16 @@ test('D-146: con más fallas seguidas que la ventana de lectura, el último OK s
   const status = await readBackupStatus(db, NOW);
   assert.equal(status.problem, 'FAILED');
   assert.deepEqual(status.lastOk, { finishedAt: ok.finishedAt!.toISOString(), sizeBytes: 500 });
-  assert.deepEqual((calls[1]!.args as { where: unknown }).where, { job: 'BACKUP', result: 'OK' });
+  assert.deepEqual(status.lastGood, { finishedAt: ok.finishedAt!.toISOString() });
+  // D-147: busca el último bueno (OK que llegó a Drive), no cualquier OK.
+  assert.deepEqual((calls[1]!.args as { where: unknown }).where, { job: 'BACKUP', result: 'OK', detail: { path: '$.uploaded', equals: true } });
   // Con un OK dentro de la ventana no hace la segunda lectura.
   calls.length = 0;
   await readBackupStatus({ scheduledRun: { findMany: async () => [ok], findFirst: async () => { throw new Error('no debería'); } } } as unknown as PrismaClient, NOW);
 });
 
 test('D-146: backupStatus sin filas', () => {
-  assert.deepEqual(backupStatus([], NOW), { lastRun: null, lastOk: null, problem: 'NEVER' });
+  assert.deepEqual(backupStatus([], NOW), { lastRun: null, lastOk: null, lastGood: null, problem: 'NEVER' });
 });
 
 function routes(role: 'ADMIN' | 'SUPERADMIN' | 'SELLER', rows: RawScheduledRun[]) {
@@ -122,6 +150,8 @@ test('D-146: GET /system/backup/status: 200 para A y S con lectura acotada; 403 
   const now = Date.now();
   const rows: RawScheduledRun[] = [
     { runDate: new Date('2026-12-02T00:00:00Z'), startedAt: new Date(now - 2 * H), finishedAt: new Date(now - H), result: 'OK', detail: { sizeBytes: 2048, durationMs: 900, sha256Prefix: '0123456789abcdef', uploaded: false, localCopy: true, errorCode: 'UPLOAD_FAILED', counts: { sales: 10 } } },
+    // El de ayer sí llegó a Drive: es el "respaldo bueno" (D-147) y evita el STALE.
+    { runDate: new Date('2026-12-01T00:00:00Z'), startedAt: new Date(now - 21 * H), finishedAt: new Date(now - 20 * H), result: 'OK', detail: { sizeBytes: 2000, uploaded: true, localCopy: true, errorCode: null } },
   ];
   for (const role of ['ADMIN', 'SUPERADMIN'] as const) {
     const ctx = routes(role, rows);
@@ -132,6 +162,7 @@ test('D-146: GET /system/backup/status: 200 para A y S con lectura acotada; 403 
       assert.deepEqual(response.json(), {
         lastRun: { runDate: '2026-12-02', startedAt: new Date(now - 2 * H).toISOString(), finishedAt: new Date(now - H).toISOString(), result: 'OK', sizeBytes: 2048, uploaded: false, localCopy: true, errorCode: 'UPLOAD_FAILED' },
         lastOk: { finishedAt: new Date(now - H).toISOString(), sizeBytes: 2048 },
+        lastGood: { finishedAt: new Date(now - 20 * H).toISOString() },
         problem: 'NOT_UPLOADED',
       });
       assert.deepEqual(ctx.calls.map(c => c.call), ['scheduledRun.findMany']);
