@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Prisma } from '@prisma/client';
 import { hashPassword } from '../src/auth/routes.js';
 import { runOpeningCommand, type OpeningCommandDeps } from '../src/imports/opening-command.js';
-import { assertOpeningDatabase, OpeningError, countQuantity, countTemplateCsv, decodeSource, openingBlocked, parseBalance, parseCsv, parseCutoff, renderActa, sha256, summarizeOpening, type OpeningPlan } from '../src/imports/opening.js';
+import { assertOpeningDatabase, OpeningError, COUNT_TEMPLATE_NOTICE, countQuantity, countTemplateCsv, decodeSource, openingBlocked, parseBalance, parseCsv, parseCutoff, renderActa, sha256, summarizeOpening, type OpeningPlan } from '../src/imports/opening.js';
 
 // F3.7 PR A, unitarios sin base: parseo, cantidades, saldos, corte, guard (CA-MIG-07) y determinismo del acta.
 const D = (value: string) => new Prisma.Decimal(value);
@@ -111,7 +111,7 @@ test('acta: determinista (mismo plan → mismo SHA), sin hora de generación y c
   for (const piece of ['`indecia_opening_test_dev`', '2026-12-15 08:00', '2026-12-15T11:00:00.000Z', 'a'.repeat(64), 'b'.repeat(64), '**LISTA PARA APLICAR**',
     '| 900003 | Miel ficticia | unidad | 4 |', '| 900001 | Galletitas ficticias | unidad | 10 | 12 | 2 |', 'Avena \\| ficticia',
     '| 900008 | Té inactivo ficticio | kg | 1.123456789012 |', 'Filas del conteo sin cantidad (no contadas): 3', '1 activos; 1 inactivos',
-    '| 990001 | Cliente Ficticio Uno | 5 | $ 1500.50 |', 'sin cuenta corriente habilitada', '| 900001 | 11 | Galletitas ficticias | unidad | 12 |',
+    '| 990001 | Cliente Ficticio Uno | 5 | $ 1500.50 |', '## Clientes con saldo y sin cuenta corriente habilitada', '¿Habilitar? (Sí / No)', '| 900001 | 11 | Galletitas ficticias | unidad | 12 |',
     'SHA-256 de esta acta (copiarlo a mano de la vista previa): ____', 'Total de saldos: $ 1500.50', '12 unidades y 2.750 kg', 'Firma: ____', '(dueña)', '(Superadmin)']) assert.ok(first.includes(piece), piece);
   // Cambia el corte, un archivo o la base → cambia el SHA.
   assert.notEqual(sha256(renderActa(plan({ cutoff: parseCutoff('2026-12-15T08:01') }), context)), sha256(first));
@@ -137,8 +137,10 @@ test('CA-MIG-06 (acta): un saldo negativo frena y aparece aparte, con el nombre 
 
 test('plantilla del conteo: todas las filas con cantidad vacía, ordenadas, con BOM y comillas donde hace falta', () => {
   const csv = countTemplateCsv([{ code: '900010', name: 'Té; "verde"', unit: 'KG' }, { code: '900002', name: 'Avena', unit: 'UNIT' }, { code: '900003', name: 'Sin clasificar', unit: 'PENDING' }]);
-  assert.equal(csv, '\ufeffcodigo;nombre;unidad;cantidad\n900002;Avena;unidad;\n900003;Sin clasificar;pendiente;\n900010;"Té; ""verde""";kg;\n');
-  assert.deepEqual(parseCsv(csv)[3], ['900010', 'Té; "verde"', 'kg', '']);
+  // D-145: arriba, el aviso de la coma decimal.
+  assert.equal(csv, `\ufeff${COUNT_TEMPLATE_NOTICE}\ncodigo;nombre;unidad;cantidad\n900002;Avena;unidad;\n900003;Sin clasificar;pendiente;\n900010;"Té; ""verde""";kg;\n`);
+  assert.equal(COUNT_TEMPLATE_NOTICE, '# Usá coma para los decimales: 1,5');
+  assert.deepEqual(parseCsv(csv)[4], ['900010', 'Té; "verde"', 'kg', '']);
 });
 
 // ── CLI (revisor, mejora 7): todos los controles antes de abrir la base ──

@@ -55,7 +55,7 @@ test('Administración: Cliente y Proveedor en el alta, el consentimiento solo si
 });
 
 test('La casilla del consentimiento muestra la leyenda del art. 6, destacada al marcarla', () => {
-  assert.ok(CONSENT_LEGEND.startsWith('Indecia (Calle Ficticia 123, local 1 y 2) es responsable'), 'domicilio del responsable (inc. b)');
+  assert.ok(CONSENT_LEGEND.startsWith('Indecia (Calle Ficticia 123, local 1 y 2, Morteros, Córdoba) es responsable'), 'domicilio del responsable (inc. b)');
   assert.equal(consentLegendView(false), 'plain');
   assert.equal(consentLegendView(true), 'highlighted');
   for (const piece of ['es responsable de estos datos', 'servicio de envío de correo', 'Sin correo no podés recibir el ticket', 'identificarte en tus compras', 'optativo', 'solo el nombre es necesario', 'ver, corregir o borrar', 'dejar de recibir mensajes', 'copias de respaldo cifradas']) {

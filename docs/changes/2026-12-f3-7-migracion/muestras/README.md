@@ -11,12 +11,16 @@ Datos **ficticios**: los códigos (`9000xx`) y los IDs de Loguisoft (`9900xx`) s
 - Se borran a los 90 días de conciliar la apertura.
 
 ## Conteo (`conteo-ejemplo.csv`)
-- Separador `;`, con encabezado. Se aceptan UTF-8 (con o sin BOM) y el CSV de Excel en Windows.
+- Separador `;`, con encabezado. La planilla de `opening:template` trae arriba el aviso "# Usá coma para los decimales: 1,5";
+  las líneas que empiezan con `#` antes del encabezado se ignoran (D-145). Vale igual para `saldos.csv`.
+- Se aceptan UTF-8 (con o sin BOM) y el CSV de Excel en Windows.
 - Columnas que se usan: `codigo` y `cantidad`. Las demás (`nombre`, `unidad`) son de la planilla y se ignoran.
 - `cantidad`, nunca negativa:
   - por unidad: un entero escrito sin coma ni punto. `1.000`, `1,0` y similares se rechazan con `UNIT_QUANTITY_FORMAT`;
   - granel (kg): hasta 3 decimales, con coma o punto. Un punto seguido de exactamente 3 dígitos (`1.500`) es ambiguo y
     se rechaza con `BULK_QUANTITY_AMBIGUOUS`: hay que escribir `1,5` o `1500`.
+- Un producto **inactivo** no está en la planilla. Si se cuenta igual, se rechaza (`STOCK_PRODUCT_INACTIVE`) y aparece en
+  los rechazos del acta: se saca del conteo o se reactiva antes (D-145).
 - Cantidad **vacía** = no se contó: el producto arranca en 0 y, si tenía stock en Loguisoft, aparece en el acta para que
   La dueña lo cuente o confirme 0 (D-103). Un `0` escrito sí es una apertura en 0. El acta dice cuántas filas vinieron
   sin cantidad.
@@ -27,7 +31,8 @@ Datos **ficticios**: los códigos (`9000xx`) y los IDs de Loguisoft (`9900xx`) s
 - `0` no se carga, pero su ID tiene que existir y no repetirse.
 - Un saldo **negativo** frena la apertura: se resuelve en Loguisoft antes (decisión 4).
 - También frenan: un cliente inactivo o borrado y el "Consumidor final" genérico.
-- Un cliente sin cuenta corriente habilitada no frena: aparece en el acta como aviso.
+- Un cliente sin cuenta corriente habilitada no frena: el saldo se carga y aparece en una sección aparte del acta, con
+  una columna para que la dueña marque si se le habilita la cuenta corriente (D-145).
 
 ## Flujo
 1. Plantilla del conteo, que la dueña completa en la columna `cantidad`:
