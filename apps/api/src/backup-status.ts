@@ -53,7 +53,9 @@ export function backupProblem(runs: readonly BackupRun[], now: Date): BackupProb
   const lastFinished = runs.find(run => run.result !== 'RUNNING');
   if (lastFinished?.result === 'FAILED') return 'FAILED';
   const oks = runs.filter(run => run.result === 'OK');
-  if (!oks.some(run => run.finishedAt && now.getTime() - run.finishedAt.getTime() <= BACKUP_STALE_MS)) return 'STALE';
+  // D-147: para STALE, "bueno" es un OK que llegó a Drive. Un OK con solo la copia local no cuenta: si la PC se pierde,
+  // esa copia se pierde con ella.
+  if (!oks.some(run => isGoodBackup(run) && run.finishedAt && now.getTime() - run.finishedAt.getTime() <= BACKUP_STALE_MS)) return 'STALE';
   const [lastOk, previousOk] = oks;
   if (lastOk && previousOk && lastOk.sizeBytes !== null && previousOk.sizeBytes !== null && lastOk.sizeBytes * 2 < previousOk.sizeBytes) return 'SMALL';
   if (lastOk?.uploaded === false) return 'NOT_UPLOADED';
@@ -63,13 +65,18 @@ export function backupProblem(runs: readonly BackupRun[], now: Date): BackupProb
   return null;
 }
 
+/** D-147: un respaldo "bueno" es un OK que llegó entero a Drive (`uploaded: true`). */
+export const isGoodBackup = (run: BackupRun) => run.result === 'OK' && run.uploaded === true;
+
 export function backupStatus(runs: readonly BackupRun[], now: Date) {
   const last = runs[0];
   const lastOk = runs.find(run => run.result === 'OK');
+  const lastGood = runs.find(isGoodBackup);
   return {
     lastRun: last ? { runDate: last.runDate, startedAt: last.startedAt.toISOString(), finishedAt: last.finishedAt?.toISOString() ?? null, result: last.result,
       sizeBytes: last.sizeBytes, uploaded: last.uploaded, localCopy: last.localCopy, errorCode: last.errorCode } : null,
     lastOk: lastOk ? { finishedAt: lastOk.finishedAt?.toISOString() ?? null, sizeBytes: lastOk.sizeBytes } : null,
+    lastGood: lastGood ? { finishedAt: lastGood.finishedAt?.toISOString() ?? null } : null,
     problem: backupProblem(runs, now),
   };
 }
@@ -77,13 +84,15 @@ export function backupStatus(runs: readonly BackupRun[], now: Date) {
 export async function readBackupStatus(db: PrismaClient, now = new Date()) {
   const select = { runDate: true, startedAt: true, finishedAt: true, result: true, detail: true } as const;
   const rows = await db.scheduledRun.findMany({ where: { job: BACKUP_JOB }, orderBy: { runDate: 'desc' }, take: BACKUP_READ_LIMIT, select });
-  // Con más de BACKUP_READ_LIMIT fallas seguidas, el último OK queda fuera de la ventana: se busca aparte para que el aviso
-  // diga su fecha en lugar de "todavía no hay ningún respaldo bueno". Es más viejo que todas las filas leídas, así que va al final.
-  if (rows.length === BACKUP_READ_LIMIT && !rows.some(row => row.result === 'OK')) {
-    const lastOk = await db.scheduledRun.findFirst({ where: { job: BACKUP_JOB, result: 'OK' }, orderBy: { runDate: 'desc' }, select });
-    if (lastOk) rows.push(lastOk);
+  const runs = rows.map(parseBackupRun);
+  // Si la ventana está llena y no trae un respaldo bueno (OK que llegó a Drive), el último bueno quedó afuera: se busca
+  // aparte para que el aviso diga su fecha en lugar de "todavía no hay ningún respaldo bueno". Es más viejo que todas las
+  // filas leídas, así que va al final; las reglas de `backupProblem` siguen mirando primero las filas recientes.
+  if (rows.length === BACKUP_READ_LIMIT && !runs.some(isGoodBackup)) {
+    const older = await db.scheduledRun.findFirst({ where: { job: BACKUP_JOB, result: 'OK', detail: { path: '$.uploaded', equals: true } }, orderBy: { runDate: 'desc' }, select });
+    if (older) runs.push(parseBackupRun(older));
   }
-  return backupStatus(rows.map(parseBackupRun), now);
+  return backupStatus(runs, now);
 }
 
 interface Options { db: PrismaClient; currentUser: (request: FastifyRequest) => { id: bigint; role: { code: string } } | undefined }

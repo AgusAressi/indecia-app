@@ -20,6 +20,23 @@
   - **Web:** el texto y el tono de cada aviso. "Drive" se permite solo en `PARTIAL_OK`.
 - **Docs:** D-147 en `dudas.md`, y la guía (`operacion/respaldo.md`) con qué mirar en el log ante el aviso amarillo.
 
+## Respaldo "bueno" = llegó a Drive (Agus, al aprobar el PR)
+- **Antes:** el aviso rojo "más de un día sin un respaldo bueno" (`STALE`) contaba **cualquier** `OK`, incluido uno que
+  solo hizo la copia local.
+- **Ahora:** cuenta solo un `OK` con `uploaded: true`. La respuesta suma `lastGood`, y los textos "el último respaldo
+  bueno es del…" (falló, trabado, más de un día) usan esa fecha. "Salió muy chico" y "no llegó a la nube" siguen
+  hablando del último `OK`.
+- **Si la ventana de 10 filas no trae ninguno bueno,** se busca aparte el último `OK` con `detail.uploaded = true`
+  (filtro JSON de Prisma, probado contra el MySQL de prueba).
+- **Efecto:** con el respaldo a las 23:00, el último bueno es el de ayer a las 23:00. Si esta noche solo queda la copia
+  local, el aviso es amarillo hasta la 01:00 (26 h después del último bueno) y **después rojo**, todo el día de atención,
+  hasta que un respaldo llegue a Drive. O sea: un solo día sin Drive ya da rojo al día siguiente. El amarillo de "no
+  llegó a la nube" casi no se va a ver en horario de atención.
+- **Límite:** `uploaded` es `true` solo si subió todo (diaria y, si tocaba, mensual o anual). Si la diaria llegó y falló
+  la mensual, ese día tampoco cuenta como bueno, y al día siguiente sale el rojo "Hace más de un día que no hay un
+  respaldo bueno", aunque la diaria esté en Drive. La mensual se reintenta esa noche. Pregunta abierta para Agus: si
+  "bueno" debería ser "la diaria llegó a Drive" (pide un campo nuevo en `detail`, cambio de script y de `06`).
+
 ## Desvío
 - **El título lo puse yo:** D-147 fija el texto, no el título. Si Agus prefiere otro, es un cambio de una línea.
 

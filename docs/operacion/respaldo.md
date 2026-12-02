@@ -309,10 +309,12 @@ mes bajás la copia mensual a tu PC o a un pendrive que no queda en el local **[
 
 ## Si algo sale mal
 - **La app avisa "falló el respaldo"** (aviso rojo): mirá el último log en `C:\Indecia-respaldo\logs\`. El código de
-  error dice qué paso falló (base, cifrado, Drive). Sin red, la copia local se hace igual y el aviso es amarillo.
+  error dice qué paso falló (base, cifrado, Drive). Sin red, la copia local se hace igual: esa noche el aviso es
+  amarillo y, al día siguiente, si sigue sin llegar a Drive, rojo.
 - **La app avisa "el respaldo está en Drive, pero no se pudo guardar la copia local o borrar las viejas"** (aviso
   amarillo, D-147): el respaldo del día está a salvo. En el log, `LOCAL_COPY_FAILED` es la copia local o el borrado de
-  las copias locales viejas (el log dice cuál; ¿el disco está conectado y tiene lugar?) y `RETENTION_FAILED` es el borrado de las diarias viejas en Drive (¿el Drive está lleno?).
+  las copias locales viejas (el log dice cuál; ¿el disco está conectado y tiene lugar?) y `RETENTION_FAILED` es el
+  borrado de las diarias viejas en Drive (¿el Drive está lleno?).
 - **Se perdió la PC servidor:** se instala Indecia en otra PC y se sigue el paso 9 contra la base real. Restaurar de
   verdad lleva pasos extra (volver a aplicar anonimizaciones y retiros de consentimiento posteriores a la copia, cerrar
   sesiones), que todavía hay que definir **[pendiente del plan]**.

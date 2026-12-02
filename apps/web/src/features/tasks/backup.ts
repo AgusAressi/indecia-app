@@ -10,7 +10,9 @@ export type BackupLastRun = {
   runDate: string; startedAt: string; finishedAt: string | null; result: 'RUNNING' | 'OK' | 'FAILED';
   sizeBytes: number | null; uploaded: boolean | null; localCopy: boolean | null; errorCode: string | null;
 };
-export type BackupStatus = { lastRun: BackupLastRun | null; lastOk: { finishedAt: string | null; sizeBytes: number | null } | null; problem: BackupProblem | null };
+export type BackupStatus = { lastRun: BackupLastRun | null; lastOk: { finishedAt: string | null; sizeBytes: number | null } | null;
+  /** D-147: el último OK que llegó a Drive; es el "respaldo bueno" de los textos. */
+  lastGood: { finishedAt: string | null } | null; problem: BackupProblem | null };
 export type BackupNotice = { tone: 'danger' | 'warning'; title: string; text: string };
 
 /** Mismo permiso que la revisión diaria (`tasks.review`, A y S): la vendedora no pide el estado (403) ni ve el aviso. */
@@ -26,8 +28,10 @@ const ASK = 'Avisale a quien mantiene el sistema.';
 
 export function backupNoticeText(status: BackupStatus | null): BackupNotice | null {
   if (!status || status.problem === null) return null;
+  // `day` es el del último OK (lo que avisan SMALL y NOT_UPLOADED); `goodDay`, el del último que llegó a Drive (D-147).
   const day = localDay(status.lastOk?.finishedAt);
-  const lastGood = day ? `El último respaldo bueno es del ${day}.` : 'Todavía no hay ningún respaldo bueno.';
+  const goodDay = localDay(status.lastGood?.finishedAt);
+  const lastGood = goodDay ? `El último respaldo bueno es del ${goodDay}.` : 'Todavía no hay ningún respaldo bueno.';
   switch (status.problem) {
     case 'NEVER': return { tone: 'danger', title: 'Todavía no hay respaldos de los datos', text: `El respaldo automático todavía no está configurado o nunca llegó a correr. ${ASK}` };
     case 'STUCK': return { tone: 'danger', title: 'El último respaldo quedó trabado', text: `Empezó y no terminó. ${lastGood} ${ASK}` };

@@ -7,11 +7,20 @@ const ADMIN = ['tasks.use', 'tasks.review', 'inventory.read'];
 const SELLER = ['tasks.use', 'sales.write', 'inventory.read'];
 const run: BackupLastRun = { runDate: '2026-12-01', startedAt: '2026-12-01T06:00:00.000Z', finishedAt: '2026-12-01T06:04:00.000Z', result: 'FAILED', sizeBytes: 123456, uploaded: false, localCopy: true, errorCode: 'UPLOAD_FAILED' };
 // 01:30 UTC del 30/11 = 22:30 del 29/11 en Córdoba: la fecha se muestra en la hora del local.
-const status = (problem: BackupProblem | null, lastOk: BackupStatus['lastOk'] = { finishedAt: '2026-11-30T01:30:00.000Z', sizeBytes: 98765 }): BackupStatus => ({ lastRun: run, lastOk, problem });
+const status = (problem: BackupProblem | null, lastOk: BackupStatus['lastOk'] = { finishedAt: '2026-11-30T01:30:00.000Z', sizeBytes: 98765 }, lastGood: BackupStatus['lastGood'] = lastOk && { finishedAt: lastOk.finishedAt }): BackupStatus => ({ lastRun: run, lastOk, lastGood, problem });
 const PROBLEMS: BackupProblem[] = ['NEVER', 'STUCK', 'FAILED', 'STALE', 'SMALL', 'NOT_UPLOADED', 'PARTIAL_OK'];
 
 test('D-146: un último OK sin hora de fin se trata como sin fecha', () => {
   assert.equal(backupNoticeText(status('FAILED', { finishedAt: null, sizeBytes: 1 }))?.text, 'Todavía no hay ningún respaldo bueno. Avisale a quien mantiene el sistema.');
+});
+
+test('D-147: "el último respaldo bueno" es el último que llegó a Drive, no el último OK', () => {
+  // Anoche solo quedó la copia local (OK sin Drive); el último que llegó a Drive es del 27/11.
+  const localOnly = { finishedAt: '2026-12-01T02:04:00.000Z', sizeBytes: 98765 };
+  assert.equal(backupNoticeText(status('STALE', localOnly, { finishedAt: '2026-11-28T02:00:00.000Z' }))?.text, 'El último respaldo bueno es del 27/11. Avisale a quien mantiene el sistema.');
+  assert.equal(backupNoticeText(status('STALE', localOnly, null))?.text, 'Todavía no hay ningún respaldo bueno. Avisale a quien mantiene el sistema.');
+  // NOT_UPLOADED sigue hablando del último OK (el que no llegó a la nube).
+  assert.match(backupNoticeText(status('NOT_UPLOADED', localOnly, null))!.text, /^El respaldo del 30\/11 se hizo/);
 });
 
 test('D-146: sin problema no hay aviso', () => {
@@ -20,7 +29,7 @@ test('D-146: sin problema no hay aviso', () => {
 });
 
 test('D-146 y D-147: un aviso por cada problema, con título, texto y tono (rojo los graves; amarillo NOT_UPLOADED y PARTIAL_OK)', () => {
-  assert.deepEqual(backupNoticeText({ lastRun: null, lastOk: null, problem: 'NEVER' }), { tone: 'danger', title: 'Todavía no hay respaldos de los datos', text: 'El respaldo automático todavía no está configurado o nunca llegó a correr. Avisale a quien mantiene el sistema.' });
+  assert.deepEqual(backupNoticeText({ lastRun: null, lastOk: null, lastGood: null, problem: 'NEVER' }), { tone: 'danger', title: 'Todavía no hay respaldos de los datos', text: 'El respaldo automático todavía no está configurado o nunca llegó a correr. Avisale a quien mantiene el sistema.' });
   assert.deepEqual(backupNoticeText(status('STUCK')), { tone: 'danger', title: 'El último respaldo quedó trabado', text: 'Empezó y no terminó. El último respaldo bueno es del 29/11. Avisale a quien mantiene el sistema.' });
   assert.deepEqual(backupNoticeText(status('FAILED')), { tone: 'danger', title: 'El último respaldo no se completó', text: 'El último respaldo bueno es del 29/11. Avisale a quien mantiene el sistema.' });
   assert.deepEqual(backupNoticeText(status('STALE')), { tone: 'danger', title: 'Hace más de un día que no hay un respaldo bueno', text: 'El último respaldo bueno es del 29/11. Avisale a quien mantiene el sistema.' });
