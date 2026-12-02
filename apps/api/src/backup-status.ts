@@ -15,7 +15,7 @@ export const BACKUP_READ_LIMIT = 10;
 export const BACKUP_ERROR_CODES = ['CONFIG_INVALID', 'INSTALL_IN_PROGRESS', 'DUMP_FAILED', 'DUMP_INCOMPLETE', 'ENCRYPT_FAILED', 'LOCAL_COPY_FAILED', 'UPLOAD_FAILED', 'RETENTION_FAILED'] as const;
 
 export type BackupResult = 'RUNNING' | 'OK' | 'FAILED';
-export type BackupProblem = 'NEVER' | 'STUCK' | 'FAILED' | 'STALE' | 'SMALL' | 'NOT_UPLOADED';
+export type BackupProblem = 'NEVER' | 'STUCK' | 'FAILED' | 'STALE' | 'SMALL' | 'NOT_UPLOADED' | 'PARTIAL_OK';
 export interface BackupRun {
   runDate: string; startedAt: Date; finishedAt: Date | null; result: BackupResult;
   sizeBytes: number | null; uploaded: boolean | null; localCopy: boolean | null; errorCode: typeof BACKUP_ERROR_CODES[number] | null;
@@ -57,6 +57,9 @@ export function backupProblem(runs: readonly BackupRun[], now: Date): BackupProb
   const [lastOk, previousOk] = oks;
   if (lastOk && previousOk && lastOk.sizeBytes !== null && previousOk.sizeBytes !== null && lastOk.sizeBytes * 2 < previousOk.sizeBytes) return 'SMALL';
   if (lastOk?.uploaded === false) return 'NOT_UPLOADED';
+  // D-147: llegó entero a Drive, pero falló la copia local o el borrado de las viejas. Sin aviso, el disco o el Drive se
+  // llenarían sin que nadie se entere.
+  if (lastOk?.uploaded === true && (lastOk.errorCode === 'LOCAL_COPY_FAILED' || lastOk.errorCode === 'RETENTION_FAILED')) return 'PARTIAL_OK';
   return null;
 }
 

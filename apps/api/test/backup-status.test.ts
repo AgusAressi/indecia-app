@@ -65,6 +65,18 @@ test('D-146: NOT_UPLOADED solo con uploaded === false en el último OK', () => {
   assert.equal(backupProblem([run(), run({ uploaded: false })], NOW), null);
 });
 
+test('D-147: PARTIAL_OK si el último OK llegó entero a Drive pero falló la copia local o el borrado de las viejas', () => {
+  assert.equal(backupProblem([run({ errorCode: 'LOCAL_COPY_FAILED' })], NOW), 'PARTIAL_OK');
+  assert.equal(backupProblem([run({ errorCode: 'RETENTION_FAILED', localCopy: null })], NOW), 'PARTIAL_OK');
+  // Si no llegó entero a Drive, manda NOT_UPLOADED; sin el dato de la subida, no se inventa un aviso.
+  assert.equal(backupProblem([run({ uploaded: false, errorCode: 'LOCAL_COPY_FAILED' })], NOW), 'NOT_UPLOADED');
+  assert.equal(backupProblem([run({ uploaded: null, errorCode: 'RETENTION_FAILED' })], NOW), null);
+  // Solo mira el último OK, y los graves le ganan.
+  assert.equal(backupProblem([run(), run({ errorCode: 'LOCAL_COPY_FAILED' })], NOW), null);
+  assert.equal(backupProblem([run({ errorCode: 'LOCAL_COPY_FAILED', sizeBytes: 100 }), run({ sizeBytes: 1000 })], NOW), 'SMALL');
+  assert.equal(backupProblem([run({ result: 'FAILED', errorCode: 'DUMP_FAILED' }), run({ errorCode: 'LOCAL_COPY_FAILED' })], NOW), 'FAILED');
+});
+
 test('D-146: un detail malformado no rompe la respuesta: cada campo con tipo inesperado queda en null', () => {
   const base = { runDate: new Date('2026-12-02T00:00:00Z'), startedAt: ago(3 * H), finishedAt: ago(2 * H), result: 'OK' };
   for (const detail of [null, 'texto', 42, [1, 2], {}]) {
