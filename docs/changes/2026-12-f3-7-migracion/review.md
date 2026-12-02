@@ -117,24 +117,19 @@ ni cobrables.
 - **Quien tenga el `.env` del servidor** puede escribir en la base sin el CLI. La contraseña del actor protege la autoría
   de la corrida, no la base.
 
-## Preguntas para Agus
-1. **Saldos que se rechazan:** se eligió lo más conservador, y cada uno se corrige en el archivo o en Loguisoft antes de
-   aplicar.
-   - Se rechazan el saldo de una persona inactiva o borrada y el del "Consumidor final".
-   - Un cliente sin cuenta corriente habilitada no se rechaza: se carga igual y el acta lo avisa.
-   - ¿Está bien?
-2. **Granel:** `1.500` se rechaza por ambiguo, y hay que escribir `1,5` o `1500`. `0.250` sí vale. ¿Está bien?
-3. **Producto inactivo contado:** hoy se acepta, aunque no esté en la plantilla. ¿Se rechaza?
-4. **Datos de Loguisoft** para las plantillas (están en `plan.md`, "Qué necesito saber de Loguisoft"):
-   - el listado de saldos con `PersonaID`;
-   - qué signo tiene la deuda;
-   - si hay otras monedas o cuotas;
-   - si el código del conteo es el `Codigo` de productos.
+## Preguntas para Agus: respondidas el 02/12 (D-145)
+1. **Saldos rechazados:** de acuerdo. Los clientes con saldo y sin cuenta corriente van en una sección aparte del acta,
+   para que la dueña decida si se les habilita. Hecho en `docs/changes/2026-12-f3-7-ajustes-acta/`.
+2. **Granel:** de acuerdo. La planilla dice arriba "usá coma para los decimales: 1,5". Hecho en el mismo PR.
+3. **Producto inactivo contado:** se rechaza y queda en el acta. Hecho en el mismo PR.
+4. **Datos de Loguisoft:** pendientes; los mira Agus.
 
 ## Lista de salida (antes del `--apply` real)
 - [ ] Respaldo cifrado con restauración de prueba (D-144, ajuste 2): va inmediatamente después de este PR.
 - [ ] Los 27 saldos negativos resueltos en Loguisoft.
-- [ ] Respuestas a las preguntas 1 a 4.
+- [ ] Datos de Loguisoft para las plantillas (pregunta 4).
+- [ ] Definir quién pasa al sistema la marca "¿Habilitar?" de la dueña (sección de clientes sin cuenta corriente del
+  acta) y cuándo: el acta no habilita nada (D-145, pregunta del `revisor`).
 - [ ] Ensayo completo con una copia y datos ficticios en la PC servidor.
 - [ ] Borrar el acta y los CSV a los 90 días de conciliar (CA-SEG-08).
 

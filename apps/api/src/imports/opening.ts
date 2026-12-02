@@ -121,10 +121,14 @@ const headerKey = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, 
 const isBlank = (row: string[]) => row.every(cell => cell.trim() === '');
 
 interface Table { columns: Map<string, number>; rows: { rowNumber: number; cells: string[] }[] }
-/** Primera fila no vacía = encabezado (columnas extra ignoradas). `rowNumber` cuenta desde 1 con el encabezado. */
+/**
+ * Encabezado = la primera fila no vacía que no empieza con `#` (columnas extra ignoradas). `rowNumber` cuenta las líneas
+ * del archivo desde 1, aviso incluido, así coincide con la fila de Excel.
+ */
 function table(text: string): Table | null {
   const all = parseCsv(text).map((cells, index) => ({ rowNumber: index + 1, cells }));
-  const headerIndex = all.findIndex(row => !isBlank(row.cells));
+  // Las líneas de aviso de la plantilla (empiezan con `#`, D-145) se saltean antes del encabezado.
+  const headerIndex = all.findIndex(row => !isBlank(row.cells) && !(row.cells[0] ?? '').trim().startsWith('#'));
   if (headerIndex < 0) return null;
   const columns = new Map<string, number>();
   all[headerIndex]!.cells.forEach((cell, index) => { const key = headerKey(cell); if (key && !columns.has(key)) columns.set(key, index); });
@@ -252,7 +256,7 @@ export async function prepareOpening(tx: Tx, input: OpeningInput & { now?: Date 
     const counted = all.filter(row => row.raw !== '');
     blankRows = all.length - counted.length;
     const codes = [...new Set(counted.map(row => row.code).filter(Boolean))];
-    const skus = codes.length ? await tx.sku.findMany({ where: { code: { in: codes } }, select: { id: true, code: true, unit: true, tracksStock: true, deletedAt: true, sourceStock: true, product: { select: { name: true } } } }) : [];
+    const skus = codes.length ? await tx.sku.findMany({ where: { code: { in: codes } }, select: { id: true, code: true, unit: true, tracksStock: true, active: true, deletedAt: true, sourceStock: true, product: { select: { name: true } } } }) : [];
     const skuByCode = new Map(skus.map(sku => [sku.code, sku]));
     const firstRow = new Map<string, number>();
     for (const row of counted) {
@@ -262,6 +266,8 @@ export async function prepareOpening(tx: Tx, input: OpeningInput & { now?: Date 
       firstRow.set(row.code, row.rowNumber);
       const sku = skuByCode.get(row.code);
       if (!sku || sku.deletedAt) { reject('conteo', row.rowNumber, 'STOCK_CODE_UNKNOWN', `El código ${row.code} no existe.`); continue; }
+      // D-145: un producto inactivo no está en la plantilla; si se contó igual, se rechaza y queda en la lista de rechazos.
+      if (!sku.active) { reject('conteo', row.rowNumber, 'STOCK_PRODUCT_INACTIVE', `El producto ${row.code} (${sku.product.name}) está inactivo: no se carga en la apertura. Sacalo del conteo o reactivalo antes.`); continue; }
       if (sku.unit === 'PENDING') { reject('conteo', row.rowNumber, 'STOCK_UNIT_PENDING', `El producto ${row.code} no está clasificado (unidad o granel): clasificalo antes de la apertura.`); continue; }
       if (!sku.tracksStock) { reject('conteo', row.rowNumber, 'STOCK_NOT_TRACKED', `El producto ${row.code} no lleva stock.`); continue; }
       const parsedQuantity = countQuantity(row.raw, sku.unit);
@@ -412,9 +418,10 @@ export function renderActa(plan: OpeningPlan, context: ActaContext): string {
   out.push('Saldo positivo = el cliente debe. La dueña revisa y aprueba cada saldo (RF-MIG-01).', '');
   // `seguridad` M2: el id interno del cliente entra en el SHA (si un alias cambiara de persona, cambia el acta).
   out.push(tableOf(['ID Loguisoft', 'Cliente', 'Id interno', 'Saldo'], plan.customers.lines.map(l => [l.loguisoftId, l.name, String(l.customerId), money(l.amount)]), 'Ningún saldo para cargar.'), '');
-  out.push('### Aviso: clientes con saldo y sin cuenta corriente habilitada', '');
-  out.push('El saldo se carga igual; la dueña decide si les habilita la cuenta corriente.', '');
-  out.push(tableOf(['ID Loguisoft', 'Cliente', 'Id interno', 'Saldo'], creditDisabled.map(l => [l.loguisoftId, l.name, String(l.customerId), money(l.amount)]), 'Ninguno.'), '');
+  // D-145: sección aparte, para que la dueña marque a quién se le habilita la cuenta corriente.
+  out.push('## Clientes con saldo y sin cuenta corriente habilitada', '');
+  out.push('El saldo se carga igual. La dueña marca Sí o No en cada cliente. Marcarlo acá no habilita nada: la cuenta corriente se habilita después, desde la ficha del cliente.', '');
+  out.push(tableOf(['ID Loguisoft', 'Cliente', 'Id interno', 'Saldo', '¿Habilitar? (Sí / No)'], creditDisabled.map(l => [l.loguisoftId, l.name, String(l.customerId), money(l.amount), '']), 'Ninguno.'), '');
 
   out.push('## Rechazos', '');
   out.push('Cualquier rechazo frena toda la apertura: se corrige el archivo o la base y se vuelve a generar el acta.', '');
@@ -567,10 +574,13 @@ async function reconcile(tx: Tx, plan: OpeningPlan) {
 
 const csvField = (value: string) => /[";\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 
+/** Aviso arriba de la planilla (Agus, D-145): a granel, `1.500` se rechaza por ambiguo. */
+export const COUNT_TEMPLATE_NOTICE = '# Usá coma para los decimales: 1,5';
+
 /** CSV de la plantilla (puro, para testearlo). Con BOM para que Excel muestre bien los acentos. */
 export function countTemplateCsv(skus: { code: string; name: string; unit: Unit }[]): string {
   const rows = [...skus].sort(byCode).map(sku => [sku.code, sku.name, unitLabel(sku.unit), ''].map(csvField).join(';'));
-  return `\ufeff${['codigo;nombre;unidad;cantidad', ...rows].join('\n')}\n`;
+  return `\ufeff${[COUNT_TEMPLATE_NOTICE, 'codigo;nombre;unidad;cantidad', ...rows].join('\n')}\n`;
 }
 
 /** Plantilla para la dueña: todos los productos activos que llevan stock, con la cantidad vacía. */

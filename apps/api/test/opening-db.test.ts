@@ -95,13 +95,20 @@ test('MySQL: apertura de la convivencia (CA-MIG-01 a CA-MIG-06)', { skip: proces
     assert.equal(preview.summary.customers.total, '1820.50');
     assert.equal((await previewOpening(db, base)).actaSha, preview.actaSha, 'el acta es determinista');
     assert.ok(preview.acta.includes(`| 990001 | Cliente Ficticio Uno | ${cA} | $ 1500.50 |`));
-    assert.ok(preview.acta.split('### Aviso: clientes con saldo y sin cuenta corriente habilitada')[1]!.includes(`| 990002 | Cliente Ficticio Dos | ${cB} | $ 320.00 |`));
+    // D-145: sección aparte, con la columna para que la dueña marque si se habilita la cuenta corriente.
+    assert.ok(preview.acta.split('## Clientes con saldo y sin cuenta corriente habilitada')[1]!.split('## Rechazos')[0]!.includes(`| 990002 | Cliente Ficticio Dos | ${cB} | $ 320.00 |  |`));
     assert.deepEqual(await counts(), untouched, 'la vista previa no escribe');
 
     // ── CA-MIG-02: cualquier rechazo deja la base sin cambios ──
     let rejected = await rejectedWithoutWrites({ ...base, stockCsv: stockCsv('999999;x;1', '900001;x;1', '900001;x;2', '900005;x;1', '900006;x;1', '900002;x;1,2345', '900004;x;1.5', ';x;3', '900003;x;-1') });
     assert.deepEqual(rejected.plan.rejections.map(r => [r.rowNumber, r.code]), [[2, 'STOCK_CODE_UNKNOWN'], [4, 'STOCK_CODE_REPEATED'], [5, 'STOCK_UNIT_PENDING'], [6, 'STOCK_NOT_TRACKED'], [7, 'STOCK_QUANTITY_INVALID'], [8, 'UNIT_QUANTITY_FORMAT'], [9, 'STOCK_CODE_MISSING'], [10, 'STOCK_QUANTITY_INVALID']]);
     assert.deepEqual(await codesOf({ ...base, stockCsv: stockCsv('900002;x;1.500') }), ['BULK_QUANTITY_AMBIGUOUS']);
+    // D-145: un producto inactivo contado se rechaza y aparece en el acta.
+    rejected = await rejectedWithoutWrites({ ...base, stockCsv: stockCsv('900007;x;1') });
+    assert.deepEqual(rejected.plan.rejections.map(r => [r.rowNumber, r.code]), [[2, 'STOCK_PRODUCT_INACTIVE']]);
+    assert.ok(rejected.acta.includes('STOCK_PRODUCT_INACTIVE'));
+    // D-145: la planilla con el aviso arriba se lee igual.
+    assert.deepEqual(await codesOf({ ...base, stockCsv: '# Usá coma para los decimales: 1,5\n' + stockCsv('900001;x;12') }), []);
     rejected = await rejectedWithoutWrites({ ...base, customersCsv: balances('990003;10', '990004;10', '990001;10', '990011;5', '990099;10', '990002;1,234', 'abc;1') });
     assert.deepEqual(rejected.plan.rejections.map(r => [r.rowNumber, r.code]), [[2, 'NOT_A_CUSTOMER'], [3, 'CUSTOMER_ANONYMIZED'], [5, 'DUPLICATE_CUSTOMER'], [6, 'CUSTOMER_UNKNOWN'], [7, 'BALANCE_DECIMALS'], [8, 'BALANCE_ID_INVALID']]);
     // Revisor Q1 y Q3: inactivo, "Consumidor final", un 0 de un ID que no existe y un 0 repetido (alias) también frenan.
