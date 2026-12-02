@@ -4,7 +4,8 @@ import { errorMessage } from '../../api';
 import { Alert, AttentionList, Button, type AttentionItem } from '../../ui';
 import { homePendingLabel } from '../home/home';
 import { canReviewTasks, pendingCountText, REVIEW_HOUR, REVIEW_NOTICE_TITLE, reviewProblem, reviewProblemText, reviewRunText, showReviewNotice, type ReviewStatus } from './tasks';
-import { countPendingTasks, readReviewStatus, runReview } from './tasksApi';
+import { backupNoticeText, canReadBackupStatus, type BackupStatus } from './backup';
+import { countPendingTasks, readBackupStatus, readReviewStatus, runReview } from './tasksApi';
 import './tasks.css';
 
 type Props = { permissions: readonly string[]; csrfToken: string; onExpired: (error: unknown) => void; onOpenTasks: () => void };
@@ -30,12 +31,16 @@ function useHomeRead<T>(enabled: boolean, read: (signal: AbortSignal) => Promise
 /**
  * F2.4 · Inicio: "N tareas pendientes" con acceso a Tareas (los tres roles) y, para administración y superadmin, el aviso
  * de que la revisión diaria de vencimientos no se completó, con "Reintentar" (D-115). El aviso no bloquea: se puede
- * seguir trabajando.
+ * seguir trabajando. Arriba de todo, también para A y S, el aviso del respaldo cifrado si tiene un problema (D-146).
  */
 export function HomeTasks({ permissions, csrfToken, onExpired, onOpenTasks }: Props) {
   const reviewer = canReviewTasks(permissions);
   const count = useHomeRead(true, countPendingTasks, onExpired);
   const review = useHomeRead<ReviewStatus>(reviewer, readReviewStatus, onExpired);
+  // D-146: estado del respaldo, solo A y S. Sin "Reintentar": el respaldo lo corre la tarea nocturna, no la app.
+  const backupReader = canReadBackupStatus(permissions);
+  const backup = useHomeRead<BackupStatus>(backupReader, readBackupStatus, onExpired);
+  const backupNotice = backupReader ? backupNoticeText(backup.data) : null;
   const [running, setRunning] = useState(false), [result, setResult] = useState<{ tone: 'success' | 'warning' | 'danger'; text: string } | null>(null);
   const status = review.data, problem = status ? reviewProblem(status) : null;
 
@@ -59,6 +64,8 @@ export function HomeTasks({ permissions, csrfToken, onExpired, onOpenTasks }: Pr
   // avisos de la revisión diaria (solo administración y superadmin) siguen arriba, sin bloquear.
   const items: AttentionItem[] = pending ? [{ id: 'tasks', icon: ListChecks, tone: 'pending', title: pendingCountText(pending), detail: 'Lista compartida: la que hace una tarea la marca y queda registrado quién y cuándo.', onOpen: onOpenTasks }] : [];
   return <div className="home-tasks">
+    {backupNotice && <Alert tone={backupNotice.tone} title={backupNotice.title} blocking={false}><p>{backupNotice.text}</p></Alert>}
+    {backupReader && backup.error && !backup.data && <Alert tone="warning" title="No pudimos consultar el estado del respaldo" actions={<Button onClick={backup.reload}><RefreshCw size={16} aria-hidden="true" />Volver a consultar</Button>}><p>{backup.error}</p></Alert>}
     {reviewer && status && showReviewNotice(permissions, status) && problem && <Alert tone="warning" title={REVIEW_NOTICE_TITLE} aria-busy={running}
       actions={<Button variant="primary" disabled={running} onClick={() => void retry()}><RefreshCw size={16} aria-hidden="true" />{running ? 'Reintentando…' : 'Reintentar'}</Button>}>
       <p>{reviewProblemText(problem, status.lastRun)}</p>

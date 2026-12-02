@@ -389,8 +389,9 @@ Access controls se puede limitar a que solo vean el 443 (Indecia). Lo armamos ju
 ## 12. Actualizar a una versión nueva
 Cuando se mergee algo que hay que instalar, te paso **la versión aprobada** (etiqueta o commit de `main`).
 1. **Fuera del horario del local.**
-2. **El respaldo de hoy, hecho y comprobado** (cuando exista el paso 4 del orden; el script lo pregunta y no sigue sin un
-   `SI`).
+2. **El respaldo de hoy, hecho y comprobado:** `Start-ScheduledTask -TaskName "Indecia respaldo"` y fijate en el log
+   y en Drive ([`respaldo.md`](respaldo.md), paso 5). El script lo pregunta y no sigue sin un `SI`; mientras corre, el
+   respaldo no arranca (archivo `C:\Indecia-respaldo\instalacion-en-curso.lock`).
 3. Leé la descripción del PR: dice si hay migración, si hay un control previo y si volver el código es compatible.
 4. **(admin)** (el script detiene y arranca el servicio):
    ```powershell
@@ -437,7 +438,8 @@ Mirá **en qué paso** frenó el script (las líneas `==> 1/6` a `==> 6/6`):
 Nada real entra (ni clientes, ni ventas, ni la importación de Loguisoft) hasta que estén **todos**:
 - el disco cifrado (paso 3), con la clave comprobada en el gestor y en papel (D-80);
 - el servicio con su propia cuenta sin administrador (paso 9.5);
-- F3.8 y el respaldo cifrado diario (paso 4 del orden, D-135);
+- F3.8 y el respaldo cifrado diario ([`respaldo.md`](respaldo.md), paso 4 del orden, D-135), con la primera restauración
+  de prueba hecha antes del primer `--apply` real (D-146);
 - la verificación en dos pasos de todas las cuentas de Indecia (paso 1).
 
 ---

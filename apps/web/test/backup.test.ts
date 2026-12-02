@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { backupNoticeText, canReadBackupStatus, type BackupLastRun, type BackupProblem, type BackupStatus } from '../src/features/tasks/backup.ts';
+
+// Datos ficticios. El problema lo calcula la API (`06` 4.9, D-146); la web solo elige el texto del aviso.
+const ADMIN = ['tasks.use', 'tasks.review', 'inventory.read'];
+const SELLER = ['tasks.use', 'sales.write', 'inventory.read'];
+const run: BackupLastRun = { runDate: '2026-12-01', startedAt: '2026-12-01T06:00:00.000Z', finishedAt: '2026-12-01T06:04:00.000Z', result: 'FAILED', sizeBytes: 123456, uploaded: false, localCopy: true, errorCode: 'UPLOAD_FAILED' };
+// 01:30 UTC del 30/11 = 22:30 del 29/11 en Córdoba: la fecha se muestra en la hora del local.
+const status = (problem: BackupProblem | null, lastOk: BackupStatus['lastOk'] = { finishedAt: '2026-11-30T01:30:00.000Z', sizeBytes: 98765 }): BackupStatus => ({ lastRun: run, lastOk, problem });
+const PROBLEMS: BackupProblem[] = ['NEVER', 'STUCK', 'FAILED', 'STALE', 'SMALL', 'NOT_UPLOADED'];
+
+test('D-146: un último OK sin hora de fin se trata como sin fecha', () => {
+  assert.equal(backupNoticeText(status('FAILED', { finishedAt: null, sizeBytes: 1 }))?.text, 'Todavía no hay ningún respaldo bueno. Avisale a quien mantiene el sistema.');
+});
+
+test('D-146: sin problema no hay aviso', () => {
+  assert.equal(backupNoticeText(status(null)), null);
+  assert.equal(backupNoticeText(null), null);
+});
+
+test('D-146: un aviso por cada problema, con título, texto y tono (NOT_UPLOADED es leve)', () => {
+  assert.deepEqual(backupNoticeText({ lastRun: null, lastOk: null, problem: 'NEVER' }), { tone: 'warning', title: 'Todavía no hay respaldos de los datos', text: 'El respaldo automático todavía no está configurado o nunca llegó a correr. Avisale a quien mantiene el sistema.' });
+  assert.deepEqual(backupNoticeText(status('STUCK')), { tone: 'warning', title: 'El último respaldo quedó trabado', text: 'Empezó y no terminó. El último respaldo bueno es del 29/11. Avisale a quien mantiene el sistema.' });
+  assert.deepEqual(backupNoticeText(status('FAILED')), { tone: 'warning', title: 'El último respaldo no se completó', text: 'El último respaldo bueno es del 29/11. Avisale a quien mantiene el sistema.' });
+  assert.deepEqual(backupNoticeText(status('STALE')), { tone: 'warning', title: 'Hace más de un día que no hay un respaldo bueno', text: 'El último respaldo bueno es del 29/11. Avisale a quien mantiene el sistema.' });
+  assert.deepEqual(backupNoticeText(status('SMALL')), { tone: 'warning', title: 'El último respaldo salió mucho más chico de lo normal', text: 'El del 29/11 puede estar incompleto y hay que revisarlo. Avisale a quien mantiene el sistema.' });
+  assert.deepEqual(backupNoticeText(status('NOT_UPLOADED')), { tone: 'info', title: 'No se completó la copia en la nube', text: 'El respaldo del 29/11 se hizo, pero la copia en la nube quedó incompleta. Se puede seguir trabajando; si se repite, avisale a quien mantiene el sistema.' });
+});
+
+test('D-146: sin un respaldo bueno, lo dice en vez de mostrar una fecha', () => {
+  assert.equal(backupNoticeText(status('FAILED', null))?.text, 'Todavía no hay ningún respaldo bueno. Avisale a quien mantiene el sistema.');
+  assert.equal(backupNoticeText(status('STUCK', null))?.text, 'Empezó y no terminó. Todavía no hay ningún respaldo bueno. Avisale a quien mantiene el sistema.');
+});
+
+test('D-146: textos para el mostrador, sin jerga técnica, códigos de error ni tamaños', () => {
+  const forbidden = /dump|rclone|drive|api|mysql|cifrad|sha|byte|\bkb\b|\bmb\b|\bgb\b|error|code|[A-Z]{2,}_[A-Z]|123456|98765|null|undefined/i;
+  for (const problem of PROBLEMS) {
+    for (const lastOk of [status(problem).lastOk, null]) {
+      const notice = backupNoticeText(status(problem, lastOk));
+      assert.ok(notice, problem);
+      const text = `${notice.title} ${notice.text}`;
+      assert.doesNotMatch(text, forbidden, `${problem}: ${text}`);
+      assert.match(text, /avisale a quien mantiene el sistema/i, `${problem} dice qué hacer`);
+    }
+  }
+});
+
+test('D-146: la vendedora no pide el estado del respaldo; administración y superadmin, sí', () => {
+  assert.equal(canReadBackupStatus(SELLER), false);
+  assert.equal(canReadBackupStatus(ADMIN), true);
+  assert.equal(canReadBackupStatus([]), false);
+});

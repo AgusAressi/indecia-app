@@ -125,11 +125,13 @@ ni cobrables.
 4. **Datos de Loguisoft:** pendientes; los mira Agus.
 
 ## Lista de salida (antes del `--apply` real)
-- [ ] Respaldo cifrado con restauración de prueba (D-144, ajuste 2): va inmediatamente después de este PR.
+- [ ] Respaldo cifrado instalado y **primera restauración de prueba hecha** (D-144, D-146): antes del primer `--apply`
+  real.
 - [ ] Los 27 saldos negativos resueltos en Loguisoft.
 - [ ] Datos de Loguisoft para las plantillas (pregunta 4).
-- [ ] Definir quién pasa al sistema la marca "¿Habilitar?" de la dueña (sección de clientes sin cuenta corriente del
-  acta) y cuándo: el acta no habilita nada (D-145, pregunta del `revisor`).
+- [ ] **Marca "¿Habilitar?" del acta** (clientes con saldo y sin cuenta corriente): la carga Agus en la ficha de cada
+  cliente después de la apertura y **antes de la primera corrida del script diario**; si no, el script rechaza sus ventas
+  a cuenta (D-146).
 - [ ] Ensayo completo con una copia y datos ficticios en la PC servidor.
 - [ ] Borrar el acta y los CSV a los 90 días de conciliar (CA-SEG-08).
 

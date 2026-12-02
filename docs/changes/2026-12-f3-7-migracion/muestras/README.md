@@ -51,3 +51,6 @@ Datos **ficticios**: los códigos (`9000xx`) y los IDs de Loguisoft (`9900xx`) s
      - la contraseña del `--actor`, sin eco. Se verifica igual que en el ingreso y no se guarda.
    - Repetirlo responde "ya aplicada".
 6. La app se vuelve a levantar después de ver la conciliación en verde.
+7. **Antes de la primera corrida del script diario:** Agus carga en la ficha de cada cliente la marca "¿Habilitar?" que
+   hizo la dueña en el acta (sección de clientes con saldo y sin cuenta corriente). Si no, el script rechaza sus ventas a
+   cuenta (D-146).

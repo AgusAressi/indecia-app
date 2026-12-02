@@ -8,7 +8,9 @@
     1. Controles (no cambian nada): Node 24, git, .env de producción, código sin cambios a mano, versión aprobada
        (un commit de la línea principal de origin/main: los merges, no los commits sueltos de una rama).
     2. Confirmación del respaldo (o, en la primera instalación, de que la base es nueva).
-    3. Detiene el servicio, pone el código en esa versión, instala dependencias y compila.
+    3. Deja el bloqueo del respaldo nocturno (C:\Indecia-respaldo\instalacion-en-curso.lock, D-146; frena si hay un
+       respaldo corriendo y lo borra al terminar), detiene el
+       servicio, pone el código en esa versión, instala dependencias y compila.
     4. Migraciones con el usuario de migraciones (la clave se pide en el momento y no se guarda).
     5. Registra la versión (apps/api/version.json e instalaciones.log).
     6. Arranca el servicio y espera /api/health con el commit nuevo y /api/ready (la API llega a la base).
@@ -113,6 +115,35 @@ $pregunta = if ($anterior) { '¿Hiciste y comprobaste el respaldo de hoy? Escrib
 $respuesta = if ($Ensayo) { Ensayo 'INDECIA_ENSAYO_RESPALDO' } else { Read-Host $pregunta }
 if ($respuesta -cne 'SI') { Frenar 'sin respaldo (o sin confirmar que la base es nueva) no se instala.' }
 
+# Bloqueo para el respaldo nocturno (D-146): mientras exista este archivo, respaldo.mjs no vuelca (INSTALL_IN_PROGRESS),
+# porque un ALTER de una migración en medio del volcado rompe la foto.
+# - Va en C:\Indecia-respaldo (no en C:\Indecia, que el usuario de la tarea no puede leer). Si esa carpeta no existe,
+#   todavía no hay respaldo instalado y no hace falta.
+# - Se crea recién acá, después de la pregunta del respaldo, para que se pueda correr el respaldo a mano mientras el
+#   script espera el SI.
+# - Primero se crea el bloqueo y DESPUÉS se mira si hay un respaldo corriendo (la tarea, o el respaldo-en-curso.lock que
+#   deja respaldo.mjs en su workDir); respaldo.mjs hace lo mismo al revés. Así, si arrancan a la vez, uno ve al otro.
+# - Se borra al terminar, también si falla o se frena (el finally del final corre aunque haya un exit).
+$baseRespaldo = 'C:\Indecia-respaldo'
+$bloqueoRespaldo = $null
+if (Test-Path $baseRespaldo) {
+  $bloqueoRespaldo = Join-Path $baseRespaldo 'instalacion-en-curso.lock'
+  Set-Content -Path $bloqueoRespaldo -Encoding ascii -Value ("instalando {0} desde {1}" -f $Version, (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
+  $trabajoRespaldo = Join-Path $baseRespaldo 'trabajo'
+  try {
+    $cfgRespaldo = Get-Content -Raw -Encoding UTF8 (Join-Path $baseRespaldo 'config\respaldo.json') | ConvertFrom-Json
+    if ($cfgRespaldo.workDir) { $trabajoRespaldo = [string]$cfgRespaldo.workDir }
+  } catch { } # sin configuración legible queda la carpeta por defecto
+  $tareaRespaldo = Get-ScheduledTask -TaskName 'Indecia respaldo' -ErrorAction SilentlyContinue
+  $tareaCorriendo = [bool]($tareaRespaldo -and $tareaRespaldo.State -eq 'Running')
+  if ($tareaCorriendo -or (Test-Path (Join-Path $trabajoRespaldo 'respaldo-en-curso.lock'))) {
+    Remove-Item -Path $bloqueoRespaldo -Force -ErrorAction SilentlyContinue
+    Frenar ("hay un respaldo corriendo; esperá a que termine y volvé a correr el script. Si no hay ninguno (Programador de tareas, " +
+      '"Indecia respaldo") y el archivo respaldo-en-curso.lock de la carpeta de trabajo del respaldo tiene más de 1 hora, es de una corrida cortada: borralo.')
+  }
+}
+try { # hasta el final del script (sin sangría extra, para no mover todo lo que sigue)
+
 # ---------------------------------------------------------------- 3. Código
 Paso '3/6 Código, dependencias y compilación'
 $servicioExiste = (-not $SinServicio) -and [bool](Get-Service $Servicio -ErrorAction SilentlyContinue)
@@ -194,3 +225,8 @@ if (-not $ok) {
 }
 Registrar "OK $commit"
 Write-Host "`nListo: Indecia $Version ($($commit.Substring(0, 7))) instalado, respondiendo y con la base." -ForegroundColor Green
+} finally {
+  # El respaldo nocturno vuelve a correr. Si este script se cortó a la fuerza (ventana cerrada), el archivo queda y la app
+  # avisa que el respaldo falló con INSTALL_IN_PROGRESS: se borra a mano (C:\Indecia-respaldo\instalacion-en-curso.lock).
+  if ($bloqueoRespaldo) { Remove-Item -Path $bloqueoRespaldo -Force -ErrorAction SilentlyContinue }
+}
