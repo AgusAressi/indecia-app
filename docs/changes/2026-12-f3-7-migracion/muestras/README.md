@@ -1,0 +1,48 @@
+# Muestras de la apertura (F3.7, PR A)
+
+Datos **ficticios**: los códigos (`9000xx`) y los IDs de Loguisoft (`9900xx`) son inventados. Son los mismos que usa
+`apps/api/test/opening-db.test.ts`.
+
+## Dónde van los archivos reales
+- El conteo, los saldos y el acta tienen nombres y saldos de clientes: se tratan como una exportación de Loguisoft
+  (CA-SEG-08).
+- Van en una carpeta solo de Agus, **fuera del repositorio y fuera de OneDrive o Drive**, por ejemplo `C:\apertura\`.
+  El CLI rechaza archivos dentro del repositorio.
+- Se borran a los 90 días de conciliar la apertura.
+
+## Conteo (`conteo-ejemplo.csv`)
+- Separador `;`, con encabezado. Se aceptan UTF-8 (con o sin BOM) y el CSV de Excel en Windows.
+- Columnas que se usan: `codigo` y `cantidad`. Las demás (`nombre`, `unidad`) son de la planilla y se ignoran.
+- `cantidad`, nunca negativa:
+  - por unidad: un entero escrito sin coma ni punto. `1.000`, `1,0` y similares se rechazan con `UNIT_QUANTITY_FORMAT`;
+  - granel (kg): hasta 3 decimales, con coma o punto. Un punto seguido de exactamente 3 dígitos (`1.500`) es ambiguo y
+    se rechaza con `BULK_QUANTITY_AMBIGUOUS`: hay que escribir `1,5` o `1500`.
+- Cantidad **vacía** = no se contó: el producto arranca en 0 y, si tenía stock en Loguisoft, aparece en el acta para que
+  La dueña lo cuente o confirme 0 (D-103). Un `0` escrito sí es una apertura en 0. El acta dice cuántas filas vinieron
+  sin cantidad.
+
+## Saldos de clientes (`saldos-ejemplo.csv`)
+- Columnas: `loguisoft_id` (el `PersonaID`) y `saldo`.
+- `saldo` positivo = el cliente debe. Coma o punto decimal, sin separador de miles, hasta 2 decimales.
+- `0` no se carga, pero su ID tiene que existir y no repetirse.
+- Un saldo **negativo** frena la apertura: se resuelve en Loguisoft antes (decisión 4).
+- También frenan: un cliente inactivo o borrado y el "Consumidor final" genérico.
+- Un cliente sin cuenta corriente habilitada no frena: aparece en el acta como aviso.
+
+## Flujo
+1. Plantilla del conteo, que la dueña completa en la columna `cantidad`:
+   `npm run opening:template -- C:\apertura\conteo.csv`
+2. Vista previa. No escribe en la base. Valida todo, escribe el acta (no pisa una que ya exista) y muestra su SHA-256
+   y un resumen sin nombres. Si hay rechazos, se corrige y se repite con otro nombre de acta:
+   `npm run opening:preview -- --stock C:\apertura\conteo.csv --customers C:\apertura\saldos.csv --cutoff 2027-01-03T21:00 --actor <usuario> --acta C:\apertura\acta.md`
+3. La dueña revisa el acta (conteo, no contados, diferencias y cada saldo). Se anota a mano el SHA-256 en el renglón de
+   las firmas y firman la dueña y Superadmin.
+4. **Con la app detenida, se toma el respaldo de la base** (decisión 7). Sin respaldo no se aplica.
+5. Aplicación, con los mismos argumentos más el SHA:
+   `npm run opening:apply -- <los mismos argumentos> --acta-sha <sha>`
+   - Vuelve a calcular el acta y aplica solo si el SHA coincide.
+   - En la base real se agrega `--real`. Ahí exige la base `indecia` en la misma PC y pide por la terminal:
+     - la frase `APLICAR APERTURA EN indecia <primeros 8 caracteres del SHA>`;
+     - la contraseña del `--actor`, sin eco. Se verifica igual que en el ingreso y no se guarda.
+   - Repetirlo responde "ya aplicada".
+6. La app se vuelve a levantar después de ver la conciliación en verde.

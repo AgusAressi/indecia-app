@@ -1,6 +1,8 @@
 # 06 · Arquitectura y componentes
 
-> Estado: **v1.9 completo** · Responsable: Mati (D-011) · Versión: v1.9 (2026-12-01)
+> Estado: **v1.10 completo** · Responsable: Mati (D-011) · Versión: v1.10 (2026-12-01)
+> Cambios v1.9 → v1.10 (01/12/2026, TP2, editado por la IA de Agus con el ok de Agus): la migración (4.2) pasa de `POST /migraciones/*` a un CLI con acta firmada por la dueña (F3.7, D-23 y D-144).
+>
 > Cambios v1.8 → v1.9 (01/12/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 suma la anonimización de clientes de F3.1 PR B (4.8; `08` 2.2, CP-SEG-12 y 13, D-32).
 >
 > Cambios v1.7 → v1.8 (28/11/2026, TP2, editado por la IA de Agus con el ok de Agus): la sección 4 suma los clientes de F3.1 PR A (4.7): cuenta corriente con suspensión y límite que avisa sin bloquear (RF-CLI-08, 09 y 11), consentimiento de mensajes (RF-CLI-10), DNI único normalizado (RN-CLI-04), búsqueda por DNI desde la venta (RF-CLI-05), alta básica de la vendedora (`08` 4.2) y lo que ve la vendedora en `/people` (D-19 (dudas)). Permiso nuevo `customers.manage` (A S).
@@ -330,8 +332,8 @@ Rol: **A** = Administrador (dueña) · **S** = Superadmin (Agus) · **V** = Vend
 | Tareas | Listar, crear, marcar hecha | `GET/POST /tareas`, `POST /tareas/{id}/hecha` | A S V | — | Registra quién y cuándo (CA-TAR-01) |
 | Informes | Panel de números | `GET /panel` | A S | — | Nunca a V (RN-PAN-01) |
 | Informes | Exportación para el contador | `GET /exportaciones/contador?mes=` | A S | — | Semana y medio de pago (RF-VEN-10). **A implementar en F3.5:** agrupa por la fecha de **cada evento** (la venta en su mes, la anulación en el suyo), no por el estado actual de la venta (D-48 (dudas)); el mes exportado queda en `AccountantExport` (D-30 (dudas)) |
-| Migración | Aprobar saldos de apertura | `POST /migraciones/aprobaciones` | A S | sí | RF-MIG-01; unificado con `08` 4.2 (RT-14) |
-| Migración | Ejecutar etapa de importación | `POST /migraciones/{etapa}` | S | sí | Solo con aprobación de saldos (RF-MIG-01) |
+| Migración | Aprobar saldos de apertura | Acta impresa que genera `npm run opening:preview` (F3.7) | A S | — | RF-MIG-01; la firma la dueña (D-144). Reemplaza a `POST /migraciones/aprobaciones` (D-23) |
+| Migración | Ejecutar etapa de importación | `npm run opening:apply` (CLI, no HTTP) | S | sí (por el SHA-256 del acta) | Solo con el SHA del acta firmada, recalculado al aplicar; `--real` exige la base `indecia` en la misma PC (127.0.0.1), una frase de confirmación con el comienzo del SHA y la contraseña del Superadmin que la corre (F3.7, D-144). Reemplaza a `POST /migraciones/{etapa}` |
 
 **`shiftId` opcional en las correcciones de administración** (F1.2, decisión de Agus): devolución de cobros
 (`POST /sales/{id}/cancel`, `POST /payments/{id}/reverse`), corrección de un turno confirmado

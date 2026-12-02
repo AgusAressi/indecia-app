@@ -134,6 +134,40 @@ jobs:
         env:
           CUSTOMERS_DB_TEST: "1"
 
+  migration-integration:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4.7
+        env:
+          MYSQL_DATABASE: indecia_opening_ci_dev
+          MYSQL_USER: indecia
+          MYSQL_PASSWORD: ci-only-password
+          MYSQL_ROOT_PASSWORD: ci-only-root-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      DATABASE_URL: mysql://indecia:ci-only-password@127.0.0.1:3306/indecia_opening_ci_dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run db:migrate
+      # F3.7 PR A: apertura de la convivencia (stock y saldos) contra MySQL. Base propia y vacía: la apertura exige que
+      # no haya movimientos ni cobrables, y el `--apply` correcto se confirma de verdad.
+      - run: node --import tsx --test --test-concurrency=1 apps/api/test/opening-db.test.ts
+        env:
+          OPENING_DB_TEST: "1"
+
   procurement-integration:
     runs-on: ubuntu-latest
     services:
