@@ -143,7 +143,7 @@ Para cada uno: cómo se ve y **qué cambia en `src/ui/`**.
 | **Lista para tildar** | Filas con casilla 20 px (`accent-color: accent`), título, detalle y cantidad a la derecha; tachado al tildar. | Nuevo `CheckList` (pedidos, tareas). |
 | **Calendario de vencimientos** | Grilla de 7 columnas desde el lunes; celdas `--radius-md` (12 px) `surface-2`; hoy con borde `ink` y fondo `accent-soft`; puntos de 6 px: rojo = vencimiento corto, amarillo = normal, azul = congelado; leyenda con los mismos puntos. | Nuevo `ExpiryCalendar`. |
 | **Gráfico de barras** | Barras `accent-soft` con borde `accent`; la del día en `ink`; grilla `border`; ejes en `text-2`. Título y nota debajo ("ventas por fecha de venta, no por cobro"). | Nuevo `BarChart` simple (SVG). |
-| **Estado vacío** | Ícono verde 28 px + título + una línea de qué va a aparecer y cuándo. | `ui-empty-state` (G6; `ui-empty` queda para "Sin dato"): ajustar textos y tamaño de ícono. |
+| **Estado vacío** | Ícono verde 28 px + título + una línea de qué va a aparecer y cuándo. | `EmptyState` (`.ui-empty-state`, G6, 18/11). `.ui-empty` sigue siendo el "Sin dato" de las celdas (`TextCell`). |
 | **Celular: escáner** | Área oscura con marco y línea roja; botón primario "Escanear producto" de 48 px. | Nuevo (TP2: cámara real). |
 | **Celular: cantidad** | Stepper píldora con botones de 40 px. | Nuevo `Stepper`. |
 | **Celular: medios de pago** | Grilla 2 × 3 de botones de 56 px con subtítulo (Efectivo · calcula el vuelto, Transferencia · Mercado Pago, Débito/Crédito/QR · Payway, Más opciones). | Nuevo. |

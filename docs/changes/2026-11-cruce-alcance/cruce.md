@@ -1,7 +1,8 @@
 # Cruce de alcance y fechas · lo P0 que falta
 
 > **Actualizado el 13/11/2026 con las decisiones de H0** (Agus con Mati: D-027 de `docs/tp1/decisiones.md`, D-60 a
-> D-84 de `changes/2026-11-tp2-fase-0/dudas.md`, con las respuestas de Agus al PR #25). La sección 0 es el calendario vigente. Las secciones 1 a 7 son el
+> D-84 de `changes/2026-11-tp2-fase-0/dudas.md`, con las respuestas de Agus al PR #25), y el 03/12/2026 con D-149
+> (convivencia desde principios de enero, supuestos confirmados). La sección 0 es el calendario vigente. Las secciones 1 a 7 son el
 > cruce del 12/11, que sirvió para decidir; sus estimaciones siguen valiendo, pero el corte del 30/11 ya no aplica.
 > No cambia código.
 
@@ -25,6 +26,13 @@
 - **El corte evita la semana de fiestas**, y preferentemente coincide con un cambio de mes (D-81).
 - **Las ~78 h de Agus son de construcción.** La operación de la convivencia, unas 3 h por semana, va aparte (D-83).
 
+**Confirmado por Agus (13/11; anotado el 03/12, D-149 de dudas):**
+- **La convivencia arranca unas 4 semanas antes del corte, a principios de enero.** En diciembre solo se construye.
+- **Las ~3 h semanales de operación se suman** a las horas de construcción de Agus; no se descuentan.
+- **Supuestos P1, P2 y P4 de `review.md`, confirmados** (ver §0.2 y §0.4); el P4, con matiz.
+- **Regla de la convivencia (D-94, D-122, D-148):** en Indecia solo se cargan recepciones y bajas por merma, y las dos
+  también en Loguisoft. En Indecia no se cargan documentos de compra, gastos ni pagos.
+
 ### 0.1 Horas, por etapa
 | Bloque | Mis horas | Agus, antes de la convivencia | Agus, durante la convivencia (construcción) |
 |---|---|---|---|
@@ -39,8 +47,9 @@
 | **Total** | **75–121** | **38–64** | **17–28** |
 
 - **Construcción de Agus, en total: de 55 a 92 h.** Las ~78 h alcanzan para el rango medio.
-- **Operación de la convivencia, aparte (D-83):** unas 3 h por semana, para correr el script cada día y comparar caja y
-  stock una vez por semana.
+- **Operación de la convivencia, aparte (D-83):** unas 3 h por semana, para correr el script cada día, cargar las
+  recepciones en Indecia (D-94) y comparar caja y stock una vez por semana. Se suman a las horas de construcción, no se
+  descuentan (D-149).
 - **MIG-11 depende de D-70 a D-77.** Las 8 a 14 h suponen que hay una exportación por cada cosa (ventas, cobros,
   compras), todas con un formato parecido al de la muestra.
 - **Mi ritmo:** de 25 a 30 h activas por semana, como en la Fase 1, siempre que las decisiones no frenen.
@@ -49,7 +58,11 @@
 Desde el lunes 16/11. "Listo para el corte" quiere decir: construcción terminada, historial cargado, restauración
 probada, jornada simulada hecha y al menos una semana completa sin diferencias.
 
-| Agus por semana | Inicio de la convivencia | Listo para el corte | Corte con cambio de mes (D-81) |
+> **Corrección (03/12, D-149):** la columna del medio es cuándo la construcción queda lista para la convivencia, no
+> cuándo arranca. La convivencia arranca unas 4 semanas antes del corte, a principios de enero; en diciembre solo se
+> construye.
+
+| Agus por semana | Construcción lista para la convivencia | Listo para el corte | Corte con cambio de mes (D-81) |
 |---|---|---|---|
 | **10 h** | 12/12 a 30/12 | 24/12 a 19/01 | **01/02** |
 | **15 h** | 03/12 a 15/12 | 11/12 a 28/12 | **01/02** (sin cambio de mes: de mediados de diciembre a principios de enero) |
@@ -61,12 +74,13 @@ probada, jornada simulada hecha y al menos una semana completa sin diferencias.
     principios de enero si cae en fiestas); con 15 h, de mediados de diciembre a principios de enero.
   - Lo deciden ustedes.
 - **El historial entra en diciembre con 15 y 20 h.** Con 10 h, probablemente en enero, igual antes del corte.
-- **Un corte el 01/02 alarga la convivencia.** Con 10 h dura de 5 a 7 semanas; con 20 h, de 7 a 9. Son unas 3 h por
-  semana de operación de Agus, y Loguisoft sigue contratado mientras dure (D-60).
-- **Supuestos de este calendario, para confirmar (ver `review.md`):**
+- ~~**Un corte el 01/02 alarga la convivencia.** Con 10 h dura de 5 a 7 semanas; con 20 h, de 7 a 9.~~ **La
+  convivencia dura unas 4 semanas, desde principios de enero (D-149).** Son unas 3 h por semana de operación de Agus,
+  y Loguisoft sigue contratado mientras dure (D-60).
+- **Supuestos de este calendario, confirmados por Agus (D-149):**
   - MIG-09 y MIG-10, el manual, la capacitación y el guion del corte (QA-04, GO-01) van durante la convivencia;
   - la semana sin diferencias corre en paralelo con lo que se construye durante la convivencia;
-  - las ~3 h por semana de operación no se descuentan de las 10, 15 o 20 h (si se descuentan, "listo" se corre).
+  - las ~3 h por semana de operación se suman a las 10, 15 o 20 h; no se descuentan.
 
 ### 0.3 Camino crítico
 ```
@@ -99,13 +113,14 @@ F3.8 (endurecimiento) ───────────────────�
   Cada uno con su plan y tu ok, como siempre.
 
 ### 0.4 Riesgos de la convivencia
-- **D-77 es el más serio.** Si solo se importan ventas y nadie carga a mano, el stock de Indecia solo baja y la
-  comparación semanal da diferencias desde la primera semana. Hace falta importar compras o cargar las recepciones.
-- **Una convivencia larga cuesta.** Si el corte va el 01/02, son semanas de operación de Agus (unas 3 h cada una) y
-  de diferencias que hay que explicar.
+- **D-77 era el más serio.** Si solo se importan ventas y nadie carga a mano, el stock de Indecia solo baja y la
+  comparación semanal da diferencias desde la primera semana. **Resuelto:** las recepciones y las bajas por merma se
+  cargan en los dos sistemas (D-94, D-122); gastos y retiros, solo en Loguisoft (D-77, D-148).
+- **Una convivencia larga cuesta.** Son semanas de operación de Agus (unas 3 h cada una) y de diferencias que hay que
+  explicar. Con D-149 se acota a unas 4 semanas.
 - **Datos reales sin restauración probada durante las primeras semanas:** se acepta porque Loguisoft es el oficial y el
-  script puede volver a importar (D-80). **Propuesta, para confirmar:** que MIG-11 pueda reimportar desde cero, para que
-  eso siga siendo cierto.
+  script puede volver a importar (D-80). **Confirmado (D-149), con matiz:** MIG-11 puede reimportar desde cero, pero
+  solo antes del corte y con un respaldo justo antes.
 
 > Base: `docs/PLAN_IMPLEMENTACION.md`, `docs/changes/2026-11-tp2-fase-0/plan.md` (F2 y F3), `docs/tp1/03` §9 (D-025),
 > decisiones D-019 y D-023, y el informe del agente `asesor-infra` para la instalación (`infra-asesor.md`).
