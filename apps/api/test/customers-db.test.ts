@@ -6,6 +6,7 @@ import { createDatabase } from '../src/database.js';
 import { prismaCommerceStore } from '../src/commerce/store.js';
 import { DocumentTakenError, prismaPeopleStore } from '../src/people.js';
 import type { ComponentInput } from '../src/commerce/types.js';
+import { disablePaymentMethodDiscountRules } from './support/discount-rules.js';
 
 // F3.1 PR A contra MySQL (datos ficticios; todo en una transacción que se revierte). CUSTOMERS_DB_TEST=1 y una base local
 // *_dev migrada. CA-CLI-09, cuenta suspendida (RF-CLI-11, D-47), consentimiento y ticket (RF-CLI-10, D-57), DNI único
@@ -16,6 +17,7 @@ test('MySQL: CA-CLI-09, cuenta suspendida, consentimiento y ticket, DNI único y
   const db = createDatabase(), marker = `f31-${randomUUID().slice(0, 10)}`, rollback = new Error('ROLLBACK_F31');
   try {
     await assert.rejects(db.$transaction(async tx => {
+      await disablePaymentMethodDiscountRules(tx); // las reglas por medio de pago dependen del día (ver el ayudante)
       const role = (code: string) => tx.role.upsert({ where: { code }, create: { code }, update: {} });
       const admin = await tx.user.create({ data: { login: `${marker}-a`, passwordHash: 'not-an-authentication-credential', roleId: (await role('ADMIN')).id, mustChangePassword: false } });
       const seller = await tx.user.create({ data: { login: `${marker}-v`, passwordHash: 'not-an-authentication-credential', roleId: (await role('SELLER')).id, mustChangePassword: false } });

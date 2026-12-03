@@ -12,6 +12,7 @@ import { createDatabase } from '../src/database.js';
 import { prismaCommerceStore } from '../src/commerce/store.js';
 import { createReceipt, setLineCost } from '../src/procurement/receipts.js';
 import { businessDate } from '../src/commerce/calculation.js';
+import { disablePaymentMethodDiscountRules } from './support/discount-rules.js';
 
 // F2.6 · Baja por merma y ajuste por conteo (RF-VTO-10, RF-VTO-15; CA-VTO-10, CA-VTO-15, CP-SEG-01; D-16, D-17, D-122).
 const D = (value: string | number) => new Prisma.Decimal(value);
@@ -104,6 +105,7 @@ test('MySQL: baja por merma, costo pendiente, anulación, FEFO y ajuste por cont
   const db = createDatabase(), marker = `f26-${randomUUID().slice(0, 10)}`, rollback = new Error('ROLLBACK_F26');
   try {
     await assert.rejects(db.$transaction(async tx => {
+      await disablePaymentMethodDiscountRules(tx); // las reglas por medio de pago dependen del día (ver el ayudante)
       const roleA = await tx.role.upsert({ where: { code: 'ADMIN' }, create: { code: 'ADMIN' }, update: {} });
       const roleV = await tx.role.upsert({ where: { code: 'SELLER' }, create: { code: 'SELLER' }, update: {} });
       const admin = await tx.user.create({ data: { login: `${marker}-a`, passwordHash: 'not-an-authentication-credential', roleId: roleA.id, mustChangePassword: false } });

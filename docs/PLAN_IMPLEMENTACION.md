@@ -399,6 +399,7 @@ Al terminar cada entrega agregar una fila breve con IDs cerrados, comandos/prueb
 
 | 02/11/2026 | ABM de cuentas/personas/productos/usuarios y correcciones auditadas | BICA conserva apertura al cambiar tipo sin operaciones; borrado lógico; reversión/anulación/ajuste compensatorios. Pruebas y límites en guía 24. |
 
+| 03/12/2026 | Tests que venden sin depender del día de la semana: ayudante `disablePaymentMethodDiscountRules` en todas las pruebas que venden con la fecha de hoy y regla en `CLAUDE.md` y en el `revisor` | Sin migración. `npm test`, typecheck, build y todos los tests de MySQL y `verify-*` con una regla de todos los días cargada. `changes/2026-12-tests-sin-dia-de-semana/` |
 | 02/12/2026 | Respaldo: aviso amarillo `PARTIAL_OK` (llegó a Drive, falló la copia local o el borrado de las viejas) y avisos graves en rojo (D-147). `06` v1.12 (4.9) | Sin migración. `npm test`, typecheck, build y navegador |
 | 02/12/2026 | TP2 F3.7 · respaldo cifrado (D-146): scripts de respaldo y restauración, tarea de Windows, `GET /system/backup/status` y aviso en el inicio. `06` v1.11 (4.9); guía `operacion/respaldo.md` | Sin migración de base. `npm test` (244+211+58), typecheck, build y los cinco `verify-*` |
 | 02/12/2026 | TP2 F3.7, ajustes del acta (D-145): clientes sin cuenta corriente en sección aparte para la dueña, aviso de la coma en la planilla, rechazo del producto inactivo contado; leyenda con ", Morteros, Córdoba" | `npm test` (233+205), typecheck, build, `opening-db` |
