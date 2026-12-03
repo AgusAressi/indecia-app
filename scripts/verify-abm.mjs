@@ -9,6 +9,7 @@ import { prismaPeopleStore } from '../apps/api/src/people.ts';
 import { prismaProductsStore } from '../apps/api/src/products.ts';
 import { prismaTreasuryStore } from '../apps/api/src/treasury/routes.ts';
 import { prismaCommerceStore } from '../apps/api/src/commerce/index.ts';
+import { disablePaymentMethodDiscountRules } from '../apps/api/test/support/discount-rules.ts';
 
 const url = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1'].includes(url.hostname) || !/^indecia_abm_[a-z0-9]+_dev$/.test(url.pathname.slice(1))) throw new Error('Use a fresh disposable local indecia_abm_<id>_dev database.');
@@ -37,9 +38,9 @@ async function account(code, kind, openingBalance = '100.00') {
 try {
   assert.equal(await db.user.count(), 0, 'Fresh DB must have no users');
   assert.equal(await db.account.count(), 0, 'Fresh DB must have no accounts');
-  // Las reglas de descuento por medio sembradas (D-5) dependen del día de la semana: se apagan para que los importes fijos
-  // de esta prueba valgan cualquier día. Base desechable.
-  await db.paymentMethodDiscountRule.updateMany({ data: { active: false } });
+  // Las reglas de descuento por medio de pago dependen del día de la semana: se apagan con el ayudante compartido para que
+  // los importes fijos de esta prueba valgan cualquier día. Base desechable: no hace falta volver a encenderlas.
+  await disablePaymentMethodDiscountRules(db);
   const hash = await hashPassword(password);
   for (const [name, code] of [['super', 'SUPERADMIN'], ['admin', 'ADMIN'], ['seller', 'SELLER']]) {
     const role = await db.role.upsert({ where: { code }, create: { code }, update: {} });

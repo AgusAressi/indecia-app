@@ -9,6 +9,7 @@ import { createReceipt, cancelReceipt } from '../src/procurement/receipts.js';
 import { prismaProductsStore } from '../src/products.js';
 import { openStock, stockOf } from '../src/inventory/stock.js';
 import { businessDate } from '../src/commerce/calculation.js';
+import { disablePaymentMethodDiscountRules } from './support/discount-rules.js';
 
 const D = (value: string | number) => new Prisma.Decimal(value);
 const lot = (id: number, expiresOn: string | null, balance: string, receivedOn: string | null = '2026-11-01'): LotCandidate => ({ id: BigInt(id), expiresOn, receivedOn, balance: D(balance) });
@@ -63,6 +64,7 @@ test('MySQL: FEFO al vender, anulación al mismo lote, lote dado de baja, apertu
   const db = createDatabase(), marker = `f23-${randomUUID().slice(0, 10)}`, rollback = new Error('ROLLBACK_F23');
   try {
     await assert.rejects(db.$transaction(async tx => {
+      await disablePaymentMethodDiscountRules(tx); // las reglas por medio de pago dependen del día (ver el ayudante)
       const role = await tx.role.upsert({ where: { code: 'ADMIN' }, create: { code: 'ADMIN' }, update: {} });
       const user = await tx.user.create({ data: { login: marker, passwordHash: 'not-an-authentication-credential', roleId: role.id, mustChangePassword: false } });
       const A = { id: user.id, role: { code: 'ADMIN' as const } };

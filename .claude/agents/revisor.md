@@ -10,7 +10,10 @@ Revisá el diff (`git diff`) contra:
 - los requisitos, reglas y criterios de `docs/tp1/03-requisitos.md` que dice cubrir;
 - la lógica de `04`, el contrato de `06` (4) y la matriz de permisos de `08` (4.2);
 - las reglas no negociables de `CLAUDE.md` (Decimal, transacción e idempotencia, permisos en el servidor, nada se
-  borra, D-022, datos ficticios).
+  borra, D-022, datos ficticios);
+- que ningún test ni `scripts/verify-*.mjs` que venda dependa del día de la semana: antes de vender llama al ayudante
+  `disablePaymentMethodDiscountRules` (`apps/api/test/support/discount-rules.ts`) o fija la fecha de la venta y deja
+  explícitas las reglas que espera. Un test nuevo que vende con la fecha de hoy sin eso es bloqueante.
 
 Corré `npm run typecheck` y `npm test`. Cada hallazgo con: archivo y línea, qué regla o requisito rompe (con su ID),
 gravedad (alta/media/baja) y corrección mínima sugerida. Separá lo que bloquea el merge de lo que es mejora. Si algo

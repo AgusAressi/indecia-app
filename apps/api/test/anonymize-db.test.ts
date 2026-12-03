@@ -9,6 +9,7 @@ import { PersonAnonymizedError, prismaPeopleStore } from '../src/people.js';
 import type { ComponentInput } from '../src/commerce/types.js';
 import { anonymizeCustomer } from '../src/customers/anonymize.js';
 import { setTimeout as delay } from 'node:timers/promises';
+import { disablePaymentMethodDiscountRules } from './support/discount-rules.js';
 
 // F3.1 PR B contra MySQL (datos ficticios; todo en una transacción que se revierte). Mismo guard que customers-db:
 // CUSTOMERS_DB_TEST=1 y una base local *_dev migrada. CP-SEG-12 y 13 (`08` 10.2), saldo a favor, proveedor y usuario,
@@ -19,6 +20,7 @@ test('MySQL: anonimización de clientes (CP-SEG-12, CP-SEG-13, `06` 4.8)', { ski
   const db = createDatabase(), marker = `f31b-${randomUUID().slice(0, 10)}`, rollback = new Error('ROLLBACK_F31B');
   try {
     await assert.rejects(db.$transaction(async tx => {
+      await disablePaymentMethodDiscountRules(tx); // las reglas por medio de pago dependen del día (ver el ayudante)
       const role = (code: string) => tx.role.upsert({ where: { code }, create: { code }, update: {} });
       const admin = await tx.user.create({ data: { login: `${marker}-a`, passwordHash: 'not-an-authentication-credential', roleId: (await role('ADMIN')).id, mustChangePassword: false } });
       const seller = await tx.user.create({ data: { login: `${marker}-v`, passwordHash: 'not-an-authentication-credential', roleId: (await role('SELLER')).id, mustChangePassword: false } });
@@ -205,6 +207,8 @@ test('MySQL: una edición y un reenvío que esperan a la anonimización no vuelv
   const url = new URL(process.env.DATABASE_URL ?? '');
   assert.ok(['localhost', '127.0.0.1'].includes(url.hostname) && url.pathname.endsWith('_dev') && url.pathname !== '/indecia_dev', 'Solo base local *_dev de prueba, nunca indecia_dev');
   const db1 = createDatabase(), db2 = createDatabase(), marker = `f31c-${randomUUID().slice(0, 10)}`;
+  // Esta prueba confirma datos: apaga las reglas por medio de pago y las vuelve a encender al final.
+  const restoreRules = await disablePaymentMethodDiscountRules(db2);
   try {
     const role = (code: string) => db2.role.upsert({ where: { code }, create: { code }, update: {} });
     const admin = await db2.user.create({ data: { login: `${marker}-a`, passwordHash: 'not-an-authentication-credential', roleId: (await role('ADMIN')).id, mustChangePassword: false } });
@@ -239,5 +243,5 @@ test('MySQL: una edición y un reenvío que esperan a la anonimización no vuelv
     assert.ok(after.anonymizedAt); assert.equal(after.email, null); assert.equal(after.name, `Cliente anonimizado #${person}`);
     const mail = await db2.ticketEmail.findUniqueOrThrow({ where: { saleId: BigInt(sale.sale.id) } });
     assert.equal(mail.recipient, null); assert.equal(mail.saleRecipient, null); assert.equal(mail.status, 'NO_RECIPIENT');
-  } finally { await db1.$disconnect(); await db2.$disconnect(); }
+  } finally { try { await restoreRules(); } finally { await db1.$disconnect(); await db2.$disconnect(); } }
 });

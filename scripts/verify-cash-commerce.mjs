@@ -12,6 +12,7 @@ import { prismaAuthStore } from '../apps/api/src/auth/store.ts';
 import { prismaTreasuryStore } from '../apps/api/src/treasury/routes.ts';
 import { prismaCommerceStore } from '../apps/api/src/commerce/index.ts';
 import { prismaProductsStore } from '../apps/api/src/products.ts';
+import { disablePaymentMethodDiscountRules } from '../apps/api/test/support/discount-rules.ts';
 const url = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost','127.0.0.1'].includes(url.hostname) || !/^indecia_flow_[a-z0-9]+_dev$/.test(url.pathname.slice(1))) throw new Error('Use a fresh disposable indecia_flow_<id>_dev local database.');
 const db = createDatabase();
@@ -57,11 +58,14 @@ try {
  // F1.4 (D-5, D-43): el descuento fijo por efectivo se reemplazó por reglas por medio. La vendedora no ve ni cambia la configuración.
  await call('GET','/commerce/discount-rules',actors.seller,undefined,403);await call('GET','/admin/parameters',actors.seller,undefined,403);
  await call('POST','/commerce/discount-rules',actors.seller,{weekdays:[1],percent:'50',reason:'Regla no permitida',idempotencyKey:key()},403);
- const seeded=(await call('GET','/commerce/discount-rules',actors.admin)).rules;
+ // Las dos primeras reglas son la semilla de la migración. Esta prueba no depende del día: vende con fechas fijas (el
+ // miércoles, jueves y lunes de hace una o dos semanas) o con reglas que ella misma deja explícitas. Una regla extra (por
+ // ejemplo, la comprobación con una regla de todos los días) se apaga junto con la semilla.
+ const rulesAtStart=(await call('GET','/commerce/discount-rules',actors.admin)).rules,seeded=rulesAtStart.slice(0,2);
  assert.deepEqual(seeded.map(r=>[r.weekdays,r.percent,r.minGross,r.active]),[[[4,5],'5','0.00',true],[[3],'10','30000.00',true]],'Semilla de D-5');
  assert.equal((await call('GET','/admin/parameters',actors.admin)).parameters.find(p=>p.key==='sale.manualDiscount.sellerMaxPercent').value,'15','Semilla de D-40');
  // Para el flujo de siempre (independiente del día en que corre): semillas apagadas y 5 % todos los días.
- for(const r of seeded)await call('PATCH',`/commerce/discount-rules/${r.id}`,actors.admin,{active:false,reason:'Semilla apagada para la prueba',idempotencyKey:key()});
+ for(const r of rulesAtStart.filter(r=>r.active))await call('PATCH',`/commerce/discount-rules/${r.id}`,actors.admin,{active:false,reason:'Semilla apagada para la prueba',idempotencyKey:key()});
  const everyDay=(await call('POST','/commerce/discount-rules',actors.admin,{weekdays:[0,1,2,3,4,5,6],percent:'5',minGross:'0',reason:'Regla ficticia de todos los días',idempotencyKey:key()})).rule;
  await call('POST','/sales/quote',actors.seller,{lines:[{skuId:String(unit.id),quantity:'0.5'}],payments:[]},400);
  await call('POST','/sales/quote',actors.seller,{lines:[{skuId:String(kg.id),quantity:'0.0001'}],payments:[]},400);
@@ -159,8 +163,12 @@ try {
  assert.equal((await call('POST','/sales/quote',actors.seller,manual('15'),403)).code,'MANUAL_DISCOUNT_ABOVE_LIMIT');
  await call('PATCH','/admin/parameters/sale.manualDiscount.sellerMaxPercent',actors.admin,{value:'15',reason:'Tope ficticio de vuelta',idempotencyKey:key()});
  assert.deepEqual((await db.auditEvent.findFirstOrThrow({where:{action:'parameter.updated'},orderBy:{id:'asc'}})).changes,{from:'15',to:'10'});
+ // Esta venta y las de F1.5 llevan la fecha de hoy: corren sin reglas por medio de pago (regla de CLAUDE.md), y la
+ // semilla vuelve para las ventas con fecha fija del jueves.
+ const restoreSeed=await disablePaymentMethodDiscountRules(db);
  const manualSale=await quoteAndSell({...manual('10'),payments:[{method:'CASH',accountId:accounts.FLOW_PETTY.id,tendered:'5000'}]},shift);
  const manualAdjustment=await db.priceAdjustment.findFirstOrThrow({where:{line:{saleId:BigInt(manualSale.result.sale.id)}}});assert.equal(manualAdjustment.reason,'Cliente ficticio');
+ await restoreSeed();
  // Mes ya pasado al contador (lo completará la exportación de F3): se rechaza la fecha.
  const superUser=await db.user.findFirstOrThrow({where:{login:'flow_super'}});await db.accountantExport.create({data:{month:'2020-01',exportedById:superUser.id}});
  assert.equal((await call('POST','/sales/quote',actors.admin,dated('2020-01-15','1'),409)).code,'SALE_MONTH_EXPORTED');
@@ -175,6 +183,7 @@ try {
  const thuAdjustment=await db.priceAdjustment.findFirstOrThrow({where:{line:{saleId:BigInt(thuSale.result.sale.id)}}});assert.equal(thuAdjustment.reason,'Descuento por medio de pago');assert.equal(thuAdjustment.ruleSnapshot.ruleId,seeded[0].id);
  const thuAudit=await db.auditEvent.findFirstOrThrow({where:{action:'sale.confirmed',entityId:thuSale.result.sale.id}});assert.equal(thuAudit.changes.businessDateReason,'Carga ficticia atrasada');assert.equal(thuAudit.changes.paymentMethodRule.id,seeded[0].id);
  // ── F1.5 · Anular una venta pagada en un paso (M-13, D-6, D-42) ──
+ await disablePaymentMethodDiscountRules(db); // ventas con la fecha de hoy; D-51 enciende después solo la del jueves
  const expectedNow=async()=>centsOf((await call('GET','/cash/shifts/current',actors.seller)).shift.expectedCash);
  const consumer=(payments)=>({lines:[{skuId:String(unit.id),quantity:'1'}],payments});
  // Con vuelto: entregó $20.000; la caja devuelve solo lo aplicado.
