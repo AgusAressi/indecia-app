@@ -162,6 +162,15 @@ jobs:
       - run: npm ci
       - run: npm run db:generate
       - run: npm run db:migrate
+      # Base recién migrada: todas las migraciones aplicadas y exactamente las dos reglas de descuento sembradas
+      # (D-5, D-41). Solo lee.
+      - run: node --import tsx --test apps/api/test/migrations-db.test.ts
+        env:
+          MIGRATIONS_DB_TEST: "1"
+      # Ticket y correlativo (F1.6): autónomo, crea lo que necesita en una transacción que se revierte.
+      - run: node --import tsx --test apps/api/test/ticket-db.test.ts
+        env:
+          TICKET_DB_TEST: "1"
       # F3.7 PR A: apertura de la convivencia (stock y saldos) contra MySQL. Base propia y vacía: la apertura exige que
       # no haya movimientos ni cobrables, y el `--apply` correcto se confirma de verdad.
       - run: node --import tsx --test --test-concurrency=1 apps/api/test/opening-db.test.ts

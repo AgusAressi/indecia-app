@@ -60,7 +60,8 @@ try {
  await call('POST','/commerce/discount-rules',actors.seller,{weekdays:[1],percent:'50',reason:'Regla no permitida',idempotencyKey:key()},403);
  // Las dos primeras reglas son la semilla de la migración. Esta prueba no depende del día: vende con fechas fijas (el
  // miércoles, jueves y lunes de hace una o dos semanas) o con reglas que ella misma deja explícitas. Una regla extra (por
- // ejemplo, la comprobación con una regla de todos los días) se apaga junto con la semilla.
+ // ejemplo, la comprobación con una regla de todos los días) se apaga junto con la semilla. Que la migración siembre
+ // exactamente esas dos lo controla `apps/api/test/migrations-db.test.ts`.
  const rulesAtStart=(await call('GET','/commerce/discount-rules',actors.admin)).rules,seeded=rulesAtStart.slice(0,2);
  assert.deepEqual(seeded.map(r=>[r.weekdays,r.percent,r.minGross,r.active]),[[[4,5],'5','0.00',true],[[3],'10','30000.00',true]],'Semilla de D-5');
  assert.equal((await call('GET','/admin/parameters',actors.admin)).parameters.find(p=>p.key==='sale.manualDiscount.sellerMaxPercent').value,'15','Semilla de D-40');
