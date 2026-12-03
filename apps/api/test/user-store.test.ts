@@ -151,3 +151,36 @@ test('revokeSessionsOnCashClose: User (FOR SHARE) antes que Session (FOR UPDATE)
   assert.deepEqual(second.revoked, []);
   assert.equal(sessions[1]!.revokedAt, null, 'la sesión creada después de la primera pasada queda sin revocar');
 });
+
+// verify-auth (CP-SEG-06): con 20 logins en paralelo, el `maxWait` de 2 s que Prisma pone por defecto daba P2028 → 503.
+// Todas las transacciones de auth esperan 15 s, como el resto de la app, y conservan su nivel de aislamiento.
+test('todas las transacciones de auth pasan maxWait y timeout de 15 s (y createSession sigue Serializable)', async () => {
+  const seen: Array<{ method: string; options: { maxWait?: number; timeout?: number; isolationLevel?: string } | undefined }> = [];
+  let current = '';
+  const db = {
+    loginThrottle: { deleteMany: async () => ({ count: 0 }) },
+    $transaction: async (_work: unknown, options?: { maxWait?: number; timeout?: number; isolationLevel?: string }) => { seen.push({ method: current, options }); return null; },
+  } as unknown as PrismaClient;
+  const store = prismaAuthStore(db);
+  const now = new Date('2026-12-02T12:00:00Z');
+  const session = { userId: 2n, tokenHash: 'a'.repeat(64), csrfToken: 'b'.repeat(64), createdAt: now, lastSeenAt: now, expiresAt: now };
+  // Cada `$transaction` nueva de `prismaAuthStore` se suma acá, para que el test la cubra.
+  const calls: Array<[string, () => Promise<unknown>]> = [
+    ['createSession', () => store.createSession(session, 'hash')],
+    ['changePassword', () => store.changePassword(2n, 'hash', 'nuevo', session)],
+    ['consumeLoginAttempt', () => store.consumeLoginAttempt(['k1', 'k2'], now)],
+    ['reserveLoginAttempt', () => store.reserveLoginAttempt([{ scope: 'IP', keyHash: 'k1', limit: 30 }], now)],
+    ['createUser', () => store.createUser('nueva', 'SELLER', 'hash', 1n)],
+    ['updateUser', () => store.updateUser(2n, { active: false }, 1n)],
+    ['revokeSessionsByAdmin', () => store.revokeSessionsByAdmin(2n, 'Celular perdido', 1n)],
+    ['resetPassword', () => store.resetPassword(2n, 'hash', 'Se olvidó la clave', 3n)],
+  ];
+  for (const [method, run] of calls) { current = method; await run(); }
+  assert.deepEqual(seen.map(s => s.method), calls.map(([method]) => method), 'una transacción por método');
+  for (const { method, options } of seen) {
+    // Cota superior: una transacción de auth trabada no debe retener conexión y bloqueos más de 30 s.
+    assert.ok((options?.maxWait ?? 0) >= 15000 && (options?.maxWait ?? 0) <= 30000, `${method}: maxWait`);
+    assert.ok((options?.timeout ?? 0) >= 15000 && (options?.timeout ?? 0) <= 30000, `${method}: timeout`);
+    assert.equal(options?.isolationLevel, method === 'createSession' ? 'Serializable' : undefined, `${method}: isolationLevel`);
+  }
+});

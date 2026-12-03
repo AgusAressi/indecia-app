@@ -164,6 +164,14 @@ export async function purgeAccessData(db: PrismaClient, cutoff: Date, batchSize 
   }
   return { accessEvents, sessions, batches, truncated };
 }
+/**
+ * Opciones de todas las transacciones de auth. Prisma espera por defecto 2 s para conseguir conexión (`maxWait`) y 5 s
+ * de duración (`timeout`); con varios logins en paralelo sobre las mismas filas (`FOR UPDATE`) y un pool de 5 conexiones,
+ * la cola pasaba de 2 s y salía P2028 → 503 en vez de 401/429 (verify-auth, CP-SEG-06). Tesorería, personas y los
+ * importadores ya usan `maxWait` de 15 s (con `timeout` de 30 s o más); auth se queda con 15 s de `timeout` porque sus
+ * transacciones son cortas.
+ */
+export const AUTH_TX_OPTIONS = { maxWait: 15000, timeout: 15000 } as const;
 const isWriteConflict = (error: unknown) => ['P2034'].includes(String((error as { code?: string }).code)) || /deadlock|1213/i.test(String((error as Error)?.message));
 const includeRole = { role: true } as const;
 export function prismaAuthStore(db: PrismaClient): AuthStore {
@@ -178,7 +186,7 @@ export function prismaAuthStore(db: PrismaClient): AuthStore {
         if (!user?.active || user.deletedAt || user.passwordHash !== expectedPasswordHash) return false;
         await tx.session.create({ data: input });
         return true;
-      }, { isolationLevel: 'Serializable' });
+      }, { ...AUTH_TX_OPTIONS, isolationLevel: 'Serializable' });
     },
     async revokeSession(tokenHash) { return (await db.session.updateMany({ where: { tokenHash, revokedAt: null }, data: { revokedAt: new Date() } })).count > 0; },
     async expireSession(tokenHash, now) { return (await db.session.updateMany({ where: { tokenHash, revokedAt: null }, data: { revokedAt: now } })).count > 0; },
@@ -192,7 +200,7 @@ export function prismaAuthStore(db: PrismaClient): AuthStore {
         await tx.session.create({ data: session });
         await tx.auditEvent.create({ data: { actorId: userId, action: 'auth.password.changed', entity: 'User', entityId: String(userId) } });
         return true;
-      });
+      }, AUTH_TX_OPTIONS);
     },
     async consumeLoginAttempt(keys, now) {
       const cutoff = new Date(now.getTime() - LOGIN_WINDOW_MS);
@@ -205,7 +213,7 @@ export function prismaAuthStore(db: PrismaClient): AuthStore {
           if (index === 0 && row.attempts > 30) return false;
         }
         return counts.every((count, index) => count <= (index === 0 ? 30 : 5));
-      });
+      }, AUTH_TX_OPTIONS);
     },
     async reserveLoginAttempt(limits, now) {
       const cutoff = new Date(now.getTime() - LOGIN_WINDOW_MS);
@@ -228,7 +236,7 @@ export function prismaAuthStore(db: PrismaClient): AuthStore {
             const decision = decideLoginReservation(limits, current);
             for (const index of decision.increment) await tx.$executeRaw`UPDATE LoginThrottle SET attempts = attempts + 1 WHERE keyHash = ${limits[index]!.keyHash}`;
             return { allowed: decision.allowed, locked: decision.locked };
-          });
+          }, AUTH_TX_OPTIONS);
         } catch (error) { if (attempt >= 3 || !isWriteConflict(error)) throw error; }
       }
     },
@@ -249,7 +257,7 @@ export function prismaAuthStore(db: PrismaClient): AuthStore {
           const user = await tx.user.create({ data: { login, passwordHash, roleId: role.id }, include: includeRole });
           await tx.auditEvent.create({ data: { actorId, action: 'auth.user.created', entity: 'User', entityId: String(user.id), changes: { login, role: roleCode } } });
           return user;
-        });
+        }, AUTH_TX_OPTIONS);
       } catch (error) { if ((error as { code?: string }).code === 'P2002') return null; throw error; }
     },
     async updateUser(id, patch, actorId) {
@@ -283,7 +291,7 @@ export function prismaAuthStore(db: PrismaClient): AuthStore {
         await revokeUserSessions(tx, id, new Date(), patch.active === false ? 'DEACTIVATED' : 'USER_UPDATED');
         await tx.auditEvent.create({ data: { actorId, action: 'auth.user.updated', reason: patch.reason ?? 'Administración de acceso', entity: 'User', entityId: String(id), changes: { before: { login: current.login, active: current.active, role: current.role.code }, after: { login: user.login, active: user.active, role: user.role.code }, reason: patch.reason ?? 'Administración de acceso' } } });
         return user;
-      }); } catch (error) { if ((error as { code?: string }).code === 'P2002') return null; throw error; }
+      }, AUTH_TX_OPTIONS); } catch (error) { if ((error as { code?: string }).code === 'P2002') return null; throw error; }
     },
     async revokeSessionsByAdmin(id, reason, actorId) {
       return db.$transaction(async tx => {
@@ -293,7 +301,7 @@ export function prismaAuthStore(db: PrismaClient): AuthStore {
         const revoked = await revokeUserSessions(tx, id, new Date(), 'ADMIN');
         await tx.auditEvent.create({ data: { actorId, action: 'user.sessions.revoked', reason, entity: 'User', entityId: String(id), changes: { revoked } } });
         return { kind: 'ok', revoked };
-      });
+      }, AUTH_TX_OPTIONS);
     },
     async resetPassword(id, passwordHash, reason, actorId) {
       return db.$transaction(async tx => {
@@ -305,7 +313,7 @@ export function prismaAuthStore(db: PrismaClient): AuthStore {
         // Sin la contraseña ni el hash.
         await tx.auditEvent.create({ data: { actorId, action: 'user.password.reset', reason, entity: 'User', entityId: String(id), changes: { mustChangePassword: true, revokedSessions: revoked, byRole: locked.actorRole } } });
         return { kind: 'ok', user };
-      });
+      }, AUTH_TX_OPTIONS);
     },
     listSellers: () => db.user.findMany({ where: { deletedAt: null, role: { code: 'SELLER' } }, include: includeRole, orderBy: { login: 'asc' } }),
   };

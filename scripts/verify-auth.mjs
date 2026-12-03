@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { Prisma } from '@prisma/client';
 import { randomBytes, createHash } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { buildApp } from '../apps/api/src/app.ts';
 import { createDatabase } from '../apps/api/src/database.ts';
 import { prismaAuthStore, purgeAccessData } from '../apps/api/src/auth/store.ts';
@@ -25,6 +26,18 @@ const url = new URL(process.env.DATABASE_URL ?? '');
 const allowedDatabases = ['indecia_auth_test_dev', 'indecia_flow_ci_dev'];
 if (!['127.0.0.1', 'localhost'].includes(url.hostname) || !allowedDatabases.includes(decodeURIComponent(url.pathname.slice(1)))) throw new Error(`This check only runs against ${allowedDatabases.join(' or ')} on localhost.`);
 const db = createDatabase();
+// Solo en esta verificación (nunca en apps/api/src): para forzar el orden de la carrera reinicio/ascenso sin depender del
+// tiempo de argon2, se sabe qué método del store abrió cada transacción y, mientras `txGate` está puesto, su `tx` pasa por
+// un envoltorio. Con `txGate` en null, el envoltorio no cambia nada.
+const storeMethod = new AsyncLocalStorage();
+let txGate = null;
+const realTransaction = db.$transaction.bind(db);
+db.$transaction = (...args) => {
+  const gate = txGate, method = storeMethod.getStore();
+  if (gate && method && typeof args[0] === 'function') { const work = args[0]; args = [tx => work(gate(tx, method)), ...args.slice(1)]; }
+  return realTransaction(...args);
+};
+const authStore = new Proxy(prismaAuthStore(db), { get: (target, prop) => typeof target[prop] === 'function' ? (...args) => storeMethod.run(String(prop), () => target[prop](...args)) : target[prop] });
 const prefix = `authcheck_${randomBytes(5).toString('hex')}`;
 const password = randomBytes(24).toString('hex');
 const wrongPassword = `ficticia-mala-${randomBytes(6).toString('hex')}`;
@@ -40,7 +53,7 @@ const track = (name, ip = remoteAddress) => { ips.add(ip); for (const key of [`l
 const origin = 'http://127.0.0.1:5173';
 // Reloj de la API: el real más un corrimiento que solo se mueve al final (CP-SEG-05), así no se esperan minutos reales.
 let offset = 0;
-const app = buildApp({ checkDatabase: async () => { await db.role.count(); }, auth: { store: prismaAuthStore(db), publicOrigin: origin, secureCookies: false, now: () => new Date(Date.now() + offset) } });
+const app = buildApp({ checkDatabase: async () => { await db.role.count(); }, auth: { store: authStore, publicOrigin: origin, secureCookies: false, now: () => new Date(Date.now() + offset) } });
 // These routes exist only inside this integration check, never in the application server.
 app.get('/test/finance', { config: { permission: 'finance.read' } }, async () => ({ allowed: true }));
 app.get('/test/config', { config: { permission: 'config.manage' } }, async () => ({ allowed: true }));
@@ -209,7 +222,7 @@ try {
   assert.equal((await call('PATCH', `/admin/users/${resetSeller.id}`, superadmin, { role: 'ADMIN', reason: 'Ascenso ficticio' })).statusCode, 200);
   // B-1 y B-1b de `seguridad`: el reinicio de Administración y el ascenso de Superadmin sobre la misma vendedora, a la
   // vez. Gane quien gane, nunca queda una cuenta Administrador con la contraseña temporal que puso Administración.
-  // Al final se exige que se hayan visto los dos órdenes.
+  // Estas 12 rondas son libres (el orden depende del tiempo de argon2); los dos órdenes se exigen en las rondas forzadas.
   const raceOutcomes = [];
   for (let round = 0; round < 12; round++) {
     const target = await createUser(`race${round}`, 'SELLER', hash);
@@ -226,8 +239,47 @@ try {
     if (resetRace.statusCode === 200) assert.equal(promoteRace.statusCode, 409, `ronda ${round}: si el reinicio ganó, el ascenso se rechaza`);
     else assert.equal(resetRace.json().code, 'TARGET_NOT_SELLER', `ronda ${round}: si el ascenso ganó, el reinicio ve al Administrador`);
   }
-  assert.ok(raceOutcomes.includes('200/409') && raceOutcomes.includes('403/200'), `se vieron los dos órdenes: ${raceOutcomes.join(' ')}`);
-  console.log(`Reinicio y ascenso en paralelo (12 rondas, reinicio/ascenso): ${raceOutcomes.join(' ')}.`);
+  console.log(`Reinicio y ascenso en paralelo (12 rondas libres, reinicio/ascenso): ${raceOutcomes.join(' ')}.`);
+  // Rondas con orden forzado, una con cada orden. El primero (X) se frena DENTRO de su transacción, con quien lo pide y el
+  // destino ya bloqueados (justo antes de cerrar sesiones); recién ahí sale el segundo (Y), que emite su SELECT ... FOR
+  // UPDATE del destino y queda esperando en MySQL. Se suelta X: las dos transacciones estuvieron abiertas a la vez y gana X.
+  const within = (promise, label) => { let timer; return Promise.race([promise, new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error(`orden forzado: no llegó ${label}`)), 10_000); })]).finally(() => clearTimeout(timer)); };
+  const forcedOutcomes = [];
+  for (const first of ['resetPassword', 'updateUser']) {
+    const second = first === 'resetPassword' ? 'updateUser' : 'resetPassword';
+    const target = await createUser(`forced_${first}`, 'SELLER', hash);
+    const signals = new Map();
+    const reached = name => { if (!signals.has(name)) { let resolve; const promise = new Promise(r => (resolve = r)); signals.set(name, { promise, resolve }); } return signals.get(name); };
+    let releaseFirst; const firstHeld = new Promise(resolve => (releaseFirst = resolve));
+    txGate = (tx, method) => new Proxy(tx, { get(t, prop) {
+      if (prop === 'session') return new Proxy(t.session, { get: (s, sp) => sp !== 'updateMany' ? s[sp] : async (...a) => { reached(`${method}:holding`).resolve(); if (method === first) await firstHeld; return s.updateMany(...a); } });
+      if (prop === '$queryRaw') return (strings, ...values) => { if (values.includes(target.id)) reached(`${method}:target`).resolve(); return t.$queryRaw(strings, ...values); };
+      const value = t[prop]; return typeof value === 'function' ? value.bind(t) : value;
+    } });
+    const reset = () => call('POST', `/admin/users/${target.id}/password-reset`, owner, { temporaryPassword: `${temporary}-f`, reason: 'Carrera ficticia' });
+    const promote = () => call('PATCH', `/admin/users/${target.id}`, superadmin, { role: 'ADMIN', reason: 'Ascenso en carrera' });
+    let resetRace, promoteRace;
+    try {
+      const firstRequest = first === 'resetPassword' ? reset() : promote();
+      await within(reached(`${first}:holding`).promise, `${first} al destino bloqueado`);
+      const secondRequest = second === 'resetPassword' ? reset() : promote();
+      await within(reached(`${second}:target`).promise, `${second} al bloqueo del destino`);
+      await new Promise(resolve => setTimeout(resolve, 20)); // para que el FOR UPDATE llegue a MySQL; el orden no depende de esto
+      releaseFirst();
+      const [a, b] = await Promise.all([firstRequest, secondRequest]);
+      [resetRace, promoteRace] = first === 'resetPassword' ? [a, b] : [b, a];
+    } finally { txGate = null; releaseFirst(); }
+    const after = await db.user.findUniqueOrThrow({ where: { id: target.id }, include: { role: true } });
+    const label = `orden forzado (${first} primero)`;
+    forcedOutcomes.push(`${resetRace.statusCode}/${promoteRace.statusCode}`);
+    assert.ok([200, 403].includes(resetRace.statusCode) && [200, 409].includes(promoteRace.statusCode), `${label}: ${resetRace.statusCode} ${resetRace.body} / ${promoteRace.statusCode} ${promoteRace.body}`);
+    assert.equal(after.role.code !== 'SELLER' && after.mustChangePassword, false, `${label}: Administrador con contraseña temporal de Administración`);
+    if (resetRace.statusCode === 200) assert.equal(promoteRace.statusCode, 409, `${label}: si el reinicio ganó, el ascenso se rechaza`);
+    else assert.equal(resetRace.json().code, 'TARGET_NOT_SELLER', `${label}: si el ascenso ganó, el reinicio ve al Administrador`);
+    assert.equal(`${resetRace.statusCode}/${promoteRace.statusCode}`, first === 'resetPassword' ? '200/409' : '403/200', `${label}: gana el que tenía el destino bloqueado`);
+  }
+  assert.ok(forcedOutcomes.includes('200/409') && forcedOutcomes.includes('403/200'), `se vieron los dos órdenes: ${forcedOutcomes.join(' ')}`);
+  console.log(`Reinicio y ascenso con orden forzado (reinicio primero, ascenso primero): ${forcedOutcomes.join(' ')}.`);
 
   // ── CP-SEG-06: bloqueo del login contra MySQL ──
   const lockUser = await createUser('lock', 'ADMIN', hash), mixUser = await createUser('mix', 'ADMIN', hash), raceUser = await createUser('race', 'ADMIN', hash);
