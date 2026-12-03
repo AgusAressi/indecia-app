@@ -8,13 +8,15 @@ import { readSales } from '../src/commerce/sales-query.js';
 
 test('MySQL: confirmación y ticket atómicos, correlativo, destinatario congelado y reintento sin duplicar; rollback completo', {skip:process.env.TICKET_DB_TEST!=='1'},async()=>{
   const url=new URL(process.env.DATABASE_URL??'');
-  assert.ok(['localhost','127.0.0.1'].includes(url.hostname)&&url.pathname.endsWith('_dev'),'Solo base local *_dev');
+  const name=decodeURIComponent(url.pathname.slice(1)).toLowerCase();
+  assert.ok(['localhost','127.0.0.1'].includes(url.hostname)&&/^[a-z0-9_]+_dev$/.test(name)&&name!=='indecia_dev','Solo base local *_dev de prueba, nunca indecia_dev');
   const db=createDatabase(),marker=`ticket-${randomUUID().slice(0,12)}`,rollback=new Error('ROLLBACK_TICKET_FIXTURE');
   let saleId:bigint|undefined;
   try{
     await assert.rejects(db.$transaction(async tx=>{
       // D-30: una venta con fecha de hace años la carga administración, con motivo.
-      const role=await tx.role.findUniqueOrThrow({where:{code:'ADMIN'}});
+      // Autónomo: crea lo que necesita dentro de la transacción que se revierte (corre solo sobre una base recién migrada).
+      const role=await tx.role.upsert({where:{code:'ADMIN'},create:{code:'ADMIN'},update:{}});
       const user=await tx.user.create({data:{login:marker,passwordHash:'not-an-authentication-credential',roleId:role.id,mustChangePassword:false}});
       const actor={id:user.id,role:{code:'ADMIN' as const}};
       const account=await tx.account.create({data:{code:marker,name:marker,kind:'PETTY_CASH'}});
@@ -24,6 +26,7 @@ test('MySQL: confirmación y ticket atómicos, correlativo, destinatario congela
       const scoped={$transaction:(fn:(client:typeof tx)=>unknown)=>fn(tx),saleTicket:tx.saleTicket,sale:tx.sale,ticketEmail:tx.ticketEmail} as unknown as PrismaClient;
       // F1.6: `store` con el envío apagado (D-29); `storeOn` con el envío activo.
       const store=prismaCommerceStore(scoped,false),storeOn=prismaCommerceStore(scoped,true);
+      // 01/01/2000 sábado y 02/01 domingo, sin pagos y por debajo de $30.000: ninguna regla por medio de pago aplica (D-41).
       const body={customerId:String(customer.id),businessDate:'2000-01-01',businessDateReason:'Venta ficticia atrasada',saleDiscountPercent:'10',discountReason:'Cliente ficticio',lines:[{skuId:String(sku.id),quantity:'1'}],payments:[]};
       const quote=await store.quote(body,actor),input={...body,shiftId:String(shift.id),idempotencyKey:marker,quoteHash:quote.quoteHash};
       const first:any=await store.confirm(input,actor);saleId=BigInt(first.sale.id);
