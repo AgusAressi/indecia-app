@@ -56,6 +56,11 @@ npm run db:up | db:generate | db:validate | db:migrate | db:stop
 Tests con `node --test` (no Vitest). Cada regla de negocio nueva lleva su test, escrito a partir de su criterio de
 aceptación de `03` (por ejemplo, CA-VTO-08 del FEFO).
 
+**Ningún test que venda puede depender del día de la semana** (regla de Agus, 03/12/2026): usa el ayudante
+`disablePaymentMethodDiscountRules` (`apps/api/test/support/discount-rules.ts`) o fija la fecha y deja explícitas las
+reglas que espera. El `revisor` lo controla. Las reglas de descuento por medio de pago sembradas cambian el total según
+el día de la fecha del comprobante (D-5, D-41).
+
 **Cuándo correr qué:**
 - **Mientras desarrollás:** solo los tests del módulo que tocás, por ejemplo
   `node --import tsx --test apps/api/test/treasury.test.ts`, y `npm run typecheck`.

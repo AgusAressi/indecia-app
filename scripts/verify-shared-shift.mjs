@@ -11,6 +11,7 @@ import { prismaTreasuryStore } from '../apps/api/src/treasury/routes.ts';
 import { prismaCommerceStore } from '../apps/api/src/commerce/index.ts';
 import { prismaProductsStore } from '../apps/api/src/products.ts';
 import { assertLotConsistency } from './lot-consistency.mjs';
+import { disablePaymentMethodDiscountRules } from '../apps/api/test/support/discount-rules.ts';
 
 const url = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1'].includes(url.hostname) || !/^indecia_flow_[a-z0-9]+_dev$/.test(url.pathname.slice(1))) throw new Error('Usá una base local nueva y descartable indecia_flow_<id>_dev.');
@@ -74,9 +75,9 @@ try {
   }
   actors.seller = actors.vendedora; actors.admin = actors.duena;
   await account('SH_PETTY', 'PETTY_CASH', '10000.00'); await account('SH_MAIN', 'MAIN_CASH', '0.00'); await account('SH_PAYWAY', 'PROCESSOR_PENDING', '0.00');
-  // Las reglas de descuento por medio sembradas (D-5) dependen del día de la semana: se apagan para que los importes fijos
-  // de esta prueba valgan cualquier día. Base desechable.
-  await db.paymentMethodDiscountRule.updateMany({ data: { active: false } });
+  // Las reglas de descuento por medio de pago dependen del día de la semana: se apagan con el ayudante compartido para que
+  // los importes fijos de esta prueba valgan cualquier día. Base desechable: no hace falta volver a encenderlas.
+  await disablePaymentMethodDiscountRules(db);
   sku = await db.sku.create({ data: { code: 'SHARED_UNIT', unit: 'UNIT', sourceStock: '1000', sourceCost: '1000', product: { create: { name: 'Producto ficticio' } }, basePrice_sku: { create: { amount: '2000', validFrom: new Date(Date.now() - 60000) } } } });
   const person = await db.person.create({ data: { name: 'Cliente ficticio' } });
   customer = await db.customer.create({ data: { personId: person.id, creditEnabled: true } });
