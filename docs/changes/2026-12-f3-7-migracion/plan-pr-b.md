@@ -1,8 +1,8 @@
 # F3.7 PR B · apertura del corte (proveedores, cuentas y Payway) · plan
 
-> Carril normal, con `seguridad` (dinero) · 03/12/2026 · **Con las decisiones de Agus del 03/12 (D-148 de
-> `changes/2026-11-tp2-fase-0/dudas.md`).** Faltan cinco datos de Agus para cerrarlo (ver "Pendiente de Agus"). No se
-> implementa nada hasta su ok.
+> Carril normal, con `seguridad` (dinero) · 03/12/2026, actualizado el 04/12 · **Con las decisiones de Agus del 03/12
+> (D-148) y sus respuestas del 04/12 (D-151) de `changes/2026-11-tp2-fase-0/dudas.md`.** Quedan dos preguntas (ver
+> "Preguntas para Agus"). No se implementa nada hasta su ok.
 
 ## Qué pide el diseño
 - **plan.md de F3.7, decisión 5:** "Proveedores: tabla nueva `SupplierOpening`, en el PR B". En el corte se abren
@@ -14,7 +14,8 @@
   - los pendientes de Payway se cargan como pendientes de apertura identificados, sin volver a cobrar al cliente y sin
     componentes de cobro ficticios;
   - la vendedora no ve nada de esto.
-- **`06` §4.2:** la migración es el CLI `opening:*`, con el SHA del acta. **`08` 4.2:** aprueban A y S; ejecuta solo S.
+- **`06` §4.2:** la migración es el CLI `opening:*`, con el SHA del acta. El corte se suma ahí, con planillas nuevas
+  (D-151). **`08` 4.2:** aprueban A y S; ejecuta solo S.
 
 ## Lo que ya hay (PR A) y se reutiliza
 El CLI `opening:preview` y `opening:apply` ya trae:
@@ -33,28 +34,60 @@ El PR B usa la misma estructura, con planillas, validaciones y acta propias.
    - Las cuentas de la convivencia quedan archivadas como de prueba. No se borran (RNF-05).
    - **Payway igual:** una cuenta nueva que abre con la suma de los pendientes del reporte del corte. Así no se cuenta
      dos veces lo que importó la convivencia.
-2. **Payway:** una fila por operación o por lote. Cada pendiente es un `ProcessorOpening` identificado. Las columnas
-   del reporte las pasa Agus.
-3. **Proveedores:** factura por factura, con vencimiento, si Loguisoft lo exporta (lo averigua Agus).
-4. **Saldos a favor nuestros:** se resuelven en Loguisoft antes del corte. El signo y las
-   cuentas mezcladas los confirma Agus.
+2. **Payway:** una fila por operación. Cada pendiente es un `ProcessorOpening` identificado por su `TID` (ver
+   "Respuestas de Agus").
+3. ~~**Proveedores:** factura por factura, con vencimiento, si Loguisoft lo exporta.~~ **Cambia con D-151:** un saldo
+   por proveedor, con la fecha del corte, sin vencimiento e identificado por `PersonaID`.
+4. **Saldos a favor nuestros:** se resuelven en Loguisoft antes del corte. El signo y las cuentas mezcladas: ver
+   "Respuestas de Agus".
 5. **Proveedor inexistente o inactivo:** se rechaza y se frena todo. **Gastos sin proveedor** (servicios, alquiler):
    no se abren; se cargan como gastos normales después del corte.
 6. **Deuda o pagos de proveedores ya cargados en Indecia: se rechaza la apertura.** Regla de la convivencia: en Indecia
    no se cargan documentos de compra, gastos ni pagos; solo recepciones y bajas. Va en MIG-11 y en el manual (QA-04).
-7. **Moneda:** la confirma Agus.
+7. **Moneda:** todo en pesos (D-151).
 8. **Corte y acta:** un solo corte, una sola acta y un solo `--apply`, al cierre del último día con Loguisoft, con la
    app detenida. Las cajas las cuentan la dueña y Agus.
 9. **Requisitos previos, exigidos por el CLI:** la apertura del PR A aplicada y el respaldo (D-146) en verde, con la
    restauración de prueba hecha.
 10. **Firmas:** las mismas que en el PR A.
 
-## Pendiente de Agus (para cerrar el plan)
-- Las **columnas del reporte de Payway** (decisión 2).
-- Si **Loguisoft exporta las facturas de proveedores** con vencimiento y con el `PersonaID` (decisión 3).
-- El **signo** en proveedores: ¿positivo quiere decir "le debemos"? (decisión 4).
-- Las **personas que son cliente y proveedor**: ¿tienen las dos cuentas mezcladas en un solo saldo? (decisión 4).
-- La **moneda**: ¿hay algo en dólares? Hoy todo es en pesos y la deuda no tiene moneda (decisión 7).
+## Respuestas de Agus (04/12/2026, D-151)
+- **Payway, dos reportes** (muestras ficticias y detalle de columnas en `muestra-ficticia/LEEME.md`):
+  - **movimientos:** una fila por operación, separado por `;`. Trae `TID` (texto: mezcla números y letras),
+    `Fecha Acreditado`, `Estado actual`, `Medio de pago`, `Monto bruto`, `Establecimiento`, cuotas, QR y billetera;
+  - **liquidaciones:** una fila por día y marca, separado por `,`, con `TOTAL_BRUTO`, `COSTO_DE_SERVICIO`, `IMPUESTOS`
+    (en negativo) y `TOTAL_NETO`. La primera línea es un título y el encabezado está en la segunda;
+  - **cruce:** `Fecha Acreditado` + `Establecimiento` del movimiento = `FECHA` + `ESTABLECIMIENTO` de la liquidación,
+    y la suma de los brutos coincide;
+  - **pendientes del corte:** las operaciones sin `Fecha Acreditado` o que se acreditan después del corte. Cada una es
+    un `ProcessorOpening` con `sourceKey` derivado del `TID`;
+  - **estados:** solo se conoce `ACREDITADO`. Un estado desconocido se rechaza y se informa en el acta.
+- **Proveedores:** Loguisoft no exporta las facturas con vencimiento (el detalle de cuenta corriente trae la fecha
+  `01/01/0001` y no vincula recibos con facturas). Se usa el **listado de saldos de proveedores** (`PersonaID`,
+  `NombreCompleto`, `SaldoProveedor`; muestra en `muestras/saldos-proveedores-ejemplo.csv`):
+  - un saldo por proveedor, con la fecha del corte, sin vencimiento, identificado por `PersonaID`;
+  - proveedor inexistente o inactivo en Indecia: se rechaza y se frena (decisión 5);
+  - saldos menores a $10: se abren igual y van en una sección aparte del acta.
+- **Signo:** en el listado, positivo = le debemos, y un proveedor sin deuda no aparece. En el detalle de cuenta
+  corriente es al revés. El importador lee el listado.
+- **Cuentas mezcladas:** no hay. Loguisoft lleva por separado el saldo de cliente y el de proveedor.
+- **Moneda:** todo en pesos; no hace falta campo de moneda.
+- **Cuentas de la convivencia:** alcanza con `Account.active = false`, sin una marca de "de prueba".
+- **CLI:** el corte se suma a `opening:*`, con planillas nuevas dentro del contrato de `06` §4.2. No va un `cutover:*`.
+
+## Preguntas para Agus (antes de implementar)
+1. **Vencimiento de la deuda de apertura.** `Payable.dueOn` hoy es obligatorio (`schema.prisma`) y el listado de
+   Compras lo usa para ordenar y marcar lo vencido. La apertura va "sin vencimiento". Opciones:
+   - (a) `dueOn` = la fecha del corte: no cambia el esquema, pero toda la deuda abierta aparece como vencida desde el
+     primer día;
+   - (b) `dueOn` opcional solo para el origen "apertura": cambio de esquema y de las pantallas de Compras, que tienen
+     que mostrar "sin vencimiento".
+2. **Estado desconocido en un pendiente de Payway.** Los pendientes del corte justamente no están acreditados, así que
+   probablemente traigan un estado que hoy no se conoce. Si "se rechaza" quiere decir que esa fila no se abre, la
+   cuenta Payway nueva arranca sin esa plata. Opciones:
+   - (a) un estado desconocido **frena el corte** (como un proveedor inexistente) hasta que Agus lo clasifique y se
+     sume a la lista de estados conocidos;
+   - (b) la fila se rechaza, queda en el acta y la dueña firma sabiéndolo.
 
 ## Choques con el código actual
 1. **Proveedores (sigue abierto):** Compras solo reconoce deudas que vienen de una factura o de un gasto. Una deuda de
@@ -68,23 +101,26 @@ El PR B usa la misma estructura, con planillas, validaciones y acta propias.
 3. **Payway (resuelto con las decisiones 1 y 2):** la apertura de la cuenta Payway nueva es igual a la suma de los
    pendientes, y se concilia adentro de la transacción. Ya no hace falta un origen nuevo en el movimiento de cuenta.
 
-## Alcance (se cierra con lo pendiente)
+## Alcance
 - **Migración aditiva:**
   - la tabla `SupplierOpening`;
   - en la deuda, el origen "apertura de proveedor", reemplazando el CHECK de origen único por uno de tres orígenes;
-  - en `ProcessorOpening`, la referencia de la operación o del lote, si hoy no alcanza (según las columnas de Payway);
-  - para archivar las cuentas de la convivencia, `Account.active` ya existe (`schema.prisma`). **Pregunta para Agus:**
-    ¿alcanza con `active = false`, o hace falta una marca de "de prueba" que las distinga de una cuenta dada de baja?
-- **Lógica y CLI** del corte, sobre la base del PR A. El contrato de `06` §4.2 hoy es `opening:*`. **Pregunta para
-  Agus:** ¿se suman planillas nuevas a `opening:*` o va un CLI aparte (`cutover:*`)? Si es aparte, primero el contrato
-  en `06` §4:
+  - en `ProcessorOpening`, la referencia de la operación: `sourceKey` (texto, único) ya alcanza para el `TID`;
+  - `Payable.dueOn` opcional, solo si Agus elige la opción (b) de la pregunta 1;
+  - para archivar las cuentas de la convivencia, `Account.active = false`, que ya existe (D-151).
+- **Lógica y CLI** del corte, sobre la base del PR A, **dentro de `opening:*`** con planillas nuevas (D-151). Primero
+  el contrato de esas planillas en `06` §4.2:
   - crea y abre en lote las cuentas del corte y archiva las de la convivencia;
   - abre la cuenta Payway nueva con la suma de los pendientes y un `ProcessorOpening` por pendiente;
-  - abre la deuda de proveedores factura por factura;
+  - abre la deuda de proveedores con un saldo por proveedor (`PersonaID`), desde el listado de saldos;
+  - lee los dos reportes de Payway, los cruza por fecha acreditada y establecimiento, y toma como pendientes las
+    operaciones sin fecha acreditada o acreditadas después del corte;
   - rechaza si hay deuda o pagos de proveedores en Indecia (decisión 6), si el proveedor no existe o está inactivo
     (decisión 5) o si faltan los requisitos previos (decisión 9).
 - **Compras:** la deuda de apertura se ve, entra en la cuenta corriente y se paga. Va primero el contrato en `06` §4.
-- **Acta** con proveedores, cuentas y Payway, la conciliación y las firmas. Planillas ficticias de muestra.
+- **Acta** con proveedores (con la sección aparte de los saldos menores a $10), cuentas y Payway (con los estados
+  desconocidos), la conciliación y las firmas. Planillas ficticias de muestra (las de `muestra-ficticia/` y
+  `muestras/`).
 - **Tests desde los criterios** (CA-MIG nuevos, a llevar a `03` para Mati):
   - apertura completa y conciliada;
   - un rechazo no cambia nada;
@@ -107,8 +143,11 @@ El PR B usa la misma estructura, con planillas, validaciones y acta propias.
 - **Pendiente de Payway contado dos veces** (apertura más ventas importadas): lo evita la cuenta Payway nueva, que
   abre solo con los pendientes del reporte.
 - Saldo de la cuenta Payway que no cierra con la suma de sus pendientes: se concilia adentro de la transacción.
-- Signo invertido en proveedores (pendiente de Agus).
-- Persona que es cliente y proveedor, con el saldo mezclado (pendiente de Agus).
+- **Signo invertido en proveedores:** el importador lee solo el listado de saldos (positivo = le debemos) y rechaza
+  un saldo negativo, que en ese listado no debería aparecer.
+- **Leer el reporte equivocado de Payway** (el título de la liquidación tomado como encabezado, o los separadores
+  cambiados): el importador valida el encabezado esperado de cada reporte y frena si no coincide.
+- **`TID` leído como número** (pierde ceros o letras): se lee siempre como texto.
 - Usar por error una cuenta archivada de la convivencia después del corte.
 - Abrir con la app andando: el CLI no la frena, solo falla la conciliación. El procedimiento pide la app detenida
   (decisión 8).
@@ -117,7 +156,7 @@ El PR B usa la misma estructura, con planillas, validaciones y acta propias.
 1. Control previo: `migrate status`, apertura del PR A aplicada y respaldo en verde con la restauración de prueba hecha.
 2. Respaldo con la app detenida.
 3. La migración aditiva antes que el código.
-4. El código, después `cutover:preview` con los datos reales, la firma y `cutover:apply --real`, al cierre del último
-   día con Loguisoft.
+4. El código, después `opening:preview` con las planillas del corte y los datos reales, la firma y
+   `opening:apply --real`, al cierre del último día con Loguisoft.
 5. Reversión: antes de operar, restaurar el respaldo. Ya operando, correcciones compensatorias. La migración se puede
    volver atrás mientras ninguna fila use los orígenes nuevos.

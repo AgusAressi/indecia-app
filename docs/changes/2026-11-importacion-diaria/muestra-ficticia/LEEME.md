@@ -14,7 +14,22 @@ al repo (CLAUDE.md, regla de datos reales).
   subtotales ni totales**; las filas **no vienen ordenadas** por número de comprobante. Al final hay una fila oculta
   vacía (`display:none`) que hay que ignorar.
 
-## Columnas
+## Cobros del día (`cobros-del-dia-ficticio.csv`, D-151)
+Armada por la IA el 04/12/2026 con las siete columnas que pasó Agus del listado de cobros del día de Loguisoft. **Todos
+los datos son inventados.** El formato del archivo real (si es el mismo `.xls` HTML que el listado de detalles, el
+separador, la codificación) se confirma con un archivo real al empezar MIG-11; esta muestra usa `;` y coma decimal.
+
+| Columna | Notas |
+|---|---|
+| Fecha | `dd/mm/aaaa` |
+| NroComprobante | `PPPP-NNNNNNNN`: cruza cada cobro con su venta del listado de detalles. Un cobro a cuenta puede ser de una venta de otro día (la fila de `0001-00089950`) |
+| Cliente | Por nombre: se usa la tabla de equivalencias de D-72 |
+| CondicionVenta | `CONTADO` o `CTA. CTE.`: separa los cobros de contado de los cobros a cuenta (D-71) |
+| CajaCuentaBancaria | Caja o cuenta donde entró el cobro. En el local: `VENTAS`, `BICA` (banco) y `MERCADO PAGO`. Se mapea a un medio de importación; una caja que no está en la tabla se rechaza y se informa (D-70) |
+| Cobrador | Por nombre: tabla fija de D-73 |
+| Total | Coma decimal, sin separador de miles |
+
+## Columnas del listado de detalles
 | Columna | Formato | Notas |
 |---|---|---|
 | Fecha | `dd/mm/aaaa` | Sin hora |

@@ -25,6 +25,14 @@ Datos **ficticios**: los códigos (`9000xx`) y los IDs de Loguisoft (`9900xx`) s
   La dueña lo cuente o confirme 0 (D-103). Un `0` escrito sí es una apertura en 0. El acta dice cuántas filas vinieron
   sin cantidad.
 
+## Saldos de proveedores (`saldos-proveedores-ejemplo.csv`, PR B, D-151)
+- Sale del listado de saldos de proveedores de Loguisoft: `PersonaID`, `NombreCompleto` y `SaldoProveedor`. Los
+  nombres son inventados (no hay nombres de personas). El separador y el formato del archivo real se confirman con un
+  archivo real al implementar; la muestra usa `;` y coma decimal, como `saldos-ejemplo.csv`.
+- `SaldoProveedor` positivo = le debemos. Un proveedor sin deuda **no aparece** en el listado. (En el detalle de
+  cuenta corriente de Loguisoft el signo es al revés; el importador lee el listado.)
+- Un saldo menor a $10 (la fila `990103`) se abre igual y va en una sección aparte del acta.
+
 ## Saldos de clientes (`saldos-ejemplo.csv`)
 - Columnas: `loguisoft_id` (el `PersonaID`) y `saldo`.
 - `saldo` positivo = el cliente debe. Coma o punto decimal, sin separador de miles, hasta 2 decimales.
