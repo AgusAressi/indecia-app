@@ -5,7 +5,7 @@
 
 | Paso | Qué | Fecha | Estado |
 |---|---|---|---|
-| 1 | Repo público `indecia-app` con el historial reescrito, sin datos reales | 03/12 | Reescritura determinista y control hechos; decisiones de Agus del 04/12 aplicadas; falta la corrida final y crear el repo privado |
+| 1 | Repo público `indecia-app` con el historial reescrito, sin datos reales | 03/12 | **Publicado el 04/12:** `main` en `fa75fe0`, con la regla de `main` activa (ver el informe). Se sincroniza hasta el 08/12 |
 | 2 | Demo pública con datos ficticios, desplegada desde el repo público | 04/12 | Falta el plan (plataforma y costo, con el ok de Agus) |
 | 3 | Promoción sugerida con IA para lotes que vencen pronto (RF-VTO-07) | 04/12 | Falta el plan corto; pasa por `seguridad` |
 | 4 | Evidencia en `docs/entrega-2/evidencia/` (capturas y logs de la demo) | 05/12 | Pendiente |

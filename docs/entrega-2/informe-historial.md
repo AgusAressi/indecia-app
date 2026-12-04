@@ -1,13 +1,13 @@
 # Informe del control del historial para el repo público `indecia-app` (D-150)
 
-> 03/12/2026, actualizado el 04/12 con las decisiones de Agus · Para que lo revise Agus antes de crear el repo. **Todo enmascarado:** ningún valor real aparece en este
+> 03/12/2026, actualizado el 04/12 con las decisiones de Agus · Para que lo revise Agus antes de crear el repo. **Publicado el 04/12** (ver "Lo que sigue"). **Todo enmascarado:** ningún valor real aparece en este
 > informe; cada hallazgo se ubica por commit (hash del historial reescrito) y archivo.
 
 ## Qué se controló
 - **Historial:** `main` del repo privado, reescrita con `scripts/publicar/`. Son **231 commits**, con las mismas fechas
   de autor y de commit y los mismos mensajes que el original (comparados uno por uno).
 - **Determinismo:** dos corridas independientes sobre la misma `main` dan **el mismo hash final**:
-  `3ccea42` en la primera versión, sobre `main` privada en `2e33c8e` (el merge del #81). El hash final, con los reemplazos del 04/12, está en "Resultado final".
+  `3ccea42` en la primera versión, sobre `main` privada en `2e33c8e` (el merge del #81). El hash final, con los reemplazos del 04/12, está en "Lo que sigue" (segunda ronda): `fa75fe0`.
 - **Alcance del control (`control.py`):** **1.486 versiones distintas de archivos**, es decir, cada versión de cada
   archivo en los 231 commits, más todos los mensajes, autores y committers.
 
@@ -24,7 +24,7 @@
 la misma línea de `65e0c2e`. Con eso, 0.
 
 ## Hallazgos del control, revisados uno por uno
-Son los de la corrida del 03/12 (231 commits). Los conteos de la corrida final están en "Resultado final" y en
+Son los de la corrida del 03/12 (231 commits). Los conteos de la corrida final están en "Lo que sigue" (segunda ronda) y en
 `control-aprobado.json`. **Ninguno es un dato real ni un secreto.** Detalle:
 
 | Tipo | Dónde | Qué es |
@@ -108,7 +108,7 @@ Corrida sobre la `main` privada en `37ca134` (el merge del #82), el 04/12.
 
 ## Segunda ronda (04/12): tope de presupuesto y fuga del costo de Loguisoft
 **Qué pidió Agus:** después de mirar `indecia-app` privado, que el tope mensual de presupuesto pase a "tope mensual
-definido por la dueña" en todo el historial. Con eso autorizó un único push forzado para reemplazar `main`, antes de
+definido por la dueña" en todo el historial. Con eso autorizó un único push forzado para reemplazar `main` (al final se reemplazó borrando el repo, ver B-1), antes de
 publicar.
 
 **Fuga que el control anterior no veía.** Al buscar el tope apareció otra cosa en `docs/tp1/06-arquitectura.md`, en
@@ -133,27 +133,34 @@ por 24.
 - **`sincronizar.sh`** suma `ars_en_linea_loguisoft` a los tipos que nunca se aprueban, y su hallazgo sale de
   `control-aprobado.json`.
 
-El resultado de la nueva corrida, el push forzado y la publicación van en el PR que sigue y en la descripción de este.
+El resultado de la nueva corrida y la publicación están en "Lo que sigue" (Hecho, 04/12).
 
 ## Segundo control
 `gitleaks` 8.30.1 (versión fija), descargado de la publicación oficial y verificado con su `checksums.txt`
 (SHA-256). Corre una vez sobre la `main` reescrita, con la salida enmascarada (`--redact`), y después se borra. El
-resultado va en "Resultado final".
+resultado de cada ronda está en "Resultado final" (primera) y en "Lo que sigue" (segunda).
 
 ## Lo que sigue
-1. ~~Crear `AgusAressi/indecia-app` **privado**, subir `main` con `sincronizar.sh --subir` y avisarle a Agus.~~ Hecho
-   el 04/12. La regla de `main` no se pudo crear: GitHub no la permite en un repo privado del plan gratuito.
-2. **Segunda ronda** (después de mergear el PR del tope):
-   - dos reescrituras con `reescribir.sh`, que tienen que dar el mismo hash;
-   - `control.py` y `gitleaks`;
-   - **reemplazar lo subido el 04/12.** Bloqueante B-1 de `seguridad`: un push forzado no borra de GitHub los
-     commits viejos. Quedan accesibles por su hash, y la pestaña Activity enlaza el push forzado. Al hacer público
-     el repo se vería la versión con la fuga. Opciones, a decidir por Agus:
-     - **borrar `indecia-app` y crearlo de nuevo** (privado, sin forks) y subir con `sincronizar.sh --subir`, que
-       hace un push común. Es lo recomendado;
-     - o hacer el push forzado y pedirle a GitHub Support que borre los commits sueltos, y publicar recién cuando lo
-       confirme. Es más lento y no depende de nosotros.
-3. Si todo da igual que en la primera ronda (0 tipos prohibidos, gitleaks solo con claves de idempotencia y CI en
-   verde): hacerlo público y crear la regla de `main` en la misma corrida. Después se comprueba con
-   `gh api repos/AgusAressi/indecia-app/rulesets` que está activa; si no lo está, se frena (M-3 de `seguridad`). Si
-   algo da distinto, frenar y avisar a Agus antes de publicar.
+**Hecho (04/12):**
+1. Se creó `AgusAressi/indecia-app` privado y se subió `main` con `sincronizar.sh --subir`. La regla de `main` no se
+   pudo crear: GitHub no la permite en un repo privado del plan gratuito.
+2. **Segunda ronda**, sobre la `main` privada en `386458f` (el merge del #84):
+   - **reescritura:** dos corridas independientes dan el mismo hash, `fa75fe0`, con 241 commits;
+   - **control propio:** 1.522 versiones de archivos, 41 hallazgos, todos ya en `control-aprobado.json`, y 0 de los
+     tipos que nunca se aprueban. Eso incluye los cinco montos, en archivos y en mensajes, y el ARS en líneas de
+     Loguisoft. Quedan los mismos dos autores, y no hay binarios ni nombres nuevos;
+   - **`gitleaks` 8.30.1:** descargado de nuevo y verificado por SHA-256. Corrió con `--redact` y dio 10 hallazgos
+     `generic-api-key`, todos claves de idempotencia de tests. Recorrió 151 de los 152 commits sin merge; el que
+     falta es el commit vacío de las capturas;
+   - **reemplazo del repo (B-1 de `seguridad`):** Agus eligió borrar `indecia-app` y crearlo de nuevo, en lugar del
+     push forzado. Lo borró él, se creó otra vez privado y `sincronizar.sh --subir` subió `fa75fe0` con un push común,
+     "sin hallazgos nuevos";
+   - **CI de `indecia-app` sobre `fa75fe0`:** en verde.
+3. Como todo dio igual que en la primera ronda, en la misma corrida:
+   - se hizo **público**;
+   - se creó la regla **"main protegida"** sobre `refs/heads/main` (`non_fast_forward` y `deletion`). Se verificó con
+     `gh api repos/AgusAressi/indecia-app/rulesets` que está activa.
+4. Se borraron los mapas con valores reales, los clones privados y `gitleaks`.
+
+**Hasta el 08/12:** lo que se mergee en el privado pasa con `sincronizar.sh --subir`, siempre como avance rápido. La
+regla rechaza cualquier push forzado.
