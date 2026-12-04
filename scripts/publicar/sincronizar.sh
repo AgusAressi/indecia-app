@@ -36,6 +36,16 @@ import json, sys
 ok = json.load(open(sys.argv[1], encoding='utf-8'))
 now = json.load(open(sys.argv[2], encoding='utf-8'))
 key = lambda h: (h['tipo'], h['id'])
+# Tipos que nunca se aprueban: si aparecen, frena aunque estén en el control aprobado por error.
+PROHIBIDOS = ('dato_quitado', 'dato_en_mensaje', 'nombre_reemplazado', 'nombre_en_mensaje', 'costo_loguisoft',
+              'ars_loguisoft_en_mensaje', 'secreto:', 'ruta_de_usuario', 'reemplazo_no_aplicado', 'captura',
+              'infra:tailnet', 'cuit_valido')
+malos = sorted({(h['tipo'], h['valor']) for h in now['hallazgos'] if h['tipo'].startswith(PROHIBIDOS)
+                and not (h['tipo'].startswith('secreto:') and key(h) in {key(x) for x in ok['hallazgos']})})
+if malos:
+    print(f'FRENAR: {len(malos)} hallazgo(s) de un tipo que nunca se aprueba:')
+    for t, v in malos: print(f'  {t}: {v}')
+    sys.exit(1)
 nuevos = sorted({key(h) for h in now['hallazgos']} - {key(h) for h in ok['hallazgos']})
 nuevos += [('nombre', n['valor']) for n in now['nombres_a_revisar'] if n['id'] not in {m['id'] for m in ok['nombres_a_revisar']}]
 nuevos += [('autor', a) for a in now['autores'] if a not in ok['autores']]
