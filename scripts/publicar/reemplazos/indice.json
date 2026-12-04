@@ -1,0 +1,10 @@
+{
+ "docs/11-circuito-venta-cierre.md": {
+  "original": "90d42bc5b7e03a5632f8a0779536cf8c301e901d",
+  "reemplazo": "docs-11.md"
+ },
+ "docs/12-criterios-aceptacion.md": {
+  "original": "c2b4f4473162b65d9b6b21a87fe369cad1931ff5",
+  "reemplazo": "docs-12.md"
+ }
+}

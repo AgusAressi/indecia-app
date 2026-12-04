@@ -15,3 +15,6 @@ apps/api/version.json
 
 # Permisos locales de Claude Code de cada máquina (los compartidos van en .claude/settings.json).
 .claude/settings.local.json
+
+# Caché de Python (scripts/publicar)
+__pycache__/
