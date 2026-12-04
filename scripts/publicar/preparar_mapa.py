@@ -96,6 +96,41 @@ address_files = files_matching('-F', '-S', street)
 # Costo de Loguisoft (Agus, 04/12): archivos donde alguna línea nombra a Loguisoft junto a un importe en ARS.
 loguisoft_files = files_matching('-i', '-E', '-G', r'loguisoft.*ARS ?[0-9]|ARS ?[0-9].*loguisoft')
 
+# Montos del negocio (Agus, 04/12, segunda ronda): el tope mensual de presupuesto y el costo de Loguisoft, más los
+# valores que se derivan de ellos (divididos por los USD 24 de Tailscale), en todos los archivos donde aparezcan,
+# nombren o no a Loguisoft. Los valores se toman del historial: acá no hay ninguno.
+def first_match(path, rx):
+    for c in git('log', '--reverse', '--format=%H', '-E', '-G', rx, 'main', '--', path).split():
+        m = re.search(rx, git('show', f'{c}:{path}'))
+        if m:
+            return m.groups()
+    sys.exit(f'FRENAR: no se encontró el monto en {path}.')
+
+def per24(v):
+    return f'{round(int(v.replace(".", "")) / 24):,}'.replace(',', '.')
+
+(tope,) = first_match('docs/PLAN_IMPLEMENTACION.md', r'Presupuesto recurrente máximo: \*\*ARS ?([0-9.]+) por mes')
+lo, hi = first_match('docs/tp1/06-arquitectura.md', r'\*\*Loguisoft \(referencia, S-ALT-02\)\*\* \| \*\*ARS ([0-9.]+) a ([0-9.]+) por mes')
+COSTO = 'costo mensual actual de Loguisoft (dato del negocio)'
+montos = [[tope, 'tope mensual definido por la dueña'], [lo, COSTO], [hi, COSTO],
+          [per24(tope), 'cierto valor'], [per24(lo), 'cierto valor']]
+def times12(v):
+    return f'{int(v.replace(".", "")) * 12:,}'.replace(',', '.')
+# Derivados que hoy no están en el historial (seguridad, M-2): el control los busca y frena si aparecen.
+montos_control = [per24(hi), times12(tope), times12(lo), times12(hi)]
+montos_files = set()
+for v, _ in montos:
+    found = files_matching('-F', '-S', v)
+    # Si un valor no está en ningún lado (por ejemplo, el texto redondeó distinto), el reemplazo no taparía el real.
+    if not found:
+        sys.exit('FRENAR: un monto del negocio no aparece en el historial; revisar cómo se deriva.')
+    montos_files |= set(found)
+# Solo en documentación: en código, un número corto (por ejemplo, kg con 3 decimales) se rompería sin que el control
+# lo vea. Si aparece fuera de docs/, frena para mirarlo a mano.
+if any(not f.startswith('docs/') for f in montos_files):
+    sys.exit('FRENAR: un monto del negocio aparece fuera de docs/; revisar a mano antes de reemplazarlo.')
+montos_files = sorted(montos_files)
+
 # Nombres de pila de la dueña y de la vendedora (Agus, 04/12). Vienen de un archivo local fuera del repo, para que
 # ningún script publicado los contenga: {"<nombre>": "la dueña", "<nombre>": "la vendedora"}.
 nombres_path = os.environ.get('NOMBRES_JSON', '')
@@ -106,9 +141,11 @@ name_files = files_matching('-E', '-G', '|'.join(re.escape(n) for n in nombres))
 
 json.dump({'pairs': pairs, 'tokens': sorted(tokens), 'token_map': token_map, 'user_path_files': user_path_files,
            'address': address, 'address_files': address_files, 'loguisoft_files': loguisoft_files,
-           'nombres': nombres, 'name_files': name_files, 'author_emails': emails},
+           'nombres': nombres, 'name_files': name_files, 'author_emails': emails, 'montos': montos,
+           'tope': tope, 'montos_files': montos_files, 'montos_control': montos_control},
           open(out, 'w', encoding='utf-8'), ensure_ascii=False)
 print(f'archivos: {len(pairs)} | pares: {sum(len(v) for v in pairs.values())} | tokens sensibles: {len(tokens)} '
       f'| por token: {len(token_map)} | rutas de usuario: {len(user_path_files)} archivos | dirección: '
       f'{len(address_files)} archivos | Loguisoft: {len(loguisoft_files)} archivos | nombres: {len(nombres)} en '
-      f'{len(name_files)} archivos | correos de autor a reemplazar: {len(emails)}')
+      f'{len(name_files)} archivos | montos: {len(montos)} en {len(montos_files)} archivos '
+      f'| correos de autor a reemplazar: {len(emails)}')

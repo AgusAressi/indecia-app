@@ -27,6 +27,8 @@ GENERIC_DOMAINS = re.compile(r'^(gmail|hotmail|outlook|yahoo|live|icloud)\.[a-z.
 
 def mask(v):
     v = v.strip()
+    if re.fullmatch(r'[\d.,\s$]+', v):
+        return '***'
     if '@' in v:
         local, dom = v.split('@', 1)
         # Un dominio propio puede identificar a alguien: se enmascara salvo que sea genérico.
@@ -111,6 +113,8 @@ for sha, (c, path) in first.items():
     if re.search(r'(^|/)capturas[^/]*/', path):
         add('captura', path, f'{c} {path}')
 LOGUISOFT_ANY_ARS = re.compile(r'ARS ?\d[\d.,]*')
+MONTOS = [re.compile(r'(?<![\d.,])' + re.escape(v) + r'(?![\d]|[.,]\d)')
+          for v in [v for v, _ in mapa['montos']] + mapa['montos_control']]
 
 binaries = []
 for sha, (c, path) in first.items():
@@ -126,6 +130,9 @@ for sha, (c, path) in first.items():
             add('dato_quitado_o_correo_de_autor', t, f'{c} {path}')
     for m in NAMES_GONE.finditer(text):
         add('nombre_reemplazado', m.group(1), f'{c} {path}')
+    for rx in MONTOS:
+        for m in rx.finditer(text):
+            add('dato_quitado_monto', m.group(0), f'{c} {path}')
     for i, line in enumerate(text.splitlines(), 1):
         if LOGUISOFT_ARS.search(line):
             add('costo_loguisoft', line, f'{c} {path}:{i}')
@@ -167,6 +174,8 @@ for rec in filter(None, (r.strip() for r in log.split('\x1e'))):
     for t in tokens:
         if len(t) > 4 and t in body: add('dato_en_mensaje', t, h[:8])
     for m in NAMES_GONE.finditer(body): add('nombre_en_mensaje', m.group(1), h[:8])
+    for rx in MONTOS:
+        for m in rx.finditer(body): add('dato_en_mensaje', m.group(0), h[:8])
     for line in body.splitlines():
         if 'loguisoft' in line.lower():
             for m in LOGUISOFT_ANY_ARS.finditer(line): add('ars_loguisoft_en_mensaje', m.group(0), h[:8])

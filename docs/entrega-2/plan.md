@@ -55,11 +55,13 @@ script lo controla. Hace esto, y cualquier paso que falle corta con `FRENAR` y n
    control aprobado y está enmascarado. Frena ante cualquier hallazgo, nombre, autor o **binario nuevo**. Un binario
    se compara por su hash, así que toda imagen nueva frena, también las de la evidencia (paso 4). Para aprobar
    algo nuevo, Agus lo mira y se actualiza `control-aprobado.json` en un PR.
-4. **Push común**, solo con `--subir`: avance rápido, nunca `-f` ni `+`.
+4. **Push común**, solo con `--subir`: avance rápido, nunca `-f` ni `+`. Para la segunda ronda del 04/12, ver
+   "Lo que sigue" en el informe.
 5. **Al terminar**, se borran el clon privado y `mapa.json`, que tiene los valores reales.
 
-**En el repo público**, al crearlo: una regla (ruleset) sobre `main` que bloquee el force push y el borrado, para que
-no dependa solo del script. Va con el ok de Agus, como cambio de configuración.
+**En el repo público:** una regla (ruleset) sobre `main` que bloquee el force push y el borrado, para que no dependa
+solo del script. GitHub no permite rulesets en un repo privado con el plan gratuito, así que se crea inmediatamente
+después de hacerlo público, en la misma corrida (Agus, 04/12).
 
 Se publica antes de cada despliegue de la demo y al cerrar la entrega. La reescritura completa tarda unos 22 minutos
 en Windows (`filter-branch` corre una vez por commit), así que se corre en segundo plano.
@@ -73,7 +75,9 @@ de Loguisoft y las cifras de `docs/11` y `docs/12` corren dentro de la reescritu
 
 **Pendientes para después del 08/12:**
 - la dirección del local pasa a configuración de la instalación, para que el código no la tenga;
-- QA-PROC y el PR B de F3.7 se retoman.
+- QA-PROC y el PR B de F3.7 se retoman;
+- los correos de prueba con dominios reales (`@gmail.com`, `@hotmail.com`, `@Hotmail.com.ar` y otros de los tests)
+  pasan a `@example.com`, en el código (Agus, 04/12).
 
 ## Paso 2 · demo (pendiente de plan)
 Se despliega **desde el repo público** (Agus, 03/12). El resto, en su plan corto: plataforma, costo, semilla

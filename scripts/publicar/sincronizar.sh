@@ -39,7 +39,7 @@ key = lambda h: (h['tipo'], h['id'])
 # Tipos que nunca se aprueban: si aparecen, frena aunque estén en el control aprobado por error.
 PROHIBIDOS = ('dato_quitado', 'dato_en_mensaje', 'nombre_reemplazado', 'nombre_en_mensaje', 'costo_loguisoft',
               'ars_loguisoft_en_mensaje', 'secreto:', 'ruta_de_usuario', 'reemplazo_no_aplicado', 'captura',
-              'infra:tailnet', 'cuit_valido')
+              'infra:tailnet', 'cuit_valido', 'ars_en_linea_loguisoft')
 malos = sorted({(h['tipo'], h['valor']) for h in now['hallazgos'] if h['tipo'].startswith(PROHIBIDOS)
                 and not (h['tipo'].startswith('secreto:') and key(h) in {key(x) for x in ok['hallazgos']})})
 if malos:
