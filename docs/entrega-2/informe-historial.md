@@ -24,7 +24,8 @@
 la misma línea de `65e0c2e`. Con eso, 0.
 
 ## Hallazgos del control, revisados uno por uno
-**Ninguno es un dato real ni un secreto.** Detalle:
+Son los de la corrida del 03/12 (231 commits). Los conteos de la corrida final están en "Resultado final" y en
+`control-aprobado.json`. **Ninguno es un dato real ni un secreto.** Detalle:
 
 | Tipo | Dónde | Qué es |
 |---|---|---|
@@ -75,7 +76,8 @@ Corrida sobre la `main` privada en `37ca134` (el merge del #82), el 04/12.
 - **Reescritura:** dos corridas independientes, en carpetas distintas, dan el mismo hash: `b501eb8`, con 234 commits.
 - **Control propio:** 1.502 versiones de archivos en los 234 commits, más mensajes y autores.
   - **Tipos que nunca se aprueban, en 0:** cifras de D-31, nombres de pila reemplazados, dirección del local, costo de
-    Loguisoft, rutas de usuario, capturas y reemplazos sin aplicar.
+    Loguisoft, rutas de usuario, capturas, reemplazos sin aplicar, nombres de tailnet y CUIT válidos, en archivos y en
+    mensajes.
   - **Autores:** solo `Agustin Aressi <…+AgusAressi@users.noreply.github.com>` y `GitHub <noreply@github.com>`.
   - **Quedan 42 hallazgos, todos ficticios:**
     - correos, teléfonos, DNI y CUIT de tests y del prototipo;
@@ -84,7 +86,9 @@ Corrida sobre la `main` privada en `37ca134` (el merge del #82), el 04/12.
     - el texto de la regla `IDENTIFIED BY` dentro del propio `control.py`;
     - en los mensajes, los correos de las herramientas (Anthropic y OpenAI) de las líneas `Co-Authored-By`;
     - el tope de presupuesto en ARS de las líneas que nombran a Loguisoft. Es el tope que fijó Agus, no el costo.
-  - **Nombres a revisar:** los mismos dos nombres completos de prueba de siempre.
+  - **Nombres a revisar:** "Bruno Pereyra" y "Elena Álvarez", de la vitrina de componentes (`Playground.tsx`). "Ágata
+    Fernández", el tercero de la tabla del 03/12, sigue en el mismo archivo pero ya no lo marca el detector, porque su
+    nombre de pila no está en la lista de nombres comunes. Los tres son ficticios.
 - **Binarios:** el logo (`apps/web/public/brand/indecia-original.png`) y tres `.pyc` de `scripts/publicar/__pycache__`.
   - Los `.pyc` entraron por error en un commit del #82 y se sacaron en el siguiente, así que siguen en el historial.
   - Los revisé uno por uno contra todos los valores reales del mapa y no tienen ninguno.
