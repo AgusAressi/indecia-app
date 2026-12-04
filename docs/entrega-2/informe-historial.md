@@ -141,19 +141,26 @@ El resultado de la nueva corrida, el push forzado y la publicación van en el PR
 resultado va en "Resultado final".
 
 ## Lo que sigue
-1. ~~Crear `AgusAressi/indecia-app` **privado**, subir `main` con `sincronizar.sh --subir` y avisarle a Agus.~~ Hecho
-   el 04/12. La regla de `main` no se pudo crear: GitHub no la permite en un repo privado del plan gratuito.
-2. **Segunda ronda** (después de mergear el PR del tope):
-   - dos reescrituras con `reescribir.sh`, que tienen que dar el mismo hash;
-   - `control.py` y `gitleaks`;
-   - **reemplazar lo subido el 04/12.** Bloqueante B-1 de `seguridad`: un push forzado no borra de GitHub los
-     commits viejos. Quedan accesibles por su hash, y la pestaña Activity enlaza el push forzado. Al hacer público
-     el repo se vería la versión con la fuga. Opciones, a decidir por Agus:
-     - **borrar `indecia-app` y crearlo de nuevo** (privado, sin forks) y subir con `sincronizar.sh --subir`, que
-       hace un push común. Es lo recomendado;
-     - o hacer el push forzado y pedirle a GitHub Support que borre los commits sueltos, y publicar recién cuando lo
-       confirme. Es más lento y no depende de nosotros.
-3. Si todo da igual que en la primera ronda (0 tipos prohibidos, gitleaks solo con claves de idempotencia y CI en
-   verde): hacerlo público y crear la regla de `main` en la misma corrida. Después se comprueba con
-   `gh api repos/AgusAressi/indecia-app/rulesets` que está activa; si no lo está, se frena (M-3 de `seguridad`). Si
-   algo da distinto, frenar y avisar a Agus antes de publicar.
+**Hecho (04/12):**
+1. Se creó `AgusAressi/indecia-app` privado y se subió `main` con `sincronizar.sh --subir`. La regla de `main` no se
+   pudo crear: GitHub no la permite en un repo privado del plan gratuito.
+2. **Segunda ronda**, sobre la `main` privada en `386458f` (el merge del #84):
+   - **reescritura:** dos corridas independientes dan el mismo hash, `fa75fe0`, con 241 commits;
+   - **control propio:** 1.522 versiones de archivos, 41 hallazgos, todos ya en `control-aprobado.json`, y 0 de los
+     tipos que nunca se aprueban. Eso incluye los cinco montos, en archivos y en mensajes, y el ARS en líneas de
+     Loguisoft. Quedan los mismos dos autores, y no hay binarios ni nombres nuevos;
+   - **`gitleaks` 8.30.1:** descargado de nuevo y verificado por SHA-256. Corrió con `--redact` y dio 10 hallazgos
+     `generic-api-key`, todos claves de idempotencia de tests. Recorrió 151 de los 152 commits sin merge; el que
+     falta es el commit vacío de las capturas;
+   - **reemplazo del repo (B-1 de `seguridad`):** Agus eligió borrar `indecia-app` y crearlo de nuevo, en lugar del
+     push forzado. Lo borró él, se creó otra vez privado y `sincronizar.sh --subir` subió `fa75fe0` con un push común,
+     "sin hallazgos nuevos";
+   - **CI de `indecia-app` sobre `fa75fe0`:** en verde.
+3. Como todo dio igual que en la primera ronda, en la misma corrida:
+   - se hizo **público**;
+   - se creó la regla **"main protegida"** sobre `refs/heads/main` (`non_fast_forward` y `deletion`). Se verificó con
+     `gh api repos/AgusAressi/indecia-app/rulesets` que está activa.
+4. Se borraron los mapas con valores reales, los clones privados y `gitleaks`.
+
+**Hasta el 08/12:** lo que se mergee en el privado pasa con `sincronizar.sh --subir`, siempre como avance rápido. La
+regla rechaza cualquier push forzado.
