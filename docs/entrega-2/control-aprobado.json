@@ -1,0 +1,473 @@
+{
+ "commits": 234,
+ "blobs_revisados": 1502,
+ "binarios": [
+  "apps/web/public/brand/indecia-original.png dd309ca3ac37339ab094318beb50570eeecdf839",
+  "scripts/publicar/__pycache__/control.cpython-311.pyc 9442938b6bd867130fb47b9384c767c80fa87a59",
+  "scripts/publicar/__pycache__/filtro.cpython-311.pyc c220c9c6ce39768d7369fce41ef317a94706f976",
+  "scripts/publicar/__pycache__/preparar_mapa.cpython-311.pyc 8a58d36f804f5d05a117a8c9f4df914f0d06bbc7"
+ ],
+ "autores": [
+  "Agustin Aressi <106116168+AgusAressi@users.noreply.github.com>",
+  "GitHub <noreply@github.com>"
+ ],
+ "hallazgos": [
+  {
+   "tipo": "ars_en_linea_loguisoft",
+   "id": "4238b9e9235957a4",
+   "valor": "AR***0",
+   "n": 56,
+   "ej": [
+    "51864fd1 docs/tp1/decisiones.md:27",
+    "a197c95b docs/PLAN_IMPLEMENTACION.md:23",
+    "a197c95b docs/tp1/decisiones.md:27"
+   ]
+  },
+  {
+   "tipo": "correo",
+   "id": "0d44ca48ae96f082",
+   "valor": "l***@ejemplo.com",
+   "n": 1,
+   "ej": [
+    "51864fd1 docs/tp1/07-interfaz/prototipo/indecia-prototipo.html:841"
+   ]
+  },
+  {
+   "tipo": "correo",
+   "id": "25ce999e5dbee8d1",
+   "valor": "n***@correo.com",
+   "n": 9,
+   "ej": [
+    "a0e13d87 apps/web/src/features/sales/SaleTicket.tsx:46",
+    "d59609df apps/web/src/features/sales/SaleTicket.tsx:48",
+    "0698d287 apps/web/src/features/sales/SaleTicket.tsx:48"
+   ]
+  },
+  {
+   "tipo": "correo",
+   "id": "2e9102b501e6298a",
+   "valor": "a***@b***.com",
+   "n": 35,
+   "ej": [
+    "a0e13d87 apps/api/test/ticket.test.ts:24",
+    "a0e13d87 apps/api/test/ticket.test.ts:27",
+    "d59609df apps/api/test/ticket.test.ts:24"
+   ]
+  },
+  {
+   "tipo": "correo",
+   "id": "34dbc889149d9f7d",
+   "valor": "a***@gmail.com",
+   "n": 3,
+   "ej": [
+    "5be675b7 apps/api/test/ticket.test.ts:115",
+    "8cab0251 apps/api/test/ticket.test.ts:115",
+    "1f9df055 apps/api/test/ticket.test.ts:123"
+   ]
+  },
+  {
+   "tipo": "correo",
+   "id": "37544c111aa58ca0",
+   "valor": "j***@j***.com",
+   "n": 3,
+   "ej": [
+    "5be675b7 apps/api/test/ticket.test.ts:119",
+    "8cab0251 apps/api/test/ticket.test.ts:119",
+    "1f9df055 apps/api/test/ticket.test.ts:127"
+   ]
+  },
+  {
+   "tipo": "correo",
+   "id": "63b70be2bac8e0e7",
+   "valor": "o***@correo.com",
+   "n": 2,
+   "ej": [
+    "5be675b7 apps/web/test/ticket-email.test.ts:45"
+   ]
+  },
+  {
+   "tipo": "correo",
+   "id": "6dbc15c16d2120a7",
+   "valor": "c***@gmail.com",
+   "n": 6,
+   "ej": [
+    "1f9df055 apps/api/test/people.test.ts:18",
+    "1f9df055 apps/api/test/people.test.ts:222",
+    "75fdb8fe apps/api/test/people.test.ts:18"
+   ]
+  },
+  {
+   "tipo": "correo",
+   "id": "7145c203cd7a5dc2",
+   "valor": "a***@e***.ar",
+   "n": 3,
+   "ej": [
+    "5be675b7 apps/api/test/ticket.test.ts:118",
+    "8cab0251 apps/api/test/ticket.test.ts:118",
+    "1f9df055 apps/api/test/ticket.test.ts:126"
+   ]
+  },
+  {
+   "tipo": "correo",
+   "id": "7d92f6ce35851990",
+   "valor": "a***@m***.com",
+   "n": 3,
+   "ej": [
+    "5be675b7 apps/api/test/ticket.test.ts:120",
+    "8cab0251 apps/api/test/ticket.test.ts:120",
+    "1f9df055 apps/api/test/ticket.test.ts:128"
+   ]
+  },
+  {
+   "tipo": "correo",
+   "id": "9e9ff809b3a15356",
+   "valor": "A***@Hotmail.com.ar",
+   "n": 3,
+   "ej": [
+    "5be675b7 apps/api/test/ticket.test.ts:116",
+    "8cab0251 apps/api/test/ticket.test.ts:116",
+    "1f9df055 apps/api/test/ticket.test.ts:124"
+   ]
+  },
+  {
+   "tipo": "correo",
+   "id": "b5938f8ff7775782",
+   "valor": "a***@ejemplo.com",
+   "n": 1,
+   "ej": [
+    "51864fd1 docs/tp1/07-interfaz/prototipo/indecia-prototipo.html:844"
+   ]
+  },
+  {
+   "tipo": "correo",
+   "id": "f1be6ed1e29d913b",
+   "valor": "n***@hotmail.com",
+   "n": 3,
+   "ej": [
+    "1f9df055 apps/api/test/people.test.ts:204",
+    "75fdb8fe apps/api/test/people.test.ts:216",
+    "d1b38f36 apps/api/test/people.test.ts:217"
+   ]
+  },
+  {
+   "tipo": "correo",
+   "id": "faa73980acb355b4",
+   "valor": "c***@d***.com",
+   "n": 19,
+   "ej": [
+    "a0e13d87 apps/api/test/ticket.test.ts:24",
+    "d59609df apps/api/test/ticket.test.ts:24",
+    "0698d287 apps/api/test/ticket.test.ts:24"
+   ]
+  },
+  {
+   "tipo": "correo_en_mensaje",
+   "id": "a495ed8e64ee6b7a",
+   "valor": "c***@openai.com",
+   "n": 16,
+   "ej": [
+    "a0e13d87",
+    "c8b66cc5",
+    "4cef88ba"
+   ]
+  },
+  {
+   "tipo": "correo_en_mensaje",
+   "id": "a4b675060dbcf05d",
+   "valor": "n***@anthropic.com",
+   "n": 109,
+   "ej": [
+    "8ff43aa7",
+    "20dd3e92",
+    "0991df33"
+   ]
+  },
+  {
+   "tipo": "cuit_formato_no_valido",
+   "id": "228e2b336bc51597",
+   "valor": "30***2",
+   "n": 1,
+   "ej": [
+    "1f9df055 apps/api/test/personas-import.test.ts:29"
+   ]
+  },
+  {
+   "tipo": "cuit_formato_no_valido",
+   "id": "3e36dc31a2fa9aa2",
+   "valor": "30***2",
+   "n": 1,
+   "ej": [
+    "1f9df055 apps/api/test/personas-import.test.ts:29"
+   ]
+  },
+  {
+   "tipo": "dni",
+   "id": "0968d790031d73f0",
+   "valor": "20***6",
+   "n": 2,
+   "ej": [
+    "1f9df055 apps/api/src/commerce/store.ts:226",
+    "75fdb8fe apps/api/src/commerce/store.ts:223"
+   ]
+  },
+  {
+   "tipo": "dni",
+   "id": "3e29e4c4a5029298",
+   "valor": "28***9",
+   "n": 1,
+   "ej": [
+    "51864fd1 docs/tp1/07-interfaz/prototipo/indecia-prototipo.html:844"
+   ]
+  },
+  {
+   "tipo": "dni",
+   "id": "5fa94e7a40555fe5",
+   "valor": "30***6",
+   "n": 2,
+   "ej": [
+    "51864fd1 docs/tp1/07-interfaz/prototipo/indecia-prototipo.html:569",
+    "51864fd1 docs/tp1/07-interfaz/prototipo/indecia-prototipo.html:841"
+   ]
+  },
+  {
+   "tipo": "dni",
+   "id": "c329437a390e14b1",
+   "valor": "30***2",
+   "n": 7,
+   "ej": [
+    "efa5237a apps/api/test/auth.test.ts:350",
+    "efa5237a apps/api/test/auth.test.ts:394",
+    "efa5237a scripts/verify-auth.mjs:102"
+   ]
+  },
+  {
+   "tipo": "secreto:asignacion",
+   "id": "81e4004dcaefd0a8",
+   "valor": "Sy***!",
+   "n": 9,
+   "ej": [
+    "352314c1 apps/api/test/auth.test.ts:41",
+    "83f2de60 apps/api/test/auth.test.ts:48",
+    "2558945a apps/api/test/web.test.ts:13"
+   ]
+  },
+  {
+   "tipo": "secreto:asignacion",
+   "id": "b34b8feabf9f7d59",
+   "valor": "ya***6",
+   "n": 1,
+   "ej": [
+    "4d37f82a scripts/ops/test/helpers.mjs:14"
+   ]
+  },
+  {
+   "tipo": "secreto:asignacion",
+   "id": "d244bdf542818e51",
+   "valor": "SE***3",
+   "n": 1,
+   "ej": [
+    "4d37f82a scripts/ops/test/helpers.mjs:13"
+   ]
+  },
+  {
+   "tipo": "secreto:mysql_identified",
+   "id": "311e7a620332ef91",
+   "valor": "ID***'",
+   "n": 1,
+   "ej": [
+    "80a26cc3 scripts/publicar/control.py:51"
+   ]
+  },
+  {
+   "tipo": "secreto:token_oauth",
+   "id": "ac92d1e29ca13dc3",
+   "valor": "ac***s",
+   "n": 3,
+   "ej": [
+    "4d37f82a scripts/ops/test/fakes/rclone.mjs:10",
+    "4d37f82a scripts/ops/test/helpers.mjs:32",
+    "4d37f82a scripts/ops/test/respaldo.test.mjs:457"
+   ]
+  },
+  {
+   "tipo": "secreto:url_de_base",
+   "id": "2c6759c2ef654d75",
+   "valor": "fi***o",
+   "n": 2,
+   "ej": [
+    "a60cd730 apps/api/test/ops.test.ts:78",
+    "efa5237a apps/api/test/ops.test.ts:78"
+   ]
+  },
+  {
+   "tipo": "secreto:url_de_base",
+   "id": "871bd88b017c4f08",
+   "valor": "***",
+   "n": 32,
+   "ej": [
+    "547d80a8 apps/api/test/opening.test.ts:73",
+    "547d80a8 apps/api/test/opening.test.ts:74",
+    "547d80a8 apps/api/test/opening.test.ts:75"
+   ]
+  },
+  {
+   "tipo": "secreto:url_de_base",
+   "id": "b36f0e37cce7842f",
+   "valor": "***",
+   "n": 3,
+   "ej": [
+    "efa5237a scripts/verify-auth.mjs:3",
+    "20dd3e92 scripts/verify-auth.mjs:3",
+    "e6239943 scripts/verify-auth.mjs:3"
+   ]
+  },
+  {
+   "tipo": "secreto:url_de_base",
+   "id": "bd1b62dc7d291743",
+   "valor": "CH***E",
+   "n": 4,
+   "ej": [
+    "352314c1 apps/api/.env.example:2",
+    "a0e13d87 apps/api/.env.example:2",
+    "2558945a apps/api/.env.example:2"
+   ]
+  },
+  {
+   "tipo": "telefono",
+   "id": "219d62e10dabe840",
+   "valor": "35***4",
+   "n": 1,
+   "ej": [
+    "51864fd1 docs/tp1/07-interfaz/prototipo/indecia-prototipo.html:846"
+   ]
+  },
+  {
+   "tipo": "telefono",
+   "id": "2e0ca07b703798dd",
+   "valor": "35***0",
+   "n": 1,
+   "ej": [
+    "51864fd1 docs/tp1/07-interfaz/prototipo/indecia-prototipo.html:844"
+   ]
+  },
+  {
+   "tipo": "telefono",
+   "id": "33cbb157269b0ff4",
+   "valor": "35***9",
+   "n": 3,
+   "ej": [
+    "1f9df055 apps/api/test/people.test.ts:204",
+    "75fdb8fe apps/api/test/people.test.ts:216",
+    "d1b38f36 apps/api/test/people.test.ts:217"
+   ]
+  },
+  {
+   "tipo": "telefono",
+   "id": "6b4ed446b4e6015b",
+   "valor": "35***1",
+   "n": 4,
+   "ej": [
+    "20dd3e92 apps/api/test/people.test.ts:141",
+    "1f9df055 apps/api/test/people.test.ts:167",
+    "75fdb8fe apps/api/test/people.test.ts:179"
+   ]
+  },
+  {
+   "tipo": "telefono",
+   "id": "7775ff09db429867",
+   "valor": "+5***1",
+   "n": 9,
+   "ej": [
+    "52d0bada apps/web/src/ui/Playground.tsx:9",
+    "e8f4ca61 apps/web/src/ui/Playground.tsx:9",
+    "2bb1d511 apps/web/src/ui/Playground.tsx:9"
+   ]
+  },
+  {
+   "tipo": "telefono",
+   "id": "c64a00e51ab3f8fc",
+   "valor": "+5***3",
+   "n": 8,
+   "ej": [
+    "52d0bada apps/web/src/ui/Playground.tsx:11",
+    "e8f4ca61 apps/web/src/ui/Playground.tsx:11",
+    "2bb1d511 apps/web/src/ui/Playground.tsx:11"
+   ]
+  },
+  {
+   "tipo": "telefono",
+   "id": "d7d711340f943a74",
+   "valor": "11***1",
+   "n": 1,
+   "ej": [
+    "1f9df055 apps/api/test/personas-import.test.ts:29"
+   ]
+  },
+  {
+   "tipo": "telefono",
+   "id": "e7925423e06cec85",
+   "valor": "35***1",
+   "n": 2,
+   "ej": [
+    "51864fd1 docs/tp1/07-interfaz/prototipo/indecia-prototipo.html:841",
+    "80a26cc3 docs/entrega-2/informe-historial.md:36"
+   ]
+  },
+  {
+   "tipo": "telefono",
+   "id": "f0b0d02c4c3a7b46",
+   "valor": "35***8",
+   "n": 9,
+   "ej": [
+    "20dd3e92 apps/api/test/people.test.ts:157",
+    "20dd3e92 apps/api/test/people.test.ts:165",
+    "1f9df055 apps/api/test/people.test.ts:183"
+   ]
+  },
+  {
+   "tipo": "telefono",
+   "id": "fd38121ea95cb761",
+   "valor": "35***1",
+   "n": 5,
+   "ej": [
+    "1f9df055 apps/web/test/customers.test.ts:13",
+    "75fdb8fe apps/web/test/customer-anonymize.test.ts:11",
+    "d1b38f36 apps/web/test/customer-anonymize.test.ts:11"
+   ]
+  },
+  {
+   "tipo": "telefono",
+   "id": "ff133bbfddad3252",
+   "valor": "35***1",
+   "n": 7,
+   "ej": [
+    "1f9df055 apps/api/test/people.test.ts:18",
+    "1f9df055 apps/api/test/people.test.ts:222",
+    "75fdb8fe apps/api/test/people.test.ts:18"
+   ]
+  }
+ ],
+ "nombres_a_revisar": [
+  {
+   "valor": "B*** P***",
+   "id": "d7213782781e3c5e",
+   "n": 9,
+   "ej": [
+    "52d0bada apps/web/src/ui/Playground.tsx:10",
+    "e8f4ca61 apps/web/src/ui/Playground.tsx:10",
+    "2bb1d511 apps/web/src/ui/Playground.tsx:10"
+   ]
+  },
+  {
+   "valor": "E*** Á***",
+   "id": "a117125b97d49c7a",
+   "n": 9,
+   "ej": [
+    "52d0bada apps/web/src/ui/Playground.tsx:11",
+    "e8f4ca61 apps/web/src/ui/Playground.tsx:11",
+    "2bb1d511 apps/web/src/ui/Playground.tsx:11"
+   ]
+  }
+ ],
+ "nombres_en_ficticios": 35
+}

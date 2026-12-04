@@ -70,12 +70,32 @@ credenciales de Mercado Pago y nombres reales de tailnet.
 | — | Regla en `main` del repo público | Sí: sin force push ni borrado | Se crea junto con el repo |
 
 ## Resultado final
-Se completa en un PR aparte, después de mergear este y correr la reescritura final sobre esa `main` (si se
-completara acá, cambiaría la misma `main` que describe):
-- hash de la `main` reescrita y comprobación de que dos corridas dan el mismo;
-- resultado del control propio y del segundo control (`gitleaks`);
-- `typecheck`, `npm test` y `build` sobre el repo reescrito;
-- `docs/entrega-2/control-aprobado.json`, el control enmascarado que usa `sincronizar.sh` como base.
+Corrida sobre la `main` privada en `37ca134` (el merge del #82), el 04/12.
+
+- **Reescritura:** dos corridas independientes, en carpetas distintas, dan el mismo hash: `b501eb8`, con 234 commits.
+- **Control propio:** 1.502 versiones de archivos en los 234 commits, más mensajes y autores.
+  - **Tipos que nunca se aprueban, en 0:** cifras de D-31, nombres de pila reemplazados, dirección del local, costo de
+    Loguisoft, rutas de usuario, capturas y reemplazos sin aplicar.
+  - **Autores:** solo `Agustin Aressi <…+AgusAressi@users.noreply.github.com>` y `GitHub <noreply@github.com>`.
+  - **Quedan 42 hallazgos, todos ficticios:**
+    - correos, teléfonos, DNI y CUIT de tests y del prototipo;
+    - contraseñas y URLs de base de prueba;
+    - el token falso de `rclone` de los tests de `scripts/ops`;
+    - el texto de la regla `IDENTIFIED BY` dentro del propio `control.py`;
+    - en los mensajes, los correos de las herramientas (Anthropic y OpenAI) de las líneas `Co-Authored-By`;
+    - el tope de presupuesto en ARS de las líneas que nombran a Loguisoft. Es el tope que fijó Agus, no el costo.
+  - **Nombres a revisar:** los mismos dos nombres completos de prueba de siempre.
+- **Binarios:** el logo (`apps/web/public/brand/indecia-original.png`) y tres `.pyc` de `scripts/publicar/__pycache__`.
+  - Los `.pyc` entraron por error en un commit del #82 y se sacaron en el siguiente, así que siguen en el historial.
+  - Los revisé uno por uno contra todos los valores reales del mapa y no tienen ninguno.
+  - Tampoco tienen rutas de la PC: lo único que contienen es el texto de los scripts que ya están en el repo.
+  - Se aceptan en lugar de reescribir otra vez.
+- **Segundo control (`gitleaks --redact`):** 10 hallazgos de la regla `generic-api-key`. Los 10 son claves de
+  idempotencia fijas de tests (`idempotencyKey: '…'` y una constante `KEY`), no secretos.
+  - Recorrió 146 commits: los 147 commits sin merge menos uno que quedó vacío porque solo tenía capturas.
+- **`typecheck`, `npm test` y `build` sobre una copia del repo reescrito:** pasan. API: 247 pasan y 13 omitidos; web: 212; ops: 58. Con Node 24 y una `DATABASE_URL` ficticia.
+- **`docs/entrega-2/control-aprobado.json`:** el control enmascarado de esta corrida, que `sincronizar.sh` usa como
+  base. Tiene valores enmascarados y un HMAC por hallazgo, nunca un valor completo.
 
 ## Segundo control
 `gitleaks` 8.30.1 (versión fija), descargado de la publicación oficial y verificado con su `checksums.txt`
