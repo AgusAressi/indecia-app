@@ -146,10 +146,14 @@ resultado va en "Resultado final".
 2. **Segunda ronda** (después de mergear el PR del tope):
    - dos reescrituras con `reescribir.sh`, que tienen que dar el mismo hash;
    - `control.py` y `gitleaks`;
-   - **un único push forzado**, autorizado por Agus solo para esto. Lo hace la sesión principal, fuera de
-     `sincronizar.sh` (que nunca fuerza), con `git push --force-with-lease=main:<hash subido> publico main`. El lease
-     asegura que se reemplaza exactamente lo que se subió el 04/12;
-   - `sincronizar.sh` sin `--subir`, para comprobar la continuidad desde lo nuevo.
+   - **reemplazar lo subido el 04/12.** Bloqueante B-1 de `seguridad`: un push forzado no borra de GitHub los
+     commits viejos. Quedan accesibles por su hash, y la pestaña Activity enlaza el push forzado. Al hacer público
+     el repo se vería la versión con la fuga. Opciones, a decidir por Agus:
+     - **borrar `indecia-app` y crearlo de nuevo** (privado, sin forks) y subir con `sincronizar.sh --subir`, que
+       hace un push común. Es lo recomendado;
+     - o hacer el push forzado y pedirle a GitHub Support que borre los commits sueltos, y publicar recién cuando lo
+       confirme. Es más lento y no depende de nosotros.
 3. Si todo da igual que en la primera ronda (0 tipos prohibidos, gitleaks solo con claves de idempotencia y CI en
-   verde): hacerlo público y crear la regla de `main` inmediatamente después. Si algo da distinto, frenar y avisar a
-   Agus antes de publicar.
+   verde): hacerlo público y crear la regla de `main` en la misma corrida. Después se comprueba con
+   `gh api repos/AgusAressi/indecia-app/rulesets` que está activa; si no lo está, se frena (M-3 de `seguridad`). Si
+   algo da distinto, frenar y avisar a Agus antes de publicar.

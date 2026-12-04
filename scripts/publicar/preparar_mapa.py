@@ -114,6 +114,10 @@ lo, hi = first_match('docs/tp1/06-arquitectura.md', r'\*\*Loguisoft \(referencia
 COSTO = 'costo mensual actual de Loguisoft (dato del negocio)'
 montos = [[tope, 'tope mensual definido por la dueña'], [lo, COSTO], [hi, COSTO],
           [per24(tope), 'cierto valor'], [per24(lo), 'cierto valor']]
+def times12(v):
+    return f'{int(v.replace(".", "")) * 12:,}'.replace(',', '.')
+# Derivados que hoy no están en el historial (seguridad, M-2): el control los busca y frena si aparecen.
+montos_control = [per24(hi), times12(tope), times12(lo), times12(hi)]
 montos_files = set()
 for v, _ in montos:
     found = files_matching('-F', '-S', v)
@@ -138,7 +142,7 @@ name_files = files_matching('-E', '-G', '|'.join(re.escape(n) for n in nombres))
 json.dump({'pairs': pairs, 'tokens': sorted(tokens), 'token_map': token_map, 'user_path_files': user_path_files,
            'address': address, 'address_files': address_files, 'loguisoft_files': loguisoft_files,
            'nombres': nombres, 'name_files': name_files, 'author_emails': emails, 'montos': montos,
-           'tope': tope, 'montos_files': montos_files},
+           'tope': tope, 'montos_files': montos_files, 'montos_control': montos_control},
           open(out, 'w', encoding='utf-8'), ensure_ascii=False)
 print(f'archivos: {len(pairs)} | pares: {sum(len(v) for v in pairs.values())} | tokens sensibles: {len(tokens)} '
       f'| por token: {len(token_map)} | rutas de usuario: {len(user_path_files)} archivos | dirección: '

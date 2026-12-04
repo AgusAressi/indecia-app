@@ -27,6 +27,8 @@ GENERIC_DOMAINS = re.compile(r'^(gmail|hotmail|outlook|yahoo|live|icloud)\.[a-z.
 
 def mask(v):
     v = v.strip()
+    if re.fullmatch(r'[\d.,\s$]+', v):
+        return '***'
     if '@' in v:
         local, dom = v.split('@', 1)
         # Un dominio propio puede identificar a alguien: se enmascara salvo que sea genérico.
@@ -111,7 +113,8 @@ for sha, (c, path) in first.items():
     if re.search(r'(^|/)capturas[^/]*/', path):
         add('captura', path, f'{c} {path}')
 LOGUISOFT_ANY_ARS = re.compile(r'ARS ?\d[\d.,]*')
-MONTOS = [re.compile(r'(?<![\d.,])' + re.escape(v) + r'(?![\d]|[.,]\d)') for v, _ in mapa['montos']]
+MONTOS = [re.compile(r'(?<![\d.,])' + re.escape(v) + r'(?![\d]|[.,]\d)')
+          for v in [v for v, _ in mapa['montos']] + mapa['montos_control']]
 
 binaries = []
 for sha, (c, path) in first.items():

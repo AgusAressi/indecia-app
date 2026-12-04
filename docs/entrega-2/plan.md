@@ -55,8 +55,8 @@ script lo controla. Hace esto, y cualquier paso que falle corta con `FRENAR` y n
    control aprobado y está enmascarado. Frena ante cualquier hallazgo, nombre, autor o **binario nuevo**. Un binario
    se compara por su hash, así que toda imagen nueva frena, también las de la evidencia (paso 4). Para aprobar
    algo nuevo, Agus lo mira y se actualiza `control-aprobado.json` en un PR.
-4. **Push común**, solo con `--subir`: avance rápido, nunca `-f` ni `+`. La única excepción fue la segunda ronda del
-   04/12, antes de publicar: un push forzado autorizado por Agus, fuera de este script (ver el informe).
+4. **Push común**, solo con `--subir`: avance rápido, nunca `-f` ni `+`. Para la segunda ronda del 04/12, ver
+   "Lo que sigue" en el informe.
 5. **Al terminar**, se borran el clon privado y `mapa.json`, que tiene los valores reales.
 
 **En el repo público:** una regla (ruleset) sobre `main` que bloquee el force push y el borrado, para que no dependa
