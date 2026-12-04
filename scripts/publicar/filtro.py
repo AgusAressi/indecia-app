@@ -40,7 +40,7 @@ name_rx = [(re.compile(rf'(?<![{LETTER}]){re.escape(n)}(?![{LETTER}])'), repl) f
 targets = (set(overrides) | set(mapa['pairs']) | set(mapa['user_path_files']) | set(mapa['address_files'])
            | set(mapa['loguisoft_files']) | set(mapa['name_files']) | set(mapa['montos_files']))
 # Paso 8. "tope de ARS x/mes" y "tope del repo: ARS x por mes" -> el texto entero, para no repetir "tope".
-TOPE_FRASE = re.compile(r'tope (?:de |del repo: )?ARS ?' + re.escape(mapa['montos'][0][0]) + r'(?: por mes|/mes| mensuales)?(?![\d])')
+TOPE_FRASE = re.compile(r'tope (?:de |del repo: )?ARS ?' + re.escape(mapa['tope']) + r'(?: por mes|/mes| mensuales)?(?![\d])')
 montos_rx = [(re.compile(r'(?:ARS ?)?(?<![\d.,])' + re.escape(v) + r'(?![\d]|[.,]\d)'
                          + (r'(?: por mes|/mes| mensuales)?' if repl != 'cierto valor' else '')), repl)
              for v, repl in mapa['montos']]

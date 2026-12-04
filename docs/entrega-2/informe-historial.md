@@ -62,17 +62,21 @@ credenciales de Mercado Pago y nombres reales de tailnet.
 | 2 | Dirección real del local (leyenda de consentimiento) | Ficticia en todo el historial. **Después del 08/12, pasarla a configuración de la instalación** para que el código no la tenga (pendiente en `PLAN_IMPLEMENTACION.md`) | La calle y el número pasan a "Calle Ficticia 123" en los 4 archivos donde aparecen (código, test y dos `review.md`). El valor real se toma de la primera versión de la leyenda mientras corre el script. Localidad y provincia quedan |
 | 3 | Nombres de pila de la dueña y de la vendedora | "la dueña" y "la vendedora". Los de Agus y Mati quedan | Palabra completa, con mayúscula solo al empezar oración o celda. Los nombres vienen de un archivo local fuera del repo (`~/.indecia-publicar/nombres.json`): ningún script publicado los contiene |
 | 4 | Costo mensual de Loguisoft | "costo mensual actual (dato del negocio)" | En las líneas que nombran a Loguisoft, el importe en ARS se reemplaza por ese texto |
+| 4b | Tope mensual de presupuesto (segunda ronda, 04/12) | "tope mensual definido por la dueña" en todo el historial, con el mismo mecanismo | Ver "Segunda ronda" |
 | 5 | Cantidades del catálogo | Se quedan | Nada |
 | 6a | Cifras de Payway y de la liquidación (`docs/11` y `docs/12`) | Ficticias en todo el historial, sean o no reales: en el repo nuevo todo es ficticio | Cada archivo tiene una sola versión en el historial. Se reemplaza entero por una versión con otros importes, coherentes entre sí (`scripts/publicar/reemplazos/`). Si alguno cambia en el privado, la reescritura frena |
 | 6b | Fecha de inicio del histórico (`docs/tp1/03-requisitos.md:256`) | Se queda | Nada |
 | 6c | Estado real de la PC del local en los docs de instalación | Confirmado que no está | Nada |
 | 7 | Nombres reales sueltos (proveedores, clientes) | **Riesgo residual aceptado por Agus.** No se hace el conteo | El control solo detecta los patrones de arriba y los nombres de la dueña y la vendedora |
-| 4b | Tope mensual de presupuesto (segunda ronda, 04/12) | "tope mensual definido por la dueña" en todo el historial, con el mismo mecanismo | Ver "Segunda ronda" |
 | — | `gitleaks` como segundo control | Sí, con versión fija, verificada y borrada al terminar | Ver "Segundo control" |
 | — | Regla en `main` del repo público | Sí: sin force push ni borrado | GitHub no la permite en un repo privado del plan gratuito: se crea inmediatamente después de hacerlo público |
 
 ## Resultado final
 Corrida sobre la `main` privada en `37ca134` (el merge del #82), el 04/12.
+
+> **Primera ronda, superada por la segunda (abajo).** Este control no veía la fuga del costo de Loguisoft en la línea
+> del dólar, así que el "0" de "costo de Loguisoft" no era cierto. Además, `control-aprobado.json` se editó a mano
+> (sale el hallazgo del tope, 41 en lugar de 42) hasta que la nueva corrida lo reemplace.
 
 - **Reescritura:** dos corridas independientes, en carpetas distintas, dan el mismo hash: `b501eb8`, con 234 commits.
 - **Control propio:** 1.502 versiones de archivos en los 234 commits, más mensajes y autores.
@@ -137,6 +141,15 @@ El resultado de la nueva corrida, el push forzado y la publicación van en el PR
 resultado va en "Resultado final".
 
 ## Lo que sigue
-1. Crear `AgusAressi/indecia-app` **privado**, con la regla que bloquea el force push y el borrado de `main`, subir
-   `main` con `sincronizar.sh --subir` y avisarle a Agus para que lo mire.
-2. Hacerlo público solo con su segundo ok.
+1. ~~Crear `AgusAressi/indecia-app` **privado**, subir `main` con `sincronizar.sh --subir` y avisarle a Agus.~~ Hecho
+   el 04/12. La regla de `main` no se pudo crear: GitHub no la permite en un repo privado del plan gratuito.
+2. **Segunda ronda** (después de mergear el PR del tope):
+   - dos reescrituras con `reescribir.sh`, que tienen que dar el mismo hash;
+   - `control.py` y `gitleaks`;
+   - **un único push forzado**, autorizado por Agus solo para esto. Lo hace la sesión principal, fuera de
+     `sincronizar.sh` (que nunca fuerza), con `git push --force-with-lease=main:<hash subido> publico main`. El lease
+     asegura que se reemplaza exactamente lo que se subió el 04/12;
+   - `sincronizar.sh` sin `--subir`, para comprobar la continuidad desde lo nuevo.
+3. Si todo da igual que en la primera ronda (0 tipos prohibidos, gitleaks solo con claves de idempotencia y CI en
+   verde): hacerlo público y crear la regla de `main` inmediatamente después. Si algo da distinto, frenar y avisar a
+   Agus antes de publicar.

@@ -114,7 +114,18 @@ lo, hi = first_match('docs/tp1/06-arquitectura.md', r'\*\*Loguisoft \(referencia
 COSTO = 'costo mensual actual de Loguisoft (dato del negocio)'
 montos = [[tope, 'tope mensual definido por la dueña'], [lo, COSTO], [hi, COSTO],
           [per24(tope), 'cierto valor'], [per24(lo), 'cierto valor']]
-montos_files = sorted({f for v, _ in montos for f in files_matching('-F', '-S', v)})
+montos_files = set()
+for v, _ in montos:
+    found = files_matching('-F', '-S', v)
+    # Si un valor no está en ningún lado (por ejemplo, el texto redondeó distinto), el reemplazo no taparía el real.
+    if not found:
+        sys.exit('FRENAR: un monto del negocio no aparece en el historial; revisar cómo se deriva.')
+    montos_files |= set(found)
+# Solo en documentación: en código, un número corto (por ejemplo, kg con 3 decimales) se rompería sin que el control
+# lo vea. Si aparece fuera de docs/, frena para mirarlo a mano.
+if any(not f.startswith('docs/') for f in montos_files):
+    sys.exit('FRENAR: un monto del negocio aparece fuera de docs/; revisar a mano antes de reemplazarlo.')
+montos_files = sorted(montos_files)
 
 # Nombres de pila de la dueña y de la vendedora (Agus, 04/12). Vienen de un archivo local fuera del repo, para que
 # ningún script publicado los contenga: {"<nombre>": "la dueña", "<nombre>": "la vendedora"}.
@@ -127,7 +138,7 @@ name_files = files_matching('-E', '-G', '|'.join(re.escape(n) for n in nombres))
 json.dump({'pairs': pairs, 'tokens': sorted(tokens), 'token_map': token_map, 'user_path_files': user_path_files,
            'address': address, 'address_files': address_files, 'loguisoft_files': loguisoft_files,
            'nombres': nombres, 'name_files': name_files, 'author_emails': emails, 'montos': montos,
-           'montos_files': montos_files},
+           'tope': tope, 'montos_files': montos_files},
           open(out, 'w', encoding='utf-8'), ensure_ascii=False)
 print(f'archivos: {len(pairs)} | pares: {sum(len(v) for v in pairs.values())} | tokens sensibles: {len(tokens)} '
       f'| por token: {len(token_map)} | rutas de usuario: {len(user_path_files)} archivos | dirección: '
