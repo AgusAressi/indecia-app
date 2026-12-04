@@ -1,0 +1,88 @@
+# Informe del control del historial para el repo público `indecia-app` (D-150)
+
+> 03/12/2026, actualizado el 04/12 con las decisiones de Agus · Para que lo revise Agus antes de crear el repo. **Todo enmascarado:** ningún valor real aparece en este
+> informe; cada hallazgo se ubica por commit (hash del historial reescrito) y archivo.
+
+## Qué se controló
+- **Historial:** `main` del repo privado, reescrita con `scripts/publicar/`. Son **231 commits**, con las mismas fechas
+  de autor y de commit y los mismos mensajes que el original (comparados uno por uno).
+- **Determinismo:** dos corridas independientes sobre la misma `main` dan **el mismo hash final**:
+  `3ccea42` en la primera versión, sobre `main` privada en `2e33c8e` (el merge del #81). El hash final, con los reemplazos del 04/12, está en "Resultado final".
+- **Alcance del control (`control.py`):** **1.486 versiones distintas de archivos**, es decir, cada versión de cada
+  archivo en los 231 commits, más todos los mensajes, autores y committers.
+
+## Qué sacó o cambió la reescritura
+| Qué | Resultado |
+|---|---|
+| Carpetas `capturas*` (unas 700 imágenes en 41 carpetas) | Fuera de todo el historial. En `main` reescrita no queda ninguna |
+| Cifras reales del histórico de Loguisoft y correo del negocio (D-31, corregidos en `65e0c2e`) | 11 valores sensibles, en 5 archivos. Se reemplazan en todas las versiones anteriores por los ficticios de ese commit. **El control no encuentra ninguno en ningún archivo ni mensaje** |
+| Autores y committers | Quedan solo dos: `Agustin Aressi <…+AgusAressi@users.noreply.github.com>` y `GitHub <noreply@github.com>`, el de los merges. El correo personal y el correo del negocio ("I*** B***") **no aparecen en ningún lado** |
+
+**Desvío encontrado y corregido durante el control:** en la primera corrida, dos versiones de
+`apps/web/test/sales-api.test.ts` conservaban 2 cifras reales, porque la línea era un poco distinta de la que corrigió
+`65e0c2e` y el reemplazo por línea no la encontraba. Se sumó un reemplazo por token: cada cifra se cambia por su par de
+la misma línea de `65e0c2e`. Con eso, 0.
+
+## Hallazgos del control, revisados uno por uno
+**Ninguno es un dato real ni un secreto.** Detalle:
+
+| Tipo | Dónde | Qué es |
+|---|---|---|
+| Correos `@gmail.com`, `@hotmail.com`, `@Hotmail.com.ar`, `@estudio-garcia.com.ar`, `@juanperez.com`, `@mail.empresa.com`, `@correo.com`, `@b.com`, `@d.com` | `apps/api/test/ticket.test.ts`, `apps/api/test/people.test.ts`, `apps/web/test/ticket-email.test.ts`, `SaleTicket.tsx` (texto de ejemplo) | Casos de prueba del enmascarado del correo (D-022) y de validación, con nombres como `cliente.ficticio@…` y `nuevo.ficticio@…` |
+| Correos `@ejemplo.com` | `docs/tp1/07-interfaz/prototipo/indecia-prototipo.html` | Clientes del prototipo, marcados "ficticio" en la misma pantalla |
+| Correos en mensajes (`@anthropic.com`, `@openai.com`) | 125 líneas de mensajes de commit | Líneas `Co-Authored-By` de los asistentes. Son direcciones públicas, no personales |
+| DNI (4 valores) | `auth.test.ts` y `people.test.ts` (según la versión), `store.ts` (comentario de ejemplo de normalización), prototipo | De prueba: `30.111.222`, `20.123.456`, `30.123.456 · ficticio`, `28.456.789` |
+| CUIT (1, con dígito verificador inválido) | `apps/api/test/personas-import.test.ts` | Caso de prueba de documentos repetidos |
+| Teléfonos (8 valores, en 46 apariciones) | `Playground.tsx`, `people.test.ts`, `personas-import.test.ts`, prototipo | De prueba, como `+54 3562 000001`, `351 555-0101`, `3564 400111` o `3564999888` |
+| "Secretos" (4) | `auth.test.ts`, `scripts/ops/test/helpers.mjs`, `ops.test.ts`, `.env.example` | Ficticios a propósito: `Synthetic-test-password-…`, `SECRETO-MYSQL-no-va-al-log-…`, `TOKEN-FALSO-…`, `ficticio:ficticio`, `CHANGE_ME` |
+| Cadenas de conexión | `scripts/verify-*.mjs` y el CI | Las de prueba del CI (`ci-only-password`) o `indecia:...` sin contraseña |
+| Nombres de personas (3) | `apps/web/src/ui/Playground.tsx` | "Ágata Fernández", "Bruno Pereyra" y "Elena Álvarez", de la vitrina de componentes, con `@example.com` |
+| Tailscale e IP | Docs de instalación y tests | Ejemplos: `<pc>.<tailnet>.ts.net`, `servidor.tail1234.ts.net`, `100.64.x.x`, `192.168.0.10` |
+
+**Rutas de la PC de desarrollo** (`C:/Users/<usuario>/…`) en 3 docs (`ui-estilo-twenty/review.md`,
+`ui-unificacion/review.md`, `ventas/plan.md`): la reescritura final cambia el usuario por `<usuario>` en todas sus
+versiones, y el control frena si aparece otra.
+
+**Búsquedas sin resultados en todo el historial:** llaves privadas, tokens de GitHub, AWS, Google, Slack o de API, JWT,
+el apellido del autor viejo, enlaces de Google Drive o Docs, WhatsApp y CUIT válidos. También, sumados después de la
+revisión de `seguridad`: llaves de `age` y de Tailscale, tokens de rclone o Drive, contraseñas en `IDENTIFIED BY`,
+credenciales de Mercado Pago y nombres reales de tailnet.
+
+**Revisión de `seguridad` (03/12):**
+- solo se borraron dos archivos en toda la historia, y ninguno tiene datos;
+- los nombres de rama de los merges son técnicos;
+- el CI no usa secretos y es seguro en un repo público;
+- los archivos de operación usan marcadores (`<CLAVE…>`, `age1REEMPLAZAR…`).
+
+## Decisiones de Agus (04/12/2026, con el ok de la dueña; B-1 de `seguridad`)
+| # | Qué | Decisión | Cómo se aplica en la reescritura |
+|---|---|---|---|
+| 1 | Nombre del negocio y logo | Se quedan | Nada |
+| 2 | Dirección real del local (leyenda de consentimiento) | Ficticia en todo el historial. **Después del 08/12, pasarla a configuración de la instalación** para que el código no la tenga (pendiente en `PLAN_IMPLEMENTACION.md`) | La calle y el número pasan a "Calle Ficticia 123" en los 4 archivos donde aparecen (código, test y dos `review.md`). El valor real se toma de la primera versión de la leyenda mientras corre el script. Localidad y provincia quedan |
+| 3 | Nombres de pila de la dueña y de la vendedora | "la dueña" y "la vendedora". Los de Agus y Mati quedan | Palabra completa, con mayúscula solo al empezar oración o celda. Los nombres vienen de un archivo local fuera del repo (`~/.indecia-publicar/nombres.json`): ningún script publicado los contiene |
+| 4 | Costo mensual de Loguisoft | "costo mensual actual (dato del negocio)" | En las líneas que nombran a Loguisoft, el importe en ARS se reemplaza por ese texto |
+| 5 | Cantidades del catálogo | Se quedan | Nada |
+| 6a | Cifras de Payway y de la liquidación (`docs/11` y `docs/12`) | Ficticias en todo el historial, sean o no reales: en el repo nuevo todo es ficticio | Cada archivo tiene una sola versión en el historial. Se reemplaza entero por una versión con otros importes, coherentes entre sí (`scripts/publicar/reemplazos/`). Si alguno cambia en el privado, la reescritura frena |
+| 6b | Fecha de inicio del histórico (`docs/tp1/03-requisitos.md:256`) | Se queda | Nada |
+| 6c | Estado real de la PC del local en los docs de instalación | Confirmado que no está | Nada |
+| 7 | Nombres reales sueltos (proveedores, clientes) | **Riesgo residual aceptado por Agus.** No se hace el conteo | El control solo detecta los patrones de arriba y los nombres de la dueña y la vendedora |
+| — | `gitleaks` como segundo control | Sí, con versión fija, verificada y borrada al terminar | Ver "Segundo control" |
+| — | Regla en `main` del repo público | Sí: sin force push ni borrado | Se crea junto con el repo |
+
+## Resultado final
+Se completa en un PR aparte, después de mergear este y correr la reescritura final sobre esa `main` (si se
+completara acá, cambiaría la misma `main` que describe):
+- hash de la `main` reescrita y comprobación de que dos corridas dan el mismo;
+- resultado del control propio y del segundo control (`gitleaks`);
+- `typecheck`, `npm test` y `build` sobre el repo reescrito;
+- `docs/entrega-2/control-aprobado.json`, el control enmascarado que usa `sincronizar.sh` como base.
+
+## Segundo control
+`gitleaks` 8.30.1 (versión fija), descargado de la publicación oficial y verificado con su `checksums.txt`
+(SHA-256). Corre una vez sobre la `main` reescrita, con la salida enmascarada (`--redact`), y después se borra. El
+resultado va en "Resultado final".
+
+## Lo que sigue
+1. Crear `AgusAressi/indecia-app` **privado**, con la regla que bloquea el force push y el borrado de `main`, subir
+   `main` con `sincronizar.sh --subir` y avisarle a Agus para que lo mire.
+2. Hacerlo público solo con su segundo ok.
