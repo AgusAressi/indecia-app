@@ -67,8 +67,9 @@ credenciales de Mercado Pago y nombres reales de tailnet.
 | 6b | Fecha de inicio del histórico (`docs/tp1/03-requisitos.md:256`) | Se queda | Nada |
 | 6c | Estado real de la PC del local en los docs de instalación | Confirmado que no está | Nada |
 | 7 | Nombres reales sueltos (proveedores, clientes) | **Riesgo residual aceptado por Agus.** No se hace el conteo | El control solo detecta los patrones de arriba y los nombres de la dueña y la vendedora |
+| 4b | Tope mensual de presupuesto (segunda ronda, 04/12) | "tope mensual definido por la dueña" en todo el historial, con el mismo mecanismo | Ver "Segunda ronda" |
 | — | `gitleaks` como segundo control | Sí, con versión fija, verificada y borrada al terminar | Ver "Segundo control" |
-| — | Regla en `main` del repo público | Sí: sin force push ni borrado | Se crea junto con el repo |
+| — | Regla en `main` del repo público | Sí: sin force push ni borrado | GitHub no la permite en un repo privado del plan gratuito: se crea inmediatamente después de hacerlo público |
 
 ## Resultado final
 Corrida sobre la `main` privada en `37ca134` (el merge del #82), el 04/12.
@@ -100,6 +101,35 @@ Corrida sobre la `main` privada en `37ca134` (el merge del #82), el 04/12.
 - **`typecheck`, `npm test` y `build` sobre una copia del repo reescrito:** pasan. API: 247 pasan y 13 omitidos; web: 212; ops: 58. Con Node 24 y una `DATABASE_URL` ficticia.
 - **`docs/entrega-2/control-aprobado.json`:** el control enmascarado de esta corrida, que `sincronizar.sh` usa como
   base. Tiene valores enmascarados y un HMAC por hallazgo, nunca un valor completo.
+
+## Segunda ronda (04/12): tope de presupuesto y fuga del costo de Loguisoft
+**Qué pidió Agus:** después de mirar `indecia-app` privado, que el tope mensual de presupuesto pase a "tope mensual
+definido por la dueña" en todo el historial. Con eso autorizó un único push forzado para reemplazar `main`, antes de
+publicar.
+
+**Fuga que el control anterior no veía.** Al buscar el tope apareció otra cosa en `docs/tp1/06-arquitectura.md`, en
+205 versiones: la línea de la comparación con el dólar tenía el costo mínimo real de Loguisoft y ese costo dividido
+por 24.
+- **Por qué no se veía:** la línea no nombra a Loguisoft. El reemplazo de la decisión 4 y el control solo miraban
+  las líneas que lo nombran.
+- **Hasta dónde llegó:** quedó en `indecia-app` mientras era privado. Nunca fue público.
+
+**Cómo se corrige:**
+- **`preparar_mapa.py`** toma del historial, mientras corre, cinco valores, y arma la lista de archivos donde
+  aparecen alguna vez (7):
+  - el tope;
+  - el mínimo y el máximo de Loguisoft;
+  - el tope y el mínimo divididos por 24.
+- **`filtro.py` (paso 8)** los reemplaza en cualquier línea de esos archivos:
+  - el tope → "tope mensual definido por la dueña";
+  - el costo → "costo mensual actual de Loguisoft (dato del negocio)";
+  - los derivados → "cierto valor".
+- **`control.py`** busca los cinco valores con borde de número en todas las versiones de todos los archivos y en los
+  mensajes, como `dato_quitado_monto` y `dato_en_mensaje`. Los dos son tipos que nunca se aprueban.
+- **`sincronizar.sh`** suma `ars_en_linea_loguisoft` a los tipos que nunca se aprueban, y su hallazgo sale de
+  `control-aprobado.json`.
+
+El resultado de la nueva corrida, el push forzado y la publicación van en el PR que sigue y en la descripción de este.
 
 ## Segundo control
 `gitleaks` 8.30.1 (versión fija), descargado de la publicación oficial y verificado con su `checksums.txt`

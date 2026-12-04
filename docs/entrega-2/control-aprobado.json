@@ -13,17 +13,6 @@
  ],
  "hallazgos": [
   {
-   "tipo": "ars_en_linea_loguisoft",
-   "id": "4238b9e9235957a4",
-   "valor": "AR***0",
-   "n": 56,
-   "ej": [
-    "51864fd1 docs/tp1/decisiones.md:27",
-    "a197c95b docs/PLAN_IMPLEMENTACION.md:23",
-    "a197c95b docs/tp1/decisiones.md:27"
-   ]
-  },
-  {
    "tipo": "correo",
    "id": "0d44ca48ae96f082",
    "valor": "l***@ejemplo.com",

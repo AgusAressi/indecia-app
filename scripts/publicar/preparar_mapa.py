@@ -96,6 +96,26 @@ address_files = files_matching('-F', '-S', street)
 # Costo de Loguisoft (Agus, 04/12): archivos donde alguna línea nombra a Loguisoft junto a un importe en ARS.
 loguisoft_files = files_matching('-i', '-E', '-G', r'loguisoft.*ARS ?[0-9]|ARS ?[0-9].*loguisoft')
 
+# Montos del negocio (Agus, 04/12, segunda ronda): el tope mensual de presupuesto y el costo de Loguisoft, más los
+# valores que se derivan de ellos (divididos por los USD 24 de Tailscale), en todos los archivos donde aparezcan,
+# nombren o no a Loguisoft. Los valores se toman del historial: acá no hay ninguno.
+def first_match(path, rx):
+    for c in git('log', '--reverse', '--format=%H', '-E', '-G', rx, 'main', '--', path).split():
+        m = re.search(rx, git('show', f'{c}:{path}'))
+        if m:
+            return m.groups()
+    sys.exit(f'FRENAR: no se encontró el monto en {path}.')
+
+def per24(v):
+    return f'{round(int(v.replace(".", "")) / 24):,}'.replace(',', '.')
+
+(tope,) = first_match('docs/PLAN_IMPLEMENTACION.md', r'Presupuesto recurrente máximo: \*\*ARS ?([0-9.]+) por mes')
+lo, hi = first_match('docs/tp1/06-arquitectura.md', r'\*\*Loguisoft \(referencia, S-ALT-02\)\*\* \| \*\*ARS ([0-9.]+) a ([0-9.]+) por mes')
+COSTO = 'costo mensual actual de Loguisoft (dato del negocio)'
+montos = [[tope, 'tope mensual definido por la dueña'], [lo, COSTO], [hi, COSTO],
+          [per24(tope), 'cierto valor'], [per24(lo), 'cierto valor']]
+montos_files = sorted({f for v, _ in montos for f in files_matching('-F', '-S', v)})
+
 # Nombres de pila de la dueña y de la vendedora (Agus, 04/12). Vienen de un archivo local fuera del repo, para que
 # ningún script publicado los contenga: {"<nombre>": "la dueña", "<nombre>": "la vendedora"}.
 nombres_path = os.environ.get('NOMBRES_JSON', '')
@@ -106,9 +126,11 @@ name_files = files_matching('-E', '-G', '|'.join(re.escape(n) for n in nombres))
 
 json.dump({'pairs': pairs, 'tokens': sorted(tokens), 'token_map': token_map, 'user_path_files': user_path_files,
            'address': address, 'address_files': address_files, 'loguisoft_files': loguisoft_files,
-           'nombres': nombres, 'name_files': name_files, 'author_emails': emails},
+           'nombres': nombres, 'name_files': name_files, 'author_emails': emails, 'montos': montos,
+           'montos_files': montos_files},
           open(out, 'w', encoding='utf-8'), ensure_ascii=False)
 print(f'archivos: {len(pairs)} | pares: {sum(len(v) for v in pairs.values())} | tokens sensibles: {len(tokens)} '
       f'| por token: {len(token_map)} | rutas de usuario: {len(user_path_files)} archivos | dirección: '
       f'{len(address_files)} archivos | Loguisoft: {len(loguisoft_files)} archivos | nombres: {len(nombres)} en '
-      f'{len(name_files)} archivos | correos de autor a reemplazar: {len(emails)}')
+      f'{len(name_files)} archivos | montos: {len(montos)} en {len(montos_files)} archivos '
+      f'| correos de autor a reemplazar: {len(emails)}')

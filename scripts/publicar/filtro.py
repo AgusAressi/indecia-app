@@ -10,6 +10,9 @@ Qué hace, en este orden, con cada archivo afectado:
 5. La calle y el número del local -> "Calle Ficticia 123" (Agus, 04/12).
 6. En las líneas que nombran a Loguisoft, el costo mensual en ARS -> "costo mensual actual (dato del negocio)".
 7. Nombres de pila de la dueña y de la vendedora -> "la dueña" / "la vendedora" (con mayúscula al empezar oración).
+8. Montos del negocio (Agus, 04/12, segunda ronda), en cualquier línea: el tope mensual -> "tope mensual definido por
+   la dueña", el costo de Loguisoft -> "costo mensual actual de Loguisoft (dato del negocio)" y los valores derivados
+   (divididos por 24) -> "cierto valor". Va antes de los nombres, después del paso 6.
 
 Los valores reales vienen de `mapa.json` (fuera del repo); acá no hay ninguno. Determinista: la misma entrada da el
 mismo índice y, por lo tanto, los mismos hashes. La caché por hash de blob solo evita repetir el mismo cálculo.
@@ -35,7 +38,12 @@ overrides = json.load(open(os.path.join(HERE, 'reemplazos', 'indice.json'), enco
 pairs_by_path = {p: {old: new for old, new in lst} for p, lst in mapa['pairs'].items()}
 name_rx = [(re.compile(rf'(?<![{LETTER}]){re.escape(n)}(?![{LETTER}])'), repl) for n, repl in sorted(mapa['nombres'].items())]
 targets = (set(overrides) | set(mapa['pairs']) | set(mapa['user_path_files']) | set(mapa['address_files'])
-           | set(mapa['loguisoft_files']) | set(mapa['name_files']))
+           | set(mapa['loguisoft_files']) | set(mapa['name_files']) | set(mapa['montos_files']))
+# Paso 8. "tope de ARS x/mes" y "tope del repo: ARS x por mes" -> el texto entero, para no repetir "tope".
+TOPE_FRASE = re.compile(r'tope (?:de |del repo: )?ARS ?' + re.escape(mapa['montos'][0][0]) + r'(?: por mes|/mes| mensuales)?(?![\d])')
+montos_rx = [(re.compile(r'(?:ARS ?)?(?<![\d.,])' + re.escape(v) + r'(?![\d]|[.,]\d)'
+                         + (r'(?: por mes|/mes| mensuales)?' if repl != 'cierto valor' else '')), repl)
+             for v, repl in mapa['montos']]
 
 def replace_names(text):
     for rx, repl in name_rx:
@@ -66,6 +74,10 @@ def transform(path, text):
     if path in mapa['loguisoft_files']:
         text = ''.join(DOLAR.sub(r'\1cierto valor', ARS.sub('costo mensual actual (dato del negocio)', l)) if 'loguisoft' in l.lower() else l
                        for l in text.splitlines(keepends=True))
+    if path in mapa['montos_files']:
+        text = TOPE_FRASE.sub('tope mensual definido por la dueña', text)
+        for rx, repl in montos_rx:
+            text = rx.sub(repl, text)
     if path in mapa['name_files']:
         text = replace_names(text)
     return text
