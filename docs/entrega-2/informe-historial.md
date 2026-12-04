@@ -1,13 +1,13 @@
 # Informe del control del historial para el repo público `indecia-app` (D-150)
 
-> 03/12/2026, actualizado el 04/12 con las decisiones de Agus · Para que lo revise Agus antes de crear el repo. **Todo enmascarado:** ningún valor real aparece en este
+> 03/12/2026, actualizado el 04/12 con las decisiones de Agus · Para que lo revise Agus antes de crear el repo. **Publicado el 04/12** (ver "Lo que sigue"). **Todo enmascarado:** ningún valor real aparece en este
 > informe; cada hallazgo se ubica por commit (hash del historial reescrito) y archivo.
 
 ## Qué se controló
 - **Historial:** `main` del repo privado, reescrita con `scripts/publicar/`. Son **231 commits**, con las mismas fechas
   de autor y de commit y los mismos mensajes que el original (comparados uno por uno).
 - **Determinismo:** dos corridas independientes sobre la misma `main` dan **el mismo hash final**:
-  `3ccea42` en la primera versión, sobre `main` privada en `2e33c8e` (el merge del #81). El hash final, con los reemplazos del 04/12, está en "Resultado final".
+  `3ccea42` en la primera versión, sobre `main` privada en `2e33c8e` (el merge del #81). El hash final, con los reemplazos del 04/12, está en "Lo que sigue" (segunda ronda): `fa75fe0`.
 - **Alcance del control (`control.py`):** **1.486 versiones distintas de archivos**, es decir, cada versión de cada
   archivo en los 231 commits, más todos los mensajes, autores y committers.
 
@@ -24,7 +24,7 @@
 la misma línea de `65e0c2e`. Con eso, 0.
 
 ## Hallazgos del control, revisados uno por uno
-Son los de la corrida del 03/12 (231 commits). Los conteos de la corrida final están en "Resultado final" y en
+Son los de la corrida del 03/12 (231 commits). Los conteos de la corrida final están en "Lo que sigue" (segunda ronda) y en
 `control-aprobado.json`. **Ninguno es un dato real ni un secreto.** Detalle:
 
 | Tipo | Dónde | Qué es |
@@ -108,7 +108,7 @@ Corrida sobre la `main` privada en `37ca134` (el merge del #82), el 04/12.
 
 ## Segunda ronda (04/12): tope de presupuesto y fuga del costo de Loguisoft
 **Qué pidió Agus:** después de mirar `indecia-app` privado, que el tope mensual de presupuesto pase a "tope mensual
-definido por la dueña" en todo el historial. Con eso autorizó un único push forzado para reemplazar `main`, antes de
+definido por la dueña" en todo el historial. Con eso autorizó un único push forzado para reemplazar `main` (al final se reemplazó borrando el repo, ver B-1), antes de
 publicar.
 
 **Fuga que el control anterior no veía.** Al buscar el tope apareció otra cosa en `docs/tp1/06-arquitectura.md`, en
@@ -133,12 +133,12 @@ por 24.
 - **`sincronizar.sh`** suma `ars_en_linea_loguisoft` a los tipos que nunca se aprueban, y su hallazgo sale de
   `control-aprobado.json`.
 
-El resultado de la nueva corrida, el push forzado y la publicación van en el PR que sigue y en la descripción de este.
+El resultado de la nueva corrida y la publicación están en "Lo que sigue" (Hecho, 04/12).
 
 ## Segundo control
 `gitleaks` 8.30.1 (versión fija), descargado de la publicación oficial y verificado con su `checksums.txt`
 (SHA-256). Corre una vez sobre la `main` reescrita, con la salida enmascarada (`--redact`), y después se borra. El
-resultado va en "Resultado final".
+resultado de cada ronda está en "Resultado final" (primera) y en "Lo que sigue" (segunda).
 
 ## Lo que sigue
 **Hecho (04/12):**
