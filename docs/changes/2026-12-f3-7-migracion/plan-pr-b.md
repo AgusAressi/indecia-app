@@ -1,6 +1,6 @@
 # F3.7 PR B · apertura del corte (proveedores, cuentas y Payway) · plan
 
-> Carril normal, con `seguridad` (dinero) · 03/12/2026, actualizado el 04/12 · **Con las decisiones de Agus del 03/12
+> Carril normal, con `seguridad` (dinero) · 03/12/2026, actualizado el 09/12 · **Con las decisiones de Agus del 03/12
 > (D-148) y sus respuestas del 04/12 (D-151) de `changes/2026-11-tp2-fase-0/dudas.md`.** Las cuatro preguntas que quedaban
 > las respondió Agus el 09/12 (D-152, ver "Preguntas para Agus"). No se implementa nada hasta el ok del plan.
 
@@ -139,6 +139,10 @@ El PR B usa la misma estructura, con planillas, validaciones y acta propias.
 - **Revisión:** `revisor` y `seguridad`. La vía nueva de deuda pagable solo la crea el CLI y la vendedora no la ve.
 
 ## Riesgos (dinero)
+- **El corte frena casi seguro la primera vez por un estado desconocido de Payway:** los pendientes justamente no
+  están acreditados y hoy solo se conoce `ACREDITADO`. Conviene ver los estados con un reporte real antes del día del
+  corte. **Pregunta abierta para el plan:** cómo se destraba (sumar el estado a la lista conocida por PR, un mapeo en
+  la planilla o una opción del CLI).
 - **Deuda de proveedor contada dos veces** (apertura más factura cargada en la convivencia): lo evita la regla de la
   decisión 6, y el CLI rechaza si encuentra deuda o pagos.
 - **Pendiente de Payway contado dos veces** (apertura más ventas importadas): lo evita la cuenta Payway nueva, que
