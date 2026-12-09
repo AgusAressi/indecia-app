@@ -22,11 +22,11 @@ separador, la codificación) se confirma con un archivo real al empezar MIG-11; 
 | Columna | Notas |
 |---|---|
 | Fecha | `dd/mm/aaaa` |
-| NroComprobante | `PPPP-NNNNNNNN`: cruza cada cobro con su venta del listado de detalles. Un cobro a cuenta puede ser de una venta de otro día (la fila de `0001-00089950`) |
+| NroComprobante | `PPPP-NNNNNNNN`: cruza cada cobro con su venta del listado de detalles. En la muestra, `0101` y `0102` son las ventas de contado de `sheet001.htm` (el total del cobro es la suma de sus renglones); `0090` es un cobro a cuenta de una venta de otro día, que no está en esa muestra. La venta `0103` es a cuenta corriente y ese día no tiene cobro |
 | Cliente | Por nombre: se usa la tabla de equivalencias de D-72 |
 | CondicionVenta | `CONTADO` o `CTA. CTE.`: separa los cobros de contado de los cobros a cuenta (D-71) |
 | CajaCuentaBancaria | Caja o cuenta donde entró el cobro. En el local: `VENTAS`, `BICA` (banco) y `MERCADO PAGO`. Se mapea a un medio de importación; una caja que no está en la tabla se rechaza y se informa (D-70) |
-| Cobrador | Por nombre: tabla fija de D-73 |
+| Cobrador | Por nombre. Que se mapee con la misma tabla vendedor → usuario de D-73 es una propuesta para el plan de MIG-11, a confirmar con Agus |
 | Total | Coma decimal, sin separador de miles |
 
 ## Columnas del listado de detalles

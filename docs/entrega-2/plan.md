@@ -1,7 +1,7 @@
 # Entrega 2 del curso · plan
 
-> 03/12/2026 · Prioridad hasta el 08/12 (Agus y Mati, en conjunto). QA-PROC y el PR B de F3.7 quedan en pausa hasta
-> después del 08/12. Cada paso tiene un plan corto y el ok de Agus antes de crear algo con costo o de publicar.
+> 03/12/2026 · Prioridad de la Entrega 2 (Agus y Mati, en conjunto). QA-PROC y el PR B de F3.7 quedan en pausa hasta
+> que estén terminadas la demo y la función con IA (ver "Pendientes", cambiado el 04/12). Cada paso tiene un plan corto y el ok de Agus antes de crear algo con costo o de publicar.
 >
 > **Cambio de fecha (Agus, 04/12):** la Entrega 2 cierra el **martes 22/12/2026 a las 23:59** y se entrega el
 > **21/12**. Las fechas de la tabla eran objetivos para el 08/12.

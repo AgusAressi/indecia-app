@@ -1,7 +1,7 @@
 # F3.7 PR B · apertura del corte (proveedores, cuentas y Payway) · plan
 
 > Carril normal, con `seguridad` (dinero) · 03/12/2026, actualizado el 04/12 · **Con las decisiones de Agus del 03/12
-> (D-148) y sus respuestas del 04/12 (D-151) de `changes/2026-11-tp2-fase-0/dudas.md`.** Quedan dos preguntas (ver
+> (D-148) y sus respuestas del 04/12 (D-151) de `changes/2026-11-tp2-fase-0/dudas.md`.** Quedan cuatro preguntas (ver
 > "Preguntas para Agus"). No se implementa nada hasta su ok.
 
 ## Qué pide el diseño
@@ -63,7 +63,7 @@ El PR B usa la misma estructura, con planillas, validaciones y acta propias.
     un `ProcessorOpening` con `sourceKey` derivado del `TID`;
   - **estados:** solo se conoce `ACREDITADO`. Un estado desconocido se rechaza y se informa en el acta.
 - **Proveedores:** Loguisoft no exporta las facturas con vencimiento (el detalle de cuenta corriente trae la fecha
-  `01/01/0001` y no vincula recibos con facturas). Se usa el **listado de saldos de proveedores** (`PersonaID`,
+  vacía, `01/01/0001`, y no vincula los recibos con las facturas). Se usa el **listado de saldos de proveedores** (`PersonaID`,
   `NombreCompleto`, `SaldoProveedor`; muestra en `muestras/saldos-proveedores-ejemplo.csv`):
   - un saldo por proveedor, con la fecha del corte, sin vencimiento, identificado por `PersonaID`;
   - proveedor inexistente o inactivo en Indecia: se rechaza y se frena (decisión 5);
@@ -88,6 +88,14 @@ El PR B usa la misma estructura, con planillas, validaciones y acta propias.
    - (a) un estado desconocido **frena el corte** (como un proveedor inexistente) hasta que Agus lo clasifique y se
      sume a la lista de estados conocidos;
    - (b) la fila se rechaza, queda en el acta y la dueña firma sabiéndolo.
+3. **Saldo negativo en el listado de proveedores.** En ese listado positivo = le debemos y un proveedor sin deuda no
+   aparece; un negativo sería un saldo a favor nuestro, que según D-148 (punto 4) se resuelve en Loguisoft antes del
+   corte. Si igual aparece:
+   - (a) frena el corte hasta resolverlo en Loguisoft;
+   - (b) la fila se rechaza y va al acta.
+4. **`TID` único por operación.** El plan usa el `TID` como identificador de cada pendiente (`sourceKey`), porque el
+   reporte trae la terminal en otra columna (`Nro terminal`). Confirmar con un reporte real que no se repite entre
+   operaciones.
 
 ## Choques con el código actual
 1. **Proveedores (sigue abierto):** Compras solo reconoce deudas que vienen de una factura o de un gasto. Una deuda de
@@ -143,8 +151,8 @@ El PR B usa la misma estructura, con planillas, validaciones y acta propias.
 - **Pendiente de Payway contado dos veces** (apertura más ventas importadas): lo evita la cuenta Payway nueva, que
   abre solo con los pendientes del reporte.
 - Saldo de la cuenta Payway que no cierra con la suma de sus pendientes: se concilia adentro de la transacción.
-- **Signo invertido en proveedores:** el importador lee solo el listado de saldos (positivo = le debemos) y rechaza
-  un saldo negativo, que en ese listado no debería aparecer.
+- **Signo invertido en proveedores:** el importador lee solo el listado de saldos (positivo = le debemos). Qué hace
+  con un saldo negativo es la pregunta 3.
 - **Leer el reporte equivocado de Payway** (el título de la liquidación tomado como encabezado, o los separadores
   cambiados): el importador valida el encabezado esperado de cada reporte y frena si no coincide.
 - **`TID` leído como número** (pierde ceros o letras): se lee siempre como texto.
