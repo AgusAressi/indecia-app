@@ -1,11 +1,14 @@
 # Entrega 2 del curso · plan
 
-> 03/12/2026 · Prioridad hasta el 08/12 (Agus y Mati, en conjunto). QA-PROC y el PR B de F3.7 quedan en pausa hasta
-> después del 08/12. Cada paso tiene un plan corto y el ok de Agus antes de crear algo con costo o de publicar.
+> 03/12/2026 · Prioridad de la Entrega 2 (Agus y Mati, en conjunto). QA-PROC y el PR B de F3.7 quedan en pausa hasta
+> que estén terminadas la demo y la función con IA (ver "Pendientes", cambiado el 04/12). Cada paso tiene un plan corto y el ok de Agus antes de crear algo con costo o de publicar.
+>
+> **Cambio de fecha (Agus, 04/12):** la Entrega 2 cierra el **martes 22/12/2026 a las 23:59** y se entrega el
+> **21/12**. Las fechas de la tabla eran objetivos para el 08/12.
 
 | Paso | Qué | Fecha | Estado |
 |---|---|---|---|
-| 1 | Repo público `indecia-app` con el historial reescrito, sin datos reales | 03/12 | **Publicado el 04/12:** `main` en `fa75fe0`, con la regla de `main` activa (ver el informe). Se sincroniza hasta el 08/12 |
+| 1 | Repo público `indecia-app` con el historial reescrito, sin datos reales | 03/12 | **Publicado el 04/12:** `main` en `fa75fe0`, con la regla de `main` activa (ver el informe). Se sincroniza hasta la entrega (21/12) |
 | 2 | Demo pública con datos ficticios, desplegada desde el repo público | 04/12 | Falta el plan (plataforma y costo, con el ok de Agus) |
 | 3 | Promoción sugerida con IA para lotes que vencen pronto (RF-VTO-07) | 04/12 | Falta el plan corto; pasa por `seguridad` |
 | 4 | Evidencia en `docs/entrega-2/evidencia/` (capturas y logs de la demo) | 05/12 | Pendiente |
@@ -40,7 +43,7 @@
 - **Después del ok de Agus sobre el informe:** se crea `indecia-app` **privado** y se sube `main`. Agus lo mira, y
   solo con otro ok se hace público.
 
-### Sincronización hasta el 08/12
+### Sincronización hasta la entrega (21/12)
 El repo privado sigue siendo donde se trabaja. Al público pasa lo que ya está mergeado en `main`, con
 `bash scripts/publicar/sincronizar.sh <carpeta> [--subir]`. `<carpeta>` va fuera de cualquier repo y de OneDrive: el
 script lo controla. Hace esto, y cualquier paso que falle corta con `FRENAR` y no sube nada:
@@ -73,9 +76,16 @@ ubicación. Igual frenan la sincronización hasta que Agus las apruebe.
 de Loguisoft y las cifras de `docs/11` y `docs/12` corren dentro de la reescritura. Los nombres se leen de
 `~/.indecia-publicar/nombres.json`, un archivo local fuera del repo que no se publica: sin él, la reescritura frena.
 
-**Pendientes para después del 08/12:**
-- la dirección del local pasa a configuración de la instalación, para que el código no la tenga;
-- QA-PROC y el PR B de F3.7 se retoman;
+**Pendientes que arrancan cuando estén terminadas la demo (paso 2) y la función con IA (paso 3)** (Agus, 04/12; si
+algo se cruza, la entrega tiene prioridad):
+- MIG-11 (importación diaria);
+- el PR B de F3.7 (apertura del corte);
+- QA-PROC;
+- la dirección del local pasa a configuración de la instalación, para que el código no la tenga.
+
+El orden entre ellos lo propone la sesión principal después del PR de docs de D-151.
+
+**Pendiente para después de la entrega (21/12):**
 - los correos de prueba con dominios reales (`@gmail.com`, `@hotmail.com`, `@Hotmail.com.ar` y otros de los tests)
   pasan a `@example.com`, en el código (Agus, 04/12).
 

@@ -1,0 +1,4 @@
+TID;Fecha Aprobado;Hora de Aprobacion;Fecha Presentado;Fecha Acreditado;Estado actual;Tipo de operacion;Canal;Nro terminal;Medio de pago;Info medio de pago;Monto bruto;Establecimiento;Nro lote;Nro comprobante;Nro Autorizacion;Cant de cuotas;Moneda;Retiro Efectivo;Propina;QR ID;Billetera;ID Operacion;Modalidad;Intencion original
+100000000000001;2026-11-18;12:10:00;2026-11-19;2026-11-20;ACREDITADO;Cobro;Terminal;00000001;Visa Debito;40000000XXXXXXX0001;25000.0;11111111;101;201;300001;0;ARS;;;;;0;Presencial;25000.0
+MDSQAAAAAAA1117;2026-11-17;10:05:00;2026-11-18;2026-11-19;ACREDITADO;Cobro;Terminal;00000001;Mastercard Debito;50000000XXXXXXX0002;10000.0;22222222;100;200;300002;0;ARS;;;;;0;Presencial;10000.0
+MDSQBBBBBBB1117;2026-11-17;18:40:00;2026-11-18;2026-11-19;ACREDITADO;Cobro;Terminal;00000001;Mastercard Debito;50000000XXXXXXX0003;8000.0;22222222;100;199;300003;0;ARS;;;;;0;Presencial;8000.0
