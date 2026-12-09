@@ -1,8 +1,8 @@
 # F3.7 PR B · apertura del corte (proveedores, cuentas y Payway) · plan
 
 > Carril normal, con `seguridad` (dinero) · 03/12/2026, actualizado el 04/12 · **Con las decisiones de Agus del 03/12
-> (D-148) y sus respuestas del 04/12 (D-151) de `changes/2026-11-tp2-fase-0/dudas.md`.** Quedan cuatro preguntas (ver
-> "Preguntas para Agus"). No se implementa nada hasta su ok.
+> (D-148) y sus respuestas del 04/12 (D-151) de `changes/2026-11-tp2-fase-0/dudas.md`.** Las cuatro preguntas que quedaban
+> las respondió Agus el 09/12 (D-152, ver "Preguntas para Agus"). No se implementa nada hasta el ok del plan.
 
 ## Qué pide el diseño
 - **plan.md de F3.7, decisión 5:** "Proveedores: tabla nueva `SupplierOpening`, en el PR B". En el corte se abren
@@ -61,7 +61,8 @@ El PR B usa la misma estructura, con planillas, validaciones y acta propias.
     y la suma de los brutos coincide;
   - **pendientes del corte:** las operaciones sin `Fecha Acreditado` o que se acreditan después del corte. Cada una es
     un `ProcessorOpening` con `sourceKey` derivado del `TID`;
-  - **estados:** solo se conoce `ACREDITADO`. Un estado desconocido se rechaza y se informa en el acta.
+  - **estados:** solo se conoce `ACREDITADO`. ~~Un estado desconocido se rechaza y se informa en el acta.~~
+    **Cambia con D-152:** un estado desconocido **frena el corte** (ver la pregunta 2).
 - **Proveedores:** Loguisoft no exporta las facturas con vencimiento (el detalle de cuenta corriente trae la fecha
   vacía, `01/01/0001`, y no vincula los recibos con las facturas). Se usa el **listado de saldos de proveedores** (`PersonaID`,
   `NombreCompleto`, `SaldoProveedor`; muestra en `muestras/saldos-proveedores-ejemplo.csv`):
@@ -75,27 +76,15 @@ El PR B usa la misma estructura, con planillas, validaciones y acta propias.
 - **Cuentas de la convivencia:** alcanza con `Account.active = false`, sin una marca de "de prueba".
 - **CLI:** el corte se suma a `opening:*`, con planillas nuevas dentro del contrato de `06` §4.2. No va un `cutover:*`.
 
-## Preguntas para Agus (antes de implementar)
-1. **Vencimiento de la deuda de apertura.** `Payable.dueOn` hoy es obligatorio (`schema.prisma`) y el listado de
-   Compras lo usa para ordenar y marcar lo vencido. La apertura va "sin vencimiento". Opciones:
-   - (a) `dueOn` = la fecha del corte: no cambia el esquema, pero toda la deuda abierta aparece como vencida desde el
-     primer día;
-   - (b) `dueOn` opcional solo para el origen "apertura": cambio de esquema y de las pantallas de Compras, que tienen
-     que mostrar "sin vencimiento".
-2. **Estado desconocido en un pendiente de Payway.** Los pendientes del corte justamente no están acreditados, así que
-   probablemente traigan un estado que hoy no se conoce. Si "se rechaza" quiere decir que esa fila no se abre, la
-   cuenta Payway nueva arranca sin esa plata. Opciones:
-   - (a) un estado desconocido **frena el corte** (como un proveedor inexistente) hasta que Agus lo clasifique y se
-     sume a la lista de estados conocidos;
-   - (b) la fila se rechaza, queda en el acta y la dueña firma sabiéndolo.
-3. **Saldo negativo en el listado de proveedores.** En ese listado positivo = le debemos y un proveedor sin deuda no
-   aparece; un negativo sería un saldo a favor nuestro, que según D-148 (punto 4) se resuelve en Loguisoft antes del
-   corte. Si igual aparece:
-   - (a) frena el corte hasta resolverlo en Loguisoft;
-   - (b) la fila se rechaza y va al acta.
-4. **`TID` único por operación.** El plan usa el `TID` como identificador de cada pendiente (`sourceKey`), porque el
-   reporte trae la terminal en otra columna (`Nro terminal`). Confirmar con un reporte real que no se repite entre
-   operaciones.
+## Preguntas para Agus (respondidas el 09/12, D-152)
+1. **Vencimiento de la deuda de apertura:** `Payable.dueOn` = **la fecha del corte** (opción a). No cambia el esquema;
+   toda la deuda abierta figura con esa fecha.
+2. **Estado desconocido en un pendiente de Payway: frena el corte** (opción a). Se ve en el `opening:preview`, Agus
+   lo revisa en Payway y recién después se aplica. Reemplaza lo de "se rechaza la fila" de D-151.
+3. **Saldo negativo de proveedor:** ya estaba decidido en D-148 (punto 4): los saldos a favor nuestro se resuelven en
+   Loguisoft antes del corte, así que **un negativo frena el corte**.
+4. **`TID`:** Agus no lo puede confirmar. **El importador valida que sea único en el reporte; si hay un duplicado,
+   frena el corte.**
 
 ## Choques con el código actual
 1. **Proveedores (sigue abierto):** Compras solo reconoce deudas que vienen de una factura o de un gasto. Una deuda de
@@ -114,7 +103,7 @@ El PR B usa la misma estructura, con planillas, validaciones y acta propias.
   - la tabla `SupplierOpening`;
   - en la deuda, el origen "apertura de proveedor", reemplazando el CHECK de origen único por uno de tres orígenes;
   - en `ProcessorOpening`, la referencia de la operación: `sourceKey` (texto, único) ya alcanza para el `TID`;
-  - `Payable.dueOn` opcional, solo si Agus elige la opción (b) de la pregunta 1;
+  - ~~`Payable.dueOn` opcional, solo si Agus elige la opción (b) de la pregunta 1;~~ no hace falta: `dueOn` = fecha del corte (D-152);
   - para archivar las cuentas de la convivencia, `Account.active = false`, que ya existe (D-151).
 - **Lógica y CLI** del corte, sobre la base del PR A, **dentro de `opening:*`** con planillas nuevas (D-151). Primero
   el contrato de esas planillas en `06` §4.2:
@@ -124,11 +113,12 @@ El PR B usa la misma estructura, con planillas, validaciones y acta propias.
   - lee los dos reportes de Payway, los cruza por fecha acreditada y establecimiento, y toma como pendientes las
     operaciones sin fecha acreditada o acreditadas después del corte;
   - rechaza si hay deuda o pagos de proveedores en Indecia (decisión 6), si el proveedor no existe o está inactivo
-    (decisión 5) o si faltan los requisitos previos (decisión 9).
+    (decisión 5), si faltan los requisitos previos (decisión 9), si un saldo de proveedor es negativo, si un
+    pendiente de Payway tiene un estado desconocido o si un `TID` se repite (D-152). La deuda abierta lleva
+    `dueOn` = fecha del corte.
 - **Compras:** la deuda de apertura se ve, entra en la cuenta corriente y se paga. Va primero el contrato en `06` §4.
-- **Acta** con proveedores (con la sección aparte de los saldos menores a $10), cuentas y Payway (con los estados
-  desconocidos), la conciliación y las firmas. Planillas ficticias de muestra (las de `muestra-ficticia/` y
-  `muestras/`).
+- **Acta** con proveedores (con la sección aparte de los saldos menores a $10), cuentas y Payway, la conciliación y
+  las firmas. Planillas ficticias de muestra (las de `muestra-ficticia/` y `muestras/`).
 - **Tests desde los criterios** (CA-MIG nuevos, a llevar a `03` para Mati):
   - apertura completa y conciliada;
   - un rechazo no cambia nada;
@@ -137,7 +127,10 @@ El PR B usa la misma estructura, con planillas, validaciones y acta propias.
   - deuda o pagos de proveedores previos en Indecia: se rechaza;
   - proveedor inexistente o inactivo: se rechaza;
   - sin la apertura del PR A o sin el respaldo en verde: se rechaza;
-  - negativos;
+  - saldo de proveedor negativo: frena;
+  - estado de Payway desconocido: frena, y el `opening:preview` lo muestra;
+  - `TID` repetido: frena;
+  - la deuda abierta tiene `dueOn` = fecha del corte;
   - el guard de base;
   - la deuda de apertura se paga parcialmente y aparece en la cuenta corriente;
   - la cuenta Payway nueva abre con la suma exacta de sus pendientes;
@@ -151,11 +144,12 @@ El PR B usa la misma estructura, con planillas, validaciones y acta propias.
 - **Pendiente de Payway contado dos veces** (apertura más ventas importadas): lo evita la cuenta Payway nueva, que
   abre solo con los pendientes del reporte.
 - Saldo de la cuenta Payway que no cierra con la suma de sus pendientes: se concilia adentro de la transacción.
-- **Signo invertido en proveedores:** el importador lee solo el listado de saldos (positivo = le debemos). Qué hace
-  con un saldo negativo es la pregunta 3.
+- **Signo invertido en proveedores:** el importador lee solo el listado de saldos (positivo = le debemos). Un saldo
+  negativo frena el corte (D-152).
 - **Leer el reporte equivocado de Payway** (el título de la liquidación tomado como encabezado, o los separadores
   cambiados): el importador valida el encabezado esperado de cada reporte y frena si no coincide.
 - **`TID` leído como número** (pierde ceros o letras): se lee siempre como texto.
+- **`TID` que no es único:** no está confirmado; el importador valida que no se repita y, si se repite, frena (D-152).
 - Usar por error una cuenta archivada de la convivencia después del corte.
 - Abrir con la app andando: el CLI no la frena, solo falla la conciliación. El procedimiento pide la app detenida
   (decisión 8).

@@ -8,8 +8,8 @@
 
 | Paso | Qué | Fecha | Estado |
 |---|---|---|---|
-| 1 | Repo público `indecia-app` con el historial reescrito, sin datos reales | 03/12 | **Publicado el 04/12:** `main` en `fa75fe0`, con la regla de `main` activa (ver el informe). Se sincroniza hasta la entrega (21/12) |
-| 2 | Demo pública con datos ficticios, desplegada desde el repo público | 04/12 | Falta el plan (plataforma y costo, con el ok de Agus) |
+| 1 | Repo público `indecia-app` con el historial reescrito, sin datos reales | 03/12 | **Publicado el 04/12**, con la regla de `main` activa (ver el informe). Última sincronización: `390b21f` (09/12). Se sincroniza hasta la entrega (21/12) y ahí se etiqueta `entrega-2` |
+| 2 | Demo pública con datos ficticios, desplegada desde el repo público | 04/12 | **Plan aprobado el 09/12** (Railway Hobby, D-152). Falta el PR de la demo |
 | 3 | Promoción sugerida con IA para lotes que vencen pronto (RF-VTO-07) | 04/12 | Falta el plan corto; pasa por `seguridad` |
 | 4 | Evidencia en `docs/entrega-2/evidencia/` (capturas y logs de la demo) | 05/12 | Pendiente |
 
@@ -44,6 +44,11 @@
   solo con otro ok se hace público.
 
 ### Sincronización hasta la entrega (21/12)
+**Al entregar (21/12, Agus, 09/12):** se etiqueta en el repo público el commit entregado como `entrega-2` y **se frena
+la sincronización hasta que haya nota**. La etiqueta se crea con un push común de esa sola etiqueta (`git push origin
+refs/tags/entrega-2`), sin tocar `main`. Mientras no haya nota no se corre `sincronizar.sh --subir`, así lo que ven
+los profesores (el repo y la demo, que se despliega desde `main`) es lo entregado.
+
 El repo privado sigue siendo donde se trabaja. Al público pasa lo que ya está mergeado en `main`, con
 `bash scripts/publicar/sincronizar.sh <carpeta> [--subir]`. `<carpeta>` va fuera de cualquier repo y de OneDrive: el
 script lo controla. Hace esto, y cualquier paso que falle corta con `FRENAR` y no sube nada:
@@ -83,12 +88,125 @@ algo se cruza, la entrega tiene prioridad):
 - QA-PROC;
 - la dirección del local pasa a configuración de la instalación, para que el código no la tenga.
 
-El orden entre ellos lo propone la sesión principal después del PR de docs de D-151.
+**Orden (aprobado por Agus el 09/12):** QA-PROC, MIG-11, la dirección a configuración y el PR B de F3.7, siempre
+después de la demo y la función con IA.
 
 **Pendiente para después de la entrega (21/12):**
 - los correos de prueba con dominios reales (`@gmail.com`, `@hotmail.com`, `@Hotmail.com.ar` y otros de los tests)
   pasan a `@example.com`, en el código (Agus, 04/12).
 
-## Paso 2 · demo (pendiente de plan)
-Se despliega **desde el repo público** (Agus, 03/12). El resto, en su plan corto: plataforma, costo, semilla
-ficticia, usuarios por rol, correos apagados, reinicio nocturno, secretos en la plataforma y logs.
+## Paso 2 · demo (plan aprobado por Agus el 09/12, D-152)
+Se despliega **desde el repo público** (Agus, 03/12) en **Railway Hobby**, con un tope de gasto de **US$20 por mes**
+y una alerta a los **US$12**. Agus crea las cuentas, carga los pagos y configura los topes; la sesión principal no
+crea cuentas ni ingresa datos de pago.
+
+**Condiciones de Agus (04/12 y 09/12):**
+- solo datos ficticios, con una semilla propia de la demo;
+- el enlace anda al menos hasta el **31/01/2027**;
+- nada toca la PC del local, Tailscale ni la base real;
+- la clave de IA va solo en la demo, en un workspace `indecia-demo` de Anthropic con límite de US$5 por mes y
+  créditos **sin recarga automática**;
+- un límite de uso por usuario en la sugerencia con IA;
+- el reinicio nocturno restaura también las contraseñas de los usuarios de prueba, y la portada avisa que la demo se
+  reinicia todas las noches.
+
+### Costo (precios del 04/12)
+| Concepto | USD | ARS aprox. (techo) |
+|---|---|---|
+| Railway Hobby: suscripción de US$5 con US$5 de uso incluidos; uso estimado de la app y MySQL | ~8 a 12 por mes | ~$19.900 a $29.800 por mes |
+| Tope de Railway (no se puede pasar) | 20 por mes | ~$49.700 por mes |
+| Créditos de Anthropic (compra mínima, una vez) | 5 | ~$12.400 |
+
+Pesos con el dólar BNA vendedor ($1.645), IVA de servicios digitales (21%) y percepción del 30% (a cuenta de
+Ganancias; no se cobra si el resumen se paga con dólares propios): unos $2.484 por dólar. Es un techo: no está
+confirmado que los dos proveedores estén en la lista de ARCA ni la alícuota de Ingresos Brutos de Córdoba. Hasta el
+31/01/2027 son dos meses de Railway, entre US$16 y US$24.
+
+### Cómo queda
+- **Servicios del proyecto `indecia-demo` en Railway** (región US East, la más cercana):
+  - `mysql`: la plantilla de MySQL de Railway;
+  - `app`: la API y la web compiladas, desde `AgusAressi/indecia-app`, rama `main`;
+  - `reinicio`: el mismo repo, con un cron que corre el reinicio y termina.
+- **Enlace:** el dominio HTTPS que da Railway (`*.up.railway.app`). No se compra dominio.
+- **Semilla de la demo** (`demo:reset`, código nuevo):
+  - borra todas las tablas, corre `prisma migrate deploy` y carga datos ficticios: productos, lotes con
+    vencimientos cercanos para la función con IA, clientes con nombres de fantasía y correos `@example.com`,
+    proveedores, ventas y una caja;
+  - crea tres usuarios de prueba, `demo-superadmin`, `demo-duena` (Administrador) y `demo-vendedora` (Vendedor),
+    con las contraseñas que lee de variables de Railway, sin cambio obligatorio en el primer ingreso;
+  - **frena** si no está `DEMO_MODE=true` o si la base de `DATABASE_URL` no es la de `DEMO_DATABASE_NAME`. Así no
+    puede correr contra otra base aunque alguien copie las variables.
+- **Reinicio nocturno:** el servicio `reinicio` corre `demo:reset` todos los días a las **3:00 de Argentina**
+  (`0 6 * * *`, porque el cron de Railway va en UTC). Restaura los datos y las contraseñas de los usuarios de prueba.
+  Las sesiones abiertas se cierran.
+- **Portada:** con `VITE_DEMO_MODE=true`, el inicio de sesión muestra un aviso fijo: es una demo con datos
+  ficticios, se reinicia todas las noches a las 3 (hora de Argentina) y lo que se cargue se borra.
+- **Correo apagado:** sin `TICKET_EMAIL_ENABLED` ni datos de SMTP; el ticket por email queda sin enviar.
+- **Logs:** los de Fastify (pino) ya salen en JSON con método, ruta, código HTTP y milisegundos, sin cookies ni
+  encabezados de sesión. Se revisa que no salgan datos personales; se ven en la pestaña de logs de Railway y de ahí
+  salen los de la evidencia (paso 4).
+- **IP del cliente detrás del proxy de Railway:** hoy la app solo confía en un proxy local
+  (`TRUST_PROXY_LOOPBACK`), así que en Railway todos los pedidos llegarían con la IP del proxy y el límite de
+  intentos de inicio de sesión sería uno solo para todos. El PR de la demo suma `TRUST_PROXY_HOPS` (cantidad de
+  proxies en los que se confía), que solo se usa en la demo; pasa por `seguridad`.
+- **Límite de la IA (paso 3), propuesta:** **20 sugerencias por usuario por día** y **200 por día en toda la demo**.
+  Con Haiku 5.5 cada sugerencia cuesta unos US$0,0002, así que 200 por día son unos US$0,04: el límite de US$5 del
+  workspace no se alcanza ni con uso intensivo, pero corta un abuso. Se cuentan en la base, se reinician con el
+  reinicio nocturno, y al pasarlo la pantalla dice cuándo se puede volver a pedir. Va en el plan del paso 3.
+
+### Variables del servicio `app` (y de `reinicio`)
+| Variable | Valor |
+|---|---|
+| `NODE_ENV` | `production` |
+| `HOST` | `0.0.0.0` |
+| `DATABASE_URL` | referencia a la del servicio `mysql` (`${{mysql.MYSQL_URL}}`) |
+| `PUBLIC_ORIGIN` | `https://<dominio que da Railway>` |
+| `WEB_DIST` | la carpeta de la web compilada (la fija el PR de la demo) |
+| `SEND_HSTS` | `true` |
+| `TRUST_PROXY_HOPS` | `1` (nueva, en el PR de la demo) |
+| `DEMO_MODE` | `true` |
+| `DEMO_DATABASE_NAME` | `railway` (el nombre de la base de la plantilla) |
+| `VITE_DEMO_MODE` | `true` (la usa la compilación de la web) |
+| `DEMO_PASSWORD_SUPERADMIN`, `DEMO_PASSWORD_DUENA`, `DEMO_PASSWORD_VENDEDORA` | las genera Agus, de 16 caracteres o más; van también en el texto de la entrega, nunca en el repo |
+| `ANTHROPIC_API_KEY` | la clave del workspace `indecia-demo` (paso 3) |
+
+`PORT` la pone Railway. No van `TICKET_*` ni ninguna variable del local.
+
+### Orden
+1. PR de la demo (código): `demo:reset` con su semilla y sus frenos, `TRUST_PROXY_HOPS`, el aviso de la portada y la
+   configuración de Railway en el repo (`railway.json` o equivalente). Pasa por el `revisor` y `seguridad`, con
+   prueba del reinicio contra `indecia-test-db`.
+2. Sincronización al repo público.
+3. Agus crea y configura Railway y Anthropic con la lista ordenada (ver abajo).
+4. Primer despliegue: se corre `reinicio` a mano una vez y se prueba en el navegador con los tres usuarios.
+5. Paso 3 (función con IA) por otro PR; al mergearlo y sincronizarlo, Railway vuelve a desplegar.
+
+### Al terminar la demo
+El **01/02/2027** Agus borra el proyecto de Railway y la clave de Anthropic (o el workspace), para que no se cobre
+otro mes. Si la nota todavía no está, se decide antes si se extiende.
+
+### Lista para Agus (Railway y Anthropic, en orden)
+**Railway**
+1. Crear la cuenta en railway.com con GitHub (la de `AgusAressi`).
+2. Suscribirse al plan **Hobby** y cargar la tarjeta.
+3. En *Workspace Settings › Usage*: **alerta por email a los US$12** y **límite duro de US$20** (al llegar, Railway
+   apaga los servicios).
+4. Darle a Railway acceso al repo **`AgusAressi/indecia-app` solamente** (no a todos los repos, y nunca al privado
+   `Indecia`).
+5. Crear el proyecto `indecia-demo`, región US East.
+6. Agregar la base: *New › Database › MySQL*; renombrar el servicio a `mysql`.
+7. Agregar el servicio `app`: *New › GitHub Repo › indecia-app*, rama `main`. Cargar las variables de la tabla
+   (menos `PUBLIC_ORIGIN` y `ANTHROPIC_API_KEY`), con las contraseñas generadas por vos.
+8. En *Settings › Networking* de `app`: *Generate Domain*. Copiar el dominio a `PUBLIC_ORIGIN`.
+9. Agregar el servicio `reinicio` desde el mismo repo, con las mismas variables de base y de la demo, el comando
+   `npm run demo:reset` y el cron `0 6 * * *`.
+10. Pasarme el dominio: corro `reinicio` una vez (lo hacés vos desde Railway) y pruebo la demo en el navegador con
+    los tres usuarios, sin entrar a tu cuenta de Railway.
+
+**Anthropic** (cuando el PR del paso 3 esté por mergearse)
+1. En console.anthropic.com: crear el workspace `indecia-demo`.
+2. En el workspace: **límite de gasto de US$5 por mes**.
+3. En *Billing*: comprar **US$5** de créditos y dejar **apagada la recarga automática**.
+4. Crear una clave dentro de `indecia-demo`, con el nombre `indecia-demo-railway`.
+5. Pegarla en Railway, en la variable `ANTHROPIC_API_KEY` de `app` (como variable sellada si Railway lo ofrece), sin
+   guardarla en otro lado.
