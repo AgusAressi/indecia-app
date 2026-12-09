@@ -227,8 +227,8 @@ otro mes. Si la nota todavía no está, se decide antes si se extiende.
 8. En *Settings › Networking* de `app`: *Generate Domain*. Copiar el dominio a `PUBLIC_ORIGIN`.
 9. Agregar el servicio `reinicio` desde el mismo repo, con las mismas variables de base y de la demo, el comando
    `npm run demo:reset` y el cron `0 6 * * *`.
-10. Correr `reinicio` una vez a mano desde Railway, antes de probar `app`, y pasarme el dominio:  pruebo la demo en el navegador con
-    los tres usuarios, sin entrar a tu cuenta de Railway.
+10. Correr `reinicio` una vez a mano desde Railway, antes de probar `app`, y pasarme el dominio. Yo pruebo la demo en el
+    navegador con los usuarios de prueba, sin entrar a tu cuenta de Railway.
 
 **Anthropic** (cuando el PR del paso 3 esté por mergearse)
 1. En console.anthropic.com: crear el workspace `indecia-demo`.
