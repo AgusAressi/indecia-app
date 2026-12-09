@@ -134,6 +134,39 @@ jobs:
         env:
           CUSTOMERS_DB_TEST: "1"
 
+  demo-reset-integration:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4.7
+        env:
+          MYSQL_DATABASE: indecia_demo_test_dev
+          MYSQL_USER: indecia
+          MYSQL_PASSWORD: ci-only-password
+          MYSQL_ROOT_PASSWORD: ci-only-root-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      DATABASE_URL: mysql://indecia:ci-only-password@127.0.0.1:3306/indecia_demo_test_dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      # D-152: el reinicio de la demo (borrado, migraciones y semilla ficticia) dos veces sobre la base de prueba.
+      - run: node --import tsx --test test/demo-reset-db.test.ts
+        working-directory: apps/api
+        env:
+          DEMO_RESET_DB_TEST: "1"
+
   migration-integration:
     runs-on: ubuntu-latest
     services:

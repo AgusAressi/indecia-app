@@ -31,6 +31,7 @@
     "products:classify:apply": "node --env-file=apps/api/.env --import tsx apps/api/src/imports/product-units-cli.ts --apply",
     "opening:template": "node --env-file=apps/api/.env --import tsx apps/api/src/imports/opening-cli.ts template",
     "opening:preview": "node --env-file=apps/api/.env --import tsx apps/api/src/imports/opening-cli.ts preview",
-    "opening:apply": "node --env-file=apps/api/.env --import tsx apps/api/src/imports/opening-cli.ts apply"
+    "opening:apply": "node --env-file=apps/api/.env --import tsx apps/api/src/imports/opening-cli.ts apply",
+    "demo:reset": "node --import tsx apps/api/src/demo/reset-cli.ts"
   }
 }

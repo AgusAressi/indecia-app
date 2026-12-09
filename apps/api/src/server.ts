@@ -15,6 +15,15 @@ import { createTicketMailer, ticketEmailWorker } from './commerce/ticket-mail.js
 const port = Number(process.env.PORT ?? 3001);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT');
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
+// D-152: la demo en Railway va detrás de su proxy; se confía en una cantidad fija de saltos (1 a 3), nunca en todos.
+const hopsText = process.env.TRUST_PROXY_HOPS;
+if (hopsText !== undefined && hopsText !== '' && !/^[1-3]$/.test(hopsText)) throw new Error('Invalid TRUST_PROXY_HOPS');
+const trustProxyHops = hopsText ? Number(hopsText) : undefined;
+if (trustProxyHops !== undefined && process.env.TRUST_PROXY_LOOPBACK === 'true') throw new Error('TRUST_PROXY_HOPS and TRUST_PROXY_LOOPBACK are exclusive');
+// D-152: un valor raro (typo) no arranca, para que la demo nunca quede sin el bloqueo de usuarios.
+const demoText = process.env.DEMO_MODE ?? '';
+if (!['', 'true', 'false'].includes(demoText)) throw new Error('Invalid DEMO_MODE');
+const demo = demoText === 'true';
 const database = createDatabase();
 const ticketMailer = createTicketMailer();
 const ticketWorker = ticketEmailWorker(database,ticketMailer,()=>app.log.warn('Ticket email queue unavailable'));
@@ -24,7 +33,7 @@ if (!publicOrigin) throw new Error('PUBLIC_ORIGIN required in production');
 const production = process.env.NODE_ENV === 'production';
 if (production && !process.env.WEB_DIST) throw new Error('WEB_DIST required in production');
 const version = readInstalledVersion();
-const app = buildApp({ logger: true, procurement: prismaProcurementStore(database), correctionDatabase: database, treasury: prismaTreasuryStore(database), commerce: prismaCommerceStore(database,!!ticketMailer), people: prismaPeopleStore(database), products: prismaProductsStore(database), expiry: prismaExpiryStore(database), tasksDatabase: database, webDist: process.env.WEB_DIST || undefined, trustLoopbackProxy: process.env.TRUST_PROXY_LOOPBACK === 'true', hsts: production && process.env.SEND_HSTS === 'true', version, auth: { store: prismaAuthStore(database), publicOrigin, secureCookies: process.env.NODE_ENV === 'production' }, checkDatabase: async () => { await database.$queryRaw`SELECT 1`; await database.role.count(); } });
+const app = buildApp({ logger: true, procurement: prismaProcurementStore(database), correctionDatabase: database, treasury: prismaTreasuryStore(database), commerce: prismaCommerceStore(database,!!ticketMailer), people: prismaPeopleStore(database), products: prismaProductsStore(database), expiry: prismaExpiryStore(database), tasksDatabase: database, webDist: process.env.WEB_DIST || undefined, trustLoopbackProxy: process.env.TRUST_PROXY_LOOPBACK === 'true', trustProxyHops, demo, hsts: production && process.env.SEND_HSTS === 'true', version, auth: { store: prismaAuthStore(database), publicOrigin, secureCookies: process.env.NODE_ENV === 'production' }, checkDatabase: async () => { await database.$queryRaw`SELECT 1`; await database.role.count(); } });
 // F2.4: el programador de la revisión diaria se detiene antes de cerrar la conexión (`revisor`).
 const dailyReview = dailyReviewScheduler(database, detail => app.log.warn({ detail }, 'Daily review failed'));
 // F3.8: la purga de retención usa el mismo programador, con su propio job (una falla no toca la revisión de vencimientos).

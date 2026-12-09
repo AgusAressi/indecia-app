@@ -63,3 +63,13 @@ test('Los códigos de las acciones de Usuarios tienen su texto; los demás van a
   assert.equal(userActionError('OTRO', 'general'), 'general');
   assert.equal(userActionError(undefined, 'general'), 'general');
 });
+
+// D-152: en la demo pública la API responde 403 DEMO_USERS_LOCKED; la pantalla (usuarios y cambio de contraseña) muestra el motivo, no el 403 genérico.
+test('El bloqueo de la demo muestra el mensaje del servidor en vez del 403 genérico', async () => {
+  const { userActionError } = await import('../src/features/users/users.ts');
+  const { ApiError, errorMessage } = await import('../src/api.ts');
+  const failure = new ApiError(403, 'DEMO_USERS_LOCKED');
+  assert.match(errorMessage(failure), /No tenés permiso/);
+  assert.equal(userActionError(failure.code, errorMessage(failure)), 'En la demo no se pueden modificar usuarios.');
+  assert.match(userActionError(new ApiError(403).code, errorMessage(new ApiError(403))), /No tenés permiso/);
+});

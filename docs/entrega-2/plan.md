@@ -9,7 +9,7 @@
 | Paso | Qué | Fecha | Estado |
 |---|---|---|---|
 | 1 | Repo público `indecia-app` con el historial reescrito, sin datos reales | 03/12 | **Publicado el 04/12**, con la regla de `main` activa (ver el informe). Última sincronización: `390b21f` (09/12). Se sincroniza hasta la entrega (21/12) y ahí se etiqueta `entrega-2` |
-| 2 | Demo pública con datos ficticios, desplegada desde el repo público | 04/12 | **Plan aprobado el 09/12** (Railway Hobby, D-152). Falta el PR de la demo |
+| 2 | Demo pública con datos ficticios, desplegada desde el repo público | 04/12 | **Plan aprobado el 09/12** (Railway Hobby, D-152 y D-153). Código en el PR de la demo; falta que Agus cree Railway |
 | 3 | Promoción sugerida con IA para lotes que vencen pronto (RF-VTO-07) | 04/12 | Falta el plan corto; pasa por `seguridad` |
 | 4 | Evidencia en `docs/entrega-2/evidencia/` (capturas y logs de la demo) | 05/12 | Pendiente |
 
@@ -97,8 +97,8 @@ después de la demo y la función con IA.
   pasan a `@example.com`, en el código (Agus, 04/12).
 
 ## Paso 2 · demo (plataforma, topes y condiciones aprobados por Agus el 09/12, D-152)
-El detalle técnico de "Cómo queda" es la propuesta de la sesión principal; lo que necesita el ok de Agus está en
-"Para confirmar con Agus".
+El detalle técnico de "Cómo queda" es la propuesta de la sesión principal; los usuarios de prueba y el bloqueo de
+cuentas los decidió Agus el 09/12 (ver "Usuarios de prueba (Agus, 09/12)").
 
 Se despliega **desde el repo público** (Agus, 03/12) en **Railway Hobby**, con un tope de gasto de **US$20 por mes**
 y una alerta a los **US$12**. Agus crea las cuentas, carga los pagos y configura los topes; la sesión principal no
@@ -136,21 +136,22 @@ confirmado que los dos proveedores estén en la lista de ARCA ni la alícuota de
   - borra todas las tablas, corre `prisma migrate deploy` y carga datos ficticios: productos, lotes con
     vencimientos cercanos para la función con IA, clientes con nombres de fantasía y correos `@example.com`,
     proveedores, ventas y una caja;
-  - crea los usuarios de prueba (Superadmin, Administrador y Vendedor; ver "Para confirmar con Agus") con el
+  - crea los usuarios de prueba (Superadmin, Administrador y Vendedor; ver "Usuarios de prueba (Agus, 09/12)") con el
     usuario y la contraseña que lee de variables de Railway, así los nombres de usuario tampoco están en el repo
     público y nadie puede bloquearlos a propósito con intentos fallidos; sin cambio obligatorio en el primer ingreso;
   - **frena** si falta cualquiera de estos controles: `DEMO_MODE=true`; la base de `DATABASE_URL` es la de
     `DEMO_DATABASE_NAME`; la variable `RAILWAY_PROJECT_ID`, que pone Railway, es igual a `DEMO_RAILWAY_PROJECT_ID`;
-    el host de la base no es local (`localhost`, `127.*`, `::1`) ni de Tailscale (`*.ts.net`, `100.64.0.0/10`); y
+    el host de la base es de la red privada de Railway (`*.railway.internal`) y no es local ni de Tailscale; y
     el nombre de la base no empieza con `indecia`. `railway` es el nombre de cualquier MySQL de la plantilla, así
     que solo no alcanza.
 - **Reinicio nocturno:** el servicio `reinicio` corre `demo:reset` todos los días a las **3:00 de Argentina**
   (`0 6 * * *`, porque el cron de Railway va en UTC). Restaura los datos y las contraseñas de los usuarios de prueba.
-  Las sesiones abiertas se cierran.
+  Las sesiones abiertas se cierran. Si el reinicio falla después del borrado, la demo queda sin datos hasta la
+  corrida siguiente o una a mano: Agus activa en Railway el aviso por email de falla del servicio `reinicio`.
 - **Migraciones al desplegar:** `app` corre `prisma migrate deploy` como comando previo al despliegue
   (`railway.json`), para que un PR con una tabla nueva (por ejemplo, el contador de la IA) no arranque sobre el
-  esquema viejo hasta el reinicio. `prisma` y `tsx` hoy son `devDependencies`: el PR de la demo resuelve que estén
-  en el servicio `reinicio` o que corra código compilado.
+  esquema viejo hasta el reinicio. `prisma` y `tsx` son `devDependencies`: se instalan con
+  `NPM_CONFIG_INCLUDE=dev`.
 - **Portada:** con `VITE_DEMO_MODE=true`, el inicio de sesión muestra un aviso fijo: es una demo con datos
   ficticios, se reinicia todas las noches a las 3 (hora de Argentina) y lo que se cargue se borra.
 - **Correo apagado:** sin `TICKET_EMAIL_ENABLED` ni datos de SMTP; el ticket por email queda sin enviar.
@@ -169,34 +170,43 @@ confirmado que los dos proveedores estén en la lista de ARCA ni la alícuota de
   mes). Si no entra en los US$5, se baja el tope diario; el límite del workspace corta igual. Se cuentan en la base, se reinician con el
   reinicio nocturno, y al pasarlo la pantalla dice cuándo se puede volver a pedir. Va en el plan del paso 3.
 
-### Variables del servicio `app` (y de `reinicio`)
+### Variables de los servicios `app` y `reinicio`
 | Variable | Valor |
 |---|---|
 | `NODE_ENV` | `production` |
 | `HOST` | `0.0.0.0` |
 | `DATABASE_URL` | referencia a la del servicio `mysql` (`${{mysql.MYSQL_URL}}`) |
 | `PUBLIC_ORIGIN` | `https://<dominio que da Railway>` |
-| `WEB_DIST` | la carpeta de la web compilada (la fija el PR de la demo) |
+| `WEB_DIST` | `/app/apps/web/dist` (Railpack compila en `/app`; a verificar en el primer despliegue) |
+| `NPM_CONFIG_INCLUDE` | `dev`: con `NODE_ENV=production`, `npm ci` no instalaría `prisma`, `tsx`, TypeScript ni Vite, que hacen falta para compilar, migrar y reiniciar (a verificar en el primer despliegue) |
 | `SEND_HSTS` | `true` |
 | `TRUST_PROXY_HOPS` | `1` (nueva, en el PR de la demo) |
 | `DEMO_MODE` | `true` |
 | `DEMO_DATABASE_NAME` | `railway` (el nombre de la base de la plantilla) |
 | `VITE_DEMO_MODE` | `true` (la usa la compilación de la web) |
 | `DEMO_RAILWAY_PROJECT_ID` | el id del proyecto `indecia-demo` (se ve en Railway) |
-| `DEMO_LOGIN_*` y `DEMO_PASSWORD_*`, uno de cada uno por usuario de prueba | los elige Agus; contraseñas de 16 caracteres o más; van también en el texto de la entrega, nunca en el repo |
+| `DEMO_LOGIN_SUPERADMIN`, `DEMO_PASSWORD_SUPERADMIN`, `DEMO_LOGIN_ADMIN`, `DEMO_PASSWORD_ADMIN`, `DEMO_LOGIN_SELLER`, `DEMO_PASSWORD_SELLER` | los elige Agus; contraseñas de 16 caracteres o más; van también en el texto de la entrega, nunca en el repo |
 | `ANTHROPIC_API_KEY` | la clave del workspace `indecia-demo` (paso 3) |
 
 `PORT` y `RAILWAY_PROJECT_ID` las pone Railway. No van `TRUST_PROXY_LOOPBACK`, `TICKET_*` ni ninguna variable del
-local. **Son nuevas** (el código no las lee todavía): `TRUST_PROXY_HOPS`, `DEMO_MODE`, `DEMO_DATABASE_NAME`,
-`DEMO_RAILWAY_PROJECT_ID`, `VITE_DEMO_MODE`, `DEMO_LOGIN_*` y `DEMO_PASSWORD_*` (PR de la demo) y
-`ANTHROPIC_API_KEY` (paso 3).
+local. **Son nuevas:** `TRUST_PROXY_HOPS`, `DEMO_MODE`, `DEMO_DATABASE_NAME`, `DEMO_RAILWAY_PROJECT_ID`,
+`VITE_DEMO_MODE`, `DEMO_LOGIN_*` y `DEMO_PASSWORD_*` (PR de la demo) y `ANTHROPIC_API_KEY` (paso 3).
 
-### Para confirmar con Agus
-1. **Usuarios de prueba:** ¿se publica un Superadmin para los profesores, o solo Administrador y Vendedor? El
-   Superadmin puede crear usuarios y cambiar contraseñas; en la demo se restaura cada noche, pero durante el día
-   cualquiera con esa clave puede dejar afuera a los demás.
-2. **Cambio de contraseña:** propuesta: con `DEMO_MODE=true`, los usuarios de prueba no pueden cambiar su contraseña
-   (la API responde 403 con un mensaje), así nadie deja afuera a los profesores hasta la noche.
+**Por servicio (mínimo privilegio):** `DEMO_DATABASE_NAME`, `DEMO_RAILWAY_PROJECT_ID`, `DEMO_LOGIN_*` y
+`DEMO_PASSWORD_*` van **solo en `reinicio`**; `PUBLIC_ORIGIN`, `WEB_DIST`, `SEND_HSTS`, `TRUST_PROXY_HOPS`, `HOST`,
+`VITE_DEMO_MODE` y `ANTHROPIC_API_KEY` **solo en `app`**; `NODE_ENV`, `DATABASE_URL`, `DEMO_MODE` y
+`NPM_CONFIG_INCLUDE` en los dos. No se cargan como variables compartidas del proyecto.
+
+### Usuarios de prueba (Agus, 09/12)
+- **Se publica un Superadmin**, además de Administrador y Vendedor, para que los profesores vean usuarios,
+  anonimización, configuración y auditoría.
+- **Con `DEMO_MODE=true`, la API rechaza toda acción sobre cuentas de usuario, sea de quien sea:** crear,
+  desactivar, cambiar el rol o el usuario, reiniciar la contraseña, cerrar sesiones y cambiar la propia contraseña.
+  Responde 403 `DEMO_USERS_LOCKED` con "En la demo no se pueden modificar usuarios.", y la pantalla lo muestra. Los
+  GET siguen andando: la lista de usuarios se ve.
+- Lo demás se puede tocar, porque lo restaura el reinicio nocturno.
+- `seguridad` revisa que no quede ningún camino que deje afuera a otro usuario.
+- El servicio `reinicio` **no lleva `ANTHROPIC_API_KEY`**.
 
 ### Orden
 1. PR de la demo (código): `demo:reset` con su semilla y sus frenos, `TRUST_PROXY_HOPS`, el aviso de la portada y la
@@ -208,8 +218,8 @@ local. **Son nuevas** (el código no las lee todavía): `TRUST_PROXY_HOPS`, `DEM
 5. Paso 3 (función con IA) por otro PR; al mergearlo y sincronizarlo, Railway vuelve a desplegar.
 
 ### Al terminar la demo
-El **01/02/2027** Agus borra el proyecto de Railway y la clave de Anthropic (o el workspace), para que no se cobre
-otro mes. Si la nota todavía no está, se decide antes si se extiende.
+El **01/02/2027** Agus borra el proyecto de Railway y la clave de Anthropic (o el workspace) y **cancela la
+suscripción Hobby de Railway**, para que no se cobre otro mes. Si la nota todavía no está, se decide antes si se extiende.
 
 ### Lista para Agus (Railway y Anthropic, en orden)
 **Railway**
@@ -222,19 +232,44 @@ otro mes. Si la nota todavía no está, se decide antes si se extiende.
 5. Crear el proyecto `indecia-demo`, región US East.
 6. Agregar la base: *New › Database › MySQL*; renombrar el servicio a `mysql`.
 7. Agregar el servicio `app`: *New › GitHub Repo › indecia-app*, rama `main`. Cargar las variables de la tabla
-   (menos `PUBLIC_ORIGIN` y `ANTHROPIC_API_KEY`), con los usuarios y contraseñas elegidos por vos. Hasta el paso 8 el
+   (menos `PUBLIC_ORIGIN` y `ANTHROPIC_API_KEY`; `DEMO_RAILWAY_PROJECT_ID` es el id del proyecto, en *Settings*), con los usuarios y contraseñas elegidos por vos. Hasta el paso 8 el
    despliegue falla con "PUBLIC_ORIGIN required in production": es lo esperado.
 8. En *Settings › Networking* de `app`: *Generate Domain*. Copiar el dominio a `PUBLIC_ORIGIN`.
-9. Agregar el servicio `reinicio` desde el mismo repo, con las mismas variables de base y de la demo, el comando
-   `npm run demo:reset` y el cron `0 6 * * *`.
+9. Agregar el servicio `reinicio` desde el mismo repo, con sus variables (ver "Por servicio"), y en
+   *Settings › Config-as-code* poner la ruta `railway.reinicio.json` (trae el comando `npm run demo:reset`, el cron
+   `0 6 * * *` y sin reinicios automáticos). El servicio `app` usa `railway.json`, que Railway toma solo: compila,
+   corre las migraciones antes de cada despliegue y arranca la API con la web.
 10. Correr `reinicio` una vez a mano desde Railway, antes de probar `app`, y pasarme el dominio. Yo pruebo la demo en el
     navegador con los usuarios de prueba, sin entrar a tu cuenta de Railway.
 
-**Anthropic** (cuando el PR del paso 3 esté por mergearse)
-1. En console.anthropic.com: crear el workspace `indecia-demo`.
-2. En el workspace: **límite de gasto de US$5 por mes**.
-3. En *Billing*: comprar **US$5** de créditos y dejar **apagada la recarga automática**. Los créditos y la recarga
+**Anthropic** (cuando el PR del paso 3 esté por mergearse). Los créditos se compran en la organización personal de
+Agus, no en la de la cooperativa (Agus, 09/12).
+1. En console.anthropic.com: **verificar el nombre de la organización** (la personal) antes de comprar o crear nada.
+2. Crear el workspace `indecia-demo`.
+3. En el workspace: **límite de gasto de US$5 por mes**.
+4. En *Billing*: comprar **US$5** de créditos y dejar **apagada la recarga automática**. Los créditos y la recarga
    son de la organización, no del workspace: si la organización tiene otros usos, se comparten.
-4. Crear una clave dentro de `indecia-demo`, con el nombre `indecia-demo-railway`.
-5. Pegarla en Railway, en la variable `ANTHROPIC_API_KEY` de `app` (como variable sellada si Railway lo ofrece), sin
-   guardarla en otro lado.
+5. Crear una clave dentro de `indecia-demo`, con el nombre `indecia-demo-railway`.
+6. Pegarla en Railway, en la variable `ANTHROPIC_API_KEY` del servicio `app` (no en `reinicio`), como variable
+   sellada si Railway lo ofrece, sin guardarla en otro lado.
+
+### A verificar en el primer despliegue
+- que Railway instale las dependencias de desarrollo con `NPM_CONFIG_INCLUDE=dev` y que `WEB_DIST` sea la carpeta
+  correcta;
+- que `MYSQL_URL` de la plantilla no traiga parámetros (`?…`), porque `createDatabase` los rechaza, y que la conexión
+  por la red privada (`*.railway.internal`) ande: en `DEMO_MODE` se permite pedir la clave pública RSA solo en esa red;
+- que Railway agregue un solo salto en `X-Forwarded-For` (`request.ip` desde dos redes distintas) y que un pedido
+  con `X-Forwarded-For: 198.51.100.99` falso no quede auditado con esa IP. `TRUST_PROXY_HOPS` no se sube de 1 sin
+  comprobar que hay más proxies: con un salto de más, el cliente elige su IP;
+- que el comando previo al despliegue (`preDeployCommand`) corra las migraciones.
+
+Si algo de esto falla, se corrige con un PR chico y se vuelve a desplegar; ninguna de estas cosas toca datos reales.
+
+### Riesgos aceptados de la demo (a confirmar por Agus)
+- **Tope de intentos de ingreso:** con 20 intentos fallidos de un usuario en 15 minutos, desde cualquier IP, ese
+  usuario queda bloqueado 15 minutos, aun con la contraseña correcta (F3.8, decisión 6). Hace falta conocer el
+  usuario, que va solo en el texto de la entrega. Alternativa: en `DEMO_MODE`, quitar el tope por usuario y dejar los
+  de IP.
+- **Cierre de caja:** cierra las sesiones de la vendedora y de quien cierra (F3.8, decisión 1). En la demo, la
+  cuenta compartida desconecta a los demás profesores que estén como vendedora; pueden volver a entrar. Va en el
+  texto de la entrega.

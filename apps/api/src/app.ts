@@ -31,6 +31,10 @@ export interface AppOptions {
   webDist?: string;
   /** OPS-04b (D-136): detrás de Tailscale Serve, la IP del cliente sale de `X-Forwarded-For` solo si la conexión viene de 127.0.0.1. */
   trustLoopbackProxy?: boolean;
+  /** D-152: detrás del proxy de Railway, cantidad de saltos de `X-Forwarded-For` en los que se confía (excluyente con `trustLoopbackProxy`). */
+  trustProxyHops?: number;
+  /** D-152: demo pública; la API rechaza toda acción sobre cuentas de usuario. */
+  demo?: boolean;
   /** OPS-04b (D-136): `Strict-Transport-Security` en toda respuesta (solo producción, si Serve no lo agrega). */
   hsts?: boolean;
   /** OPS-04b: versión instalada (la escribe el script de instalación); se informa en `/health`. */
@@ -45,17 +49,22 @@ export function requestLogFields(request: { method?: string; routeOptions?: { ur
   return { method: request.method, route: request.routeOptions?.url ?? null };
 }
 
-export function buildApp({ checkDatabase, logger = false, auth, people, products, expiry, tasksDatabase, treasury, commerce, correctionDatabase, procurement, webDist, trustLoopbackProxy = false, hsts = false, version }: AppOptions) {
+export function buildApp({ checkDatabase, logger = false, auth, people, products, expiry, tasksDatabase, treasury, commerce, correctionDatabase, procurement, webDist, trustLoopbackProxy = false, trustProxyHops, demo = false, hsts = false, version }: AppOptions) {
   // OPS-04a: la lista cerrada de la web se arma antes de levantar; si falta la carpeta o index.html, no arranca.
   const webFiles = webDist ? loadWebDist(webDist) : null;
-  const app = Fastify({ trustProxy: trustLoopbackProxy ? '127.0.0.1' : false, rewriteUrl: request => webFiles ? rewriteForWeb(request.url ?? '/') : request.url ?? '/', bodyLimit: 4096, logger: logger ? { serializers: { req: requestLogFields }, redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] } : false });
+  if (trustProxyHops !== undefined && (!Number.isInteger(trustProxyHops) || trustProxyHops < 1 || trustProxyHops > 3 || trustLoopbackProxy)) throw new Error('Invalid trustProxyHops');
+  // D-152: se confía en los últimos `trustProxyHops` saltos (el par directo y los proxies anotados al final de
+  // `X-Forwarded-For`), sea cual sea su IP: la de Railway no es fija. Con función y no con número porque Fastify 5.12
+  // trata `trustProxy: <número>` como "no confiar en nada" (fail closed).
+  const trustProxy = trustProxyHops !== undefined ? (_address: string, hop: number) => hop < trustProxyHops : trustLoopbackProxy ? '127.0.0.1' : false;
+  const app = Fastify({ trustProxy, rewriteUrl: request => webFiles ? rewriteForWeb(request.url ?? '/') : request.url ?? '/', bodyLimit: 4096, logger: logger ? { serializers: { req: requestLogFields }, redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] } : false });
   // D-137: ninguna respuesta de la API se guarda en la caché del navegador (ni en el historial ni en el bfcache), así
   // una pantalla con costos no reaparece después de cerrar sesión en una PC compartida (RN-COM-04). La web tiene la suya.
   app.addHook('onRequest', async (request, reply) => { if (request.routeOptions.url !== WEB_ROUTE) reply.header('Cache-Control', 'no-store');
     // D-136: sin includeSubDomains ni preload (el dominio ts.net no es nuestro).
     if (hsts) reply.header('Strict-Transport-Security', 'max-age=31536000');
   });
-  const currentUser = auth ? registerAuth(app, auth) : undefined;
+  const currentUser = auth ? registerAuth(app, { ...auth, demo: demo || auth.demo === true }) : undefined;
   if (people) {
     if (!currentUser) throw new Error('People routes require authentication');
     registerPeople(app, { store: people, currentUser: request => currentUser(request) ?? undefined });
