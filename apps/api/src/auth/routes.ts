@@ -21,7 +21,17 @@ const argonOptions = { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, pa
 export const hashPassword = (value: string) => argon2.hash(value, argonOptions);
 export const verifyPassword = async (encoded: string, value: string) => { try { return await argon2.verify(encoded, value); } catch { return false; } };
 /** `now` es el reloj (inyectable en los tests, así no se esperan minutos reales). */
-export interface AuthOptions { store: AuthStore; publicOrigin: string; secureCookies: boolean; now?: () => Date; }
+/** `demo` (D-152): en la demo pública se rechaza toda acción sobre cuentas de usuario (ver `demoLocked`). */
+export interface AuthOptions { store: AuthStore; publicOrigin: string; secureCookies: boolean; now?: () => Date; demo?: boolean; }
+/**
+ * D-152: rutas que modifican cuentas y que la demo rechaza, sea quien sea (método + plantilla de ruta). Además, por
+ * seguridad, toda ruta de `/admin/users` que no sea GET/HEAD queda bloqueada, así una ruta nueva de usuarios no se escapa.
+ */
+const DEMO_LOCKED_ROUTES = new Set(['POST /auth/password', 'POST /admin/users', 'PATCH /admin/users/:id', 'POST /admin/users/:id/sessions/revoke', 'POST /admin/users/:id/password-reset']);
+export function demoLocked(method: string, path: string): boolean {
+  return DEMO_LOCKED_ROUTES.has(`${method} ${path}`) || (path.startsWith('/admin/users') && !['GET', 'HEAD'].includes(method));
+}
+export const DEMO_USERS_LOCKED = { code: 'DEMO_USERS_LOCKED', message: 'En la demo no se pueden modificar usuarios.' } as const;
 export function userDto(user: AuthUser) { return { id: String(user.id), login: user.login, role: user.role.code, active: user.active, mustChangePassword: user.mustChangePassword }; }
 function sessionInput(userId: bigint, now: Date): { token: string; input: SessionInput } {
   const token = randomBytes(32).toString('hex');
@@ -117,6 +127,9 @@ export function registerAuth(app: FastifyInstance, options: AuthOptions) {
     const granted = permissionsByRole[session.user.role.code as keyof typeof permissionsByRole];
     if (permission && !(typeof permission === 'string' ? [permission] : permission).some(item => granted.includes(item))) return forbid(request, reply, 'PERMISSION_REQUIRED', { message: 'No tenés permiso para realizar esta operación.' });
     if (!passwordPaths.has(path) && !permission) return forbid(request, reply, 'OPERATION_NOT_ENABLED', { message: 'Operación no habilitada.' });
+    // D-152: al final, así un 401/403 previo (sesión, origen, CSRF, permiso) no cambia. Ojo: un usuario con
+    // `mustChangePassword` quedaría trabado en la demo (no puede cambiarla); la semilla los crea con `false`.
+    if (options.demo && demoLocked(request.method, path)) return forbid(request, reply, 'DEMO_USERS_LOCKED', { ...DEMO_USERS_LOCKED });
   });
   // F3.8 (CP-SEG-02, B2): todo 403 queda en AccessEvent, también los del dominio (DomainError dentro de runOperation).
   // onSend solo toma el `code` del cuerpo; onResponse escribe después de enviar, fuera de toda transacción (un rollback

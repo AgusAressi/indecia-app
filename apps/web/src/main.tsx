@@ -2,8 +2,9 @@ import { StrictMode, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ApiError, errorMessage, request, type Role, type Session } from './api';
 import { sessionEndedMessage } from './features/session/sessionEnd';
+import { demoNotice } from './features/session/demo';
 import { IDLE_CHECK_MS, idleExpired, lastApiActivity } from './features/session/idle';
-import { canOpenUsers, usersMode, usersNavLabel } from './features/users/users';
+import { canOpenUsers, userActionError, usersMode, usersNavLabel } from './features/users/users';
 import './ui/theme.css';
 import { UserManagement } from './UserManagement';
 import { People } from './People';
@@ -24,7 +25,7 @@ import { StockControl } from './StockControl';
 import { WriteOffReport } from './WriteOffReport';
 import { ADJUST_PERMISSION, canAdjustStock } from './features/stock/stock';
 import { BadgePercent, CalendarClock, ChartColumn, ClipboardCheck, PackageMinus, HandCoins, House, Landmark, ListChecks, LogOut, Package, PackagePlus, Receipt, Settings, ShieldCheck, ShoppingCart, Truck, Users, Wallet, LockKeyhole, type LucideIcon } from 'lucide-react';
-import { Button, Card, ModuleHeader, Sidebar, type SidebarItem, type SidebarSection } from './ui';
+import { Alert, Button, Card, ModuleHeader, Sidebar, type SidebarItem, type SidebarSection } from './ui';
 import { homeDateText } from './features/home/home';
 import './app-nav.css';
 import './modules.css';
@@ -169,6 +170,7 @@ function App() {
 function Login({ notice, onSuccess }: { notice: string; onSuccess: (session: Session) => void }) {
   const [login, setLogin] = useState(''); const [password, setPassword] = useState('');
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const demo = demoNotice(import.meta.env);
   async function submit(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError('');
     const submittedPassword = password; setPassword('');
@@ -176,7 +178,7 @@ function Login({ notice, onSuccess }: { notice: string; onSuccess: (session: Ses
     catch (failure) { setError(errorMessage(failure, true)); }
     finally { setBusy(false); }
   }
-  return <main className="auth-card"><p className="eyebrow">Bienvenido</p><h1>Ingresá a tu cuenta</h1><p className="form-description">Tu usuario es personal. Usá las credenciales que te entregó el administrador.</p>{notice && <p className="message" role="status">{notice}</p>}<form onSubmit={event => void submit(event)} aria-busy={busy}><fieldset disabled={busy}><label htmlFor="login">Usuario</label><input id="login" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required minLength={3} maxLength={64} pattern="[a-zA-Z0-9._@+\-]+" title="Entre 3 y 64 letras, números o . _ @ + -" value={login} onChange={event => setLogin(event.target.value)} /><label htmlFor="password">Contraseña</label><input id="password" name="password" type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={event => setPassword(event.target.value)} />{error && <p className="error-message" role="alert">{error}</p>}<button className="primary-button full-width" type="submit">{busy ? 'Ingresando…' : 'Ingresar'}</button></fieldset></form><p className="form-footnote">Si no tenés acceso, pedile ayuda al superadministrador.</p></main>;
+  return <main className="auth-card">{demo && <Alert note>{demo}</Alert>}<p className="eyebrow">Bienvenido</p><h1>Ingresá a tu cuenta</h1><p className="form-description">Tu usuario es personal. Usá las credenciales que te entregó el administrador.</p>{notice && <p className="message" role="status">{notice}</p>}<form onSubmit={event => void submit(event)} aria-busy={busy}><fieldset disabled={busy}><label htmlFor="login">Usuario</label><input id="login" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required minLength={3} maxLength={64} pattern="[a-zA-Z0-9._@+\-]+" title="Entre 3 y 64 letras, números o . _ @ + -" value={login} onChange={event => setLogin(event.target.value)} /><label htmlFor="password">Contraseña</label><input id="password" name="password" type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={event => setPassword(event.target.value)} />{error && <p className="error-message" role="alert">{error}</p>}<button className="primary-button full-width" type="submit">{busy ? 'Ingresando…' : 'Ingresar'}</button></fieldset></form><p className="form-footnote">Si no tenés acceso, pedile ayuda al superadministrador.</p></main>;
 }
 
 function PasswordForm({ session, required, onSuccess, onExpired, onCancel }: { session: Session; required: boolean; onSuccess: (session: Session) => void; onExpired: (error: unknown) => void; onCancel: () => void }) {
@@ -187,7 +189,7 @@ function PasswordForm({ session, required, onSuccess, onExpired, onCancel }: { s
     if (next === current) { setError('Elegí una contraseña distinta de la actual.'); return; }
     setBusy(true); const body = { currentPassword: current, newPassword: next }; setCurrent(''); setNext(''); setConfirmation('');
     try { onSuccess(await request<Session>('/auth/password', { method: 'POST', csrfToken: session.csrfToken, body })); }
-    catch (failure) { onExpired(failure); setError(errorMessage(failure)); }
+    catch (failure) { onExpired(failure); setError(userActionError(failure instanceof ApiError ? failure.code : undefined, errorMessage(failure))); }
     finally { setBusy(false); }
   }
   return <section className="form-panel narrow-panel"><p className="eyebrow">Cuidá tu acceso</p><h1>{required ? 'Elegí tu contraseña personal' : 'Cambiar contraseña'}</h1><p className="form-description">{required ? 'Antes de continuar, reemplazá la contraseña inicial.' : 'Las otras sesiones abiertas se cerrarán al guardar.'} Usá entre 12 y 128 caracteres.</p><form onSubmit={event => void submit(event)} aria-busy={busy}><fieldset disabled={busy}><label htmlFor="current-password">Contraseña actual</label><input id="current-password" type="password" autoComplete="current-password" required maxLength={128} value={current} onChange={event => setCurrent(event.target.value)} /><label htmlFor="new-password">Nueva contraseña</label><input id="new-password" type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={next} onChange={event => setNext(event.target.value)} /><label htmlFor="confirm-password">Repetir nueva contraseña</label><input id="confirm-password" type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={confirmation} onChange={event => setConfirmation(event.target.value)} />{error && <p className="error-message" role="alert">{error}</p>}<div className="form-actions"><button type="submit" className="primary-button">{busy ? 'Guardando…' : 'Guardar contraseña'}</button>{!required && <button type="button" className="secondary-button" onClick={onCancel}>Cancelar</button>}</div></fieldset></form></section>;

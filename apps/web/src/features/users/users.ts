@@ -62,6 +62,8 @@ const USER_ACTION_MESSAGES: Record<string, string> = {
   TARGET_NOT_SELLER: 'Solo podés reiniciar la contraseña de una vendedora.',
   ACCOUNT_NOT_ALLOWED: 'Tu cuenta ya no puede hacer esta acción. Volvé a ingresar o pedíselo a Superadmin.',
   TEMPORARY_PASSWORD_PENDING: 'Tiene una contraseña temporal pendiente: reiniciala vos antes de cambiarle el rol.',
+  // D-152: en la demo pública la API bloquea con 403 todo cambio de usuarios y de la propia contraseña.
+  DEMO_USERS_LOCKED: 'En la demo no se pueden modificar usuarios.',
 };
 export function userActionError(code: string | undefined, fallback: string): string {
   return (code && USER_ACTION_MESSAGES[code]) || fallback;
