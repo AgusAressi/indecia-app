@@ -21,7 +21,8 @@ from reglas import (CAPTURAS, CUIT, DB_URL, DNI_CTX, FICTICIO, LOGUISOFT_ANY_ARS
 
 base = sys.argv[1]
 def git(*args):
-    return subprocess.run(['git', *args], capture_output=True, check=True).stdout.decode('utf-8', errors='replace')
+    # quotePath=false: una ruta con tildes sale tal cual y no entre comillas (si no, se saltearía el archivo).
+    return subprocess.run(['git', '-c', 'core.quotePath=false', *args], capture_output=True, check=True).stdout.decode('utf-8', errors='replace')
 
 findings = []  # (tipo, valor enmascarado, archivo, línea)
 def add(kind, value, path, line=None):
@@ -56,22 +57,26 @@ def check_line(path, n, line):
 
 rango = f'{base}...HEAD'
 # Archivos agregados o modificados (sin borrados); los binarios salen en numstat con '-'.
-for row in git('diff', '--numstat', '--diff-filter=AMR', rango).splitlines():
+for row in git('diff', '--numstat', '--no-renames', '--diff-filter=AM', rango).splitlines():
     added, _deleted, path = row.split('\t', 2)
     if CAPTURAS.search(path):
         add('captura', path, path)
     if added == '-':
         add('binario_nuevo', path, path)
 
-path, n = None, 0
-for line in git('diff', '--unified=0', '--no-color', '--no-ext-diff', '--diff-filter=AMR', rango).splitlines():
-    if line.startswith('+++ '):
-        path = line[6:] if line.startswith('+++ b/') else None
+path, n, left = None, 0, 0
+for line in git('diff', '--unified=0', '--no-color', '--no-ext-diff', '--no-renames', '--diff-filter=AM', rango).splitlines():
+    if left > 0 and line.startswith('+'):
+        if path:
+            check_line(path, n, line[1:])
+        n += 1; left -= 1
+    elif line.startswith('+++ '):
+        if line.startswith('+++ "'):
+            sys.exit(f'FRENAR: ruta con comillas en el diff, no se puede revisar: {line[4:]}')
+        path = line[6:].rstrip('	') if line.startswith('+++ b/') else None
     elif line.startswith('@@'):
-        n = int(re.match(r'@@ -\S+ \+(\d+)', line).group(1))
-    elif path and line.startswith('+'):
-        check_line(path, n, line[1:])
-        n += 1
+        m = re.match(r'@@ -\S+ \+(\d+)(?:,(\d+))?', line)
+        n, left = int(m.group(1)), int(m.group(2) or 1)
 
 for rec in filter(None, git('log', '--format=%h%x1f%B%x1e', f'{base}..HEAD').split('\x1e')):
     h, body = rec.strip().split('\x1f', 1) if '\x1f' in rec else (rec.strip(), '')

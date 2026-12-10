@@ -33,7 +33,7 @@ RULES = {
     'secreto:age': re.compile(r'AGE-SECRET-KEY-1[0-9A-Z]{58}'),
     'secreto:tailscale': re.compile(r'\btskey-[A-Za-z0-9-]{10,}'),
     'secreto:token_oauth': re.compile(r'"(access|refresh)_token"\s*:\s*"[^"<]{8,}'),
-    'secreto:mysql_identified': re.compile(r"(?i)IDENTIFIED BY '[^<'][^']*'"),
+    'secreto:mysql_identified': re.compile(r"(?i)IDENTIFIED[ ]BY '[^<'][^']*'"),
     'secreto:mercadopago': re.compile(r'\b(APP_USR|TEST)-\d{6,}-[0-9a-f-]{10,}'),
     'infra:tailnet': re.compile(r'\b(?!servidor\.tail1234\b)[a-z0-9-]+\.(?!tailnet\b)[a-z0-9-]+\.ts\.net\b'),
     'ruta_de_usuario': re.compile(r'([A-Za-z]:[\\/]Users[\\/]|/c/Users/|/Users/)(?![<$%])[A-Za-z0-9._-]{2,}'),
@@ -64,8 +64,8 @@ NOMBRES = ('Agustín Agustin Alejandro Alejandra Ana Andrea Andrés Ariel Beatri
            'Ramiro Raúl Ricardo Roberto Rocío Rodrigo Romina Rosa Ruben Santiago Sebastián Silvia Sofía Susana Tomás '
            'Valentina Valeria Verónica Victoria Walter Ximena').split()
 NAME = re.compile(r'\b(' + '|'.join(NOMBRES) + r')\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,}(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,})?)\b')
-# Rutas con datos ficticios a propósito: tests, scripts, semillas (también la de la demo, D-152) y muestras.
-FICTICIO = re.compile(r'^(apps/[^/]+/test/|scripts/|apps/api/prisma/seed|apps/api/src/demo/|docs/changes/[^ ]*muestra)')
+# Rutas con datos ficticios a propósito: tests, scripts, semillas (también `demo/seed.ts`, D-152) y muestras.
+FICTICIO = re.compile(r'^(apps/[^/]+/test/|scripts/|apps/api/prisma/seed|apps/api/src/demo/seed\.ts$|docs/changes/[^ ]*muestra)')
 STOP = {'Pérez', 'Gómez', 'García', 'González', 'Rodríguez', 'López', 'Fernández', 'Martínez', 'Ejemplo', 'Prueba', 'Test'}
 
 # Tipos que nunca se aprueban (o, los `secreto:`, solo con el control aprobado por Agus): `sincronizar.sh` frena.

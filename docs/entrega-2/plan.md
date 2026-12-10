@@ -80,7 +80,8 @@ contraseña y dos contraseñas ficticias. Para que un hallazgo se corrija en la 
   reemplazados, montos y dirección) y la comparación con el control aprobado por id.
 - **Lo que ya entró al historial** se saca con `reemplazos/indice.json` y `reemplazo_blob`: una sola versión de un
   archivo se reemplaza por la versión corregida que ya está en el privado. Solo para versiones posteriores a lo
-  publicado: se comprueba antes que el archivo no existía con ese valor en lo publicado, y la continuidad de
+  publicado: antes, a mano, se comprueba que el archivo no existía con ese valor en lo publicado
+  (`git log <commit privado de lo publicado> -- <archivo>` vacío o sin el valor), y la continuidad de
   `sincronizar.sh` garantiza que lo publicado no cambia de hash. Así se sacaron los 6 del #88 (`8d27580`).
 - Para verificar un PR así antes del merge, `ORIGEN_RAMA=<rama> sincronizar.sh <carpeta>` (sin `--subir`, que lo
   rechaza) reescribe esa rama y corre el control completo.
