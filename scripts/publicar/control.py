@@ -20,62 +20,18 @@ KEY = open(key_path, 'rb').read().strip()
 def hid(v):
     return hmac.new(KEY, v.strip().encode('utf-8'), hashlib.sha256).hexdigest()[:16]
 
+from reglas import (CUIT, DB_URL, DNI_CTX, FICTICIO, LOGUISOFT_ANY_ARS, LOGUISOFT_ARS, MAIL, NAME, OK_DB_PASS,
+                    OK_MAIL, PHONE, RULES, STOP, cuit_ok, mask)
+
 def git(*args, data=None):
     return subprocess.run(['git', '-C', repo, *args], input=data, capture_output=True, check=True).stdout
-
-GENERIC_DOMAINS = re.compile(r'^(gmail|hotmail|outlook|yahoo|live|icloud)\.[a-z.]+$|^(example|ejemplo|correo)\.|\.(test|invalid|example)$|(^|\.)(anthropic|openai)\.com$|noreply\.github\.com$', re.I)
-
-def mask(v):
-    v = v.strip()
-    if re.fullmatch(r'[\d.,\s$]+', v):
-        return '***'
-    if '@' in v:
-        local, dom = v.split('@', 1)
-        # Un dominio propio puede identificar a alguien: se enmascara salvo que sea genérico.
-        dom = dom if GENERIC_DOMAINS.search(dom) else f'{dom[:1]}***.{dom.rsplit(".", 1)[-1]}'
-        return f'{local[:1]}***@{dom}'
-    return f'{v[:2]}***{v[-1:]}' if len(v) > 4 else '***'
-
-OK_MAIL = re.compile(r'(@|\.)(example\.(com|org|net|test|invalid)|[a-z0-9-]+\.(test|invalid|example|localhost)|users\.noreply\.github\.com)$|^noreply@github\.com$', re.I)
-OK_DB_PASS = {'ci-only-password', 'ci-only-root-password', 'password', 'contraseña', 'pass', 'secret', 'CAMBIAR', 'cambiar', 'xxxx', 'usuario', 'clave', 'PASSWORD', '***'}
-
-RULES = {
-    'secreto:clave_aws': re.compile(r'AKIA[0-9A-Z]{16}'),
-    'secreto:token_github': re.compile(r'\b(ghp|gho|ghu|ghs)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}'),
-    'secreto:clave_api_sk': re.compile(r'\bsk-(ant-)?[A-Za-z0-9_-]{20,}'),
-    'secreto:slack': re.compile(r'xox[abpr]-[A-Za-z0-9-]{10,}'),
-    'secreto:llave_privada': re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----'),
-    'secreto:jwt': re.compile(r'\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}'),
-    'secreto:google_api': re.compile(r'AIza[0-9A-Za-z_-]{35}'),
-    'secreto:age': re.compile(r'AGE-SECRET-KEY-1[0-9A-Z]{58}'),
-    'secreto:tailscale': re.compile(r'\btskey-[A-Za-z0-9-]{10,}'),
-    'secreto:token_oauth': re.compile(r'"(access|refresh)_token"\s*:\s*"[^"<]{8,}'),
-    'secreto:mysql_identified': re.compile(r"(?i)IDENTIFIED BY '[^<'][^']*'"),
-    'secreto:mercadopago': re.compile(r'\b(APP_USR|TEST)-\d{6,}-[0-9a-f-]{10,}'),
-    'infra:tailnet': re.compile(r'\b(?!servidor\.tail1234\b)[a-z0-9-]+\.(?!tailnet\b)[a-z0-9-]+\.ts\.net\b'),
-    'ruta_de_usuario': re.compile(r'([A-Za-z]:[\\/]Users[\\/]|/c/Users/|/Users/)(?![<$%])[A-Za-z0-9._-]{2,}'),
-    'secreto:asignacion': re.compile(r'(?i)\b(password|passwd|secret|token|api[_-]?key|client[_-]?secret)\b["\']?\s*[:=]\s*["\']([^"\'\s]{12,})["\']'),
-}
-DB_URL = re.compile(r'(mysql|postgres(?:ql)?)://([^:/\s@]+):([^@\s]+)@')
-MAIL = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
-CUIT = re.compile(r'\b(20|23|24|27|30|33|34)-?(\d{8})-?(\d)\b')
-DNI_CTX = re.compile(r'(?i)\b(dni|documento)\b[^\n]{0,25}?\b(\d{1,2}\.?\d{3}\.?\d{3})\b')
-PHONE = re.compile(r'(?<![\d.])(?:\+?54\s?9?\s?)?\(?0?(?:3562|351|11|341|3564|3572)\)?[\s-]?(?:15[\s-]?)?\d{2,4}[\s-]?\d{4}(?![\d.])')
-
-def cuit_ok(s):
-    d = re.sub(r'\D', '', s)
-    if len(d) != 11: return False
-    w = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2]
-    r = 11 - sum(int(a) * b for a, b in zip(d, w)) % 11
-    r = 0 if r == 11 else 9 if r == 10 else r
-    return r == int(d[10])
 
 tokens = [t for t in mapa['tokens']] + mapa['author_emails'] + [real for real, _ in mapa['address']]
 # Nombres reemplazados (D-150, 04/12): no pueden quedar como palabra suelta en ningún archivo ni mensaje.
 LETTER = 'A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9_'
 NAMES_GONE = re.compile(rf"(?<![{LETTER}])({'|'.join(re.escape(n) for n in mapa['nombres'])})(?![{LETTER}])")
-LOGUISOFT_ARS = re.compile(r'(?i)(?=.*loguisoft)(?:.*ARS ?\d[\d.,]* ?(?:y|a|al|–|-) ?(?:ARS ?)?\d|.*dólar esté por debajo de ARS ?\d)')
 findings = defaultdict(lambda: {'valor': '', 'n': 0, 'ej': []})
+names = defaultdict(lambda: {'n': 0, 'en_ficticios': False, 'ej': []})
 def add(kind, value, where):
     f = findings[(kind, hid(value))]
     f['valor'] = mask(value)
@@ -92,18 +48,6 @@ for c in git('rev-list', '--reverse', 'main').decode().split():
         if sha not in first:
             first[sha] = (c[:8], path)
 
-NOMBRES = ('Agustín Agustin Alejandro Alejandra Ana Andrea Andrés Ariel Beatriz Bruno Carla Carlos Carolina Claudia '
-           'Cristian Daniel Daniela Diego Eduardo Elena Emilia Esteban Eugenia Facundo Federico Fernanda Fernando '
-           'Florencia Franco Gabriel Gabriela Graciela Guillermo Gustavo Héctor Hugo Ignacio Javier Jorge José Josefina '
-           'Juan Julia Julián Laura Leandro Lorena Lucas Lucía Luis Luciana Marcela Marcelo María Mariana Mario Marta '
-           'Martín la dueña Matías Mauricio Micaela Miguel Mónica Natalia Nicolás Norma Pablo Patricia Paula Pedro '
-           'Ramiro Raúl Ricardo Roberto Rocío Rodrigo Romina Rosa Ruben Santiago Sebastián Silvia Sofía Susana Tomás '
-           'Valentina Valeria Verónica Victoria Walter Ximena').split()
-NAME = re.compile(r'\b(' + '|'.join(NOMBRES) + r')\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,}(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,})?)\b')
-FICTICIO = re.compile(r'^(apps/[^/]+/test/|scripts/|apps/api/prisma/seed|docs/changes/[^ ]*muestra)')
-STOP = {'Pérez', 'Gómez', 'García', 'González', 'Rodríguez', 'López', 'Fernández', 'Martínez', 'Ejemplo', 'Prueba', 'Test'}
-names = defaultdict(lambda: {'n': 0, 'en_ficticios': False, 'ej': []})
-
 # Los reemplazos de archivo completo se aplicaron (el blob original no está) y no queda ninguna captura.
 overrides = json.load(open(os.path.join(HERE, 'reemplazos', 'indice.json'), encoding='utf-8'))
 for path, rule in overrides.items():
@@ -112,7 +56,6 @@ for path, rule in overrides.items():
 for sha, (c, path) in first.items():
     if re.search(r'(^|/)capturas[^/]*/', path):
         add('captura', path, f'{c} {path}')
-LOGUISOFT_ANY_ARS = re.compile(r'ARS ?\d[\d.,]*')
 MONTOS = [re.compile(r'(?<![\d.,])' + re.escape(v) + r'(?![\d]|[.,]\d)')
           for v in [v for v, _ in mapa['montos']] + mapa['montos_control']]
 

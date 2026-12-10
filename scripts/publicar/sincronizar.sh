@@ -8,6 +8,8 @@ W="$(mkdir -p "$1" && cd "$1" && pwd)"; SUBIR="${2:-}"; HERE="$(cd "$(dirname "$
 PUBLICO_URL='https://github.com/AgusAressi/indecia-app.git'
 APROBADO="$HERE/../../docs/entrega-2/control-aprobado.json"
 [ -f "$APROBADO" ] || { echo 'FRENAR: falta docs/entrega-2/control-aprobado.json (el control aprobado por Agus).'; exit 1; }
+# Una rama que no es main (ORIGEN_RAMA, para verificar un PR) nunca se sube.
+if [ -n "$SUBIR" ] && [ "${ORIGEN_RAMA:-main}" != main ]; then echo 'FRENAR: --subir solo con main (sin ORIGEN_RAMA).'; exit 1; fi
 
 # Al terminar, pase lo que pase, se borran el mapa (valores reales) y el clon privado.
 trap 'rm -rf "$W/mapa.json" "$W/privado"' EXIT
@@ -31,15 +33,14 @@ fi
 
 # 2. Control: ningún hallazgo que no esté en el control aprobado.
 python "$HERE/control.py" "$W/publico" "$W/mapa.json" "$W/control.json"
-python - "$APROBADO" "$W/control.json" <<'EOF'
+python - "$APROBADO" "$W/control.json" "$HERE" <<'EOF'
 import json, sys
 ok = json.load(open(sys.argv[1], encoding='utf-8'))
 now = json.load(open(sys.argv[2], encoding='utf-8'))
 key = lambda h: (h['tipo'], h['id'])
 # Tipos que nunca se aprueban: si aparecen, frena aunque estén en el control aprobado por error.
-PROHIBIDOS = ('dato_quitado', 'dato_en_mensaje', 'nombre_reemplazado', 'nombre_en_mensaje', 'costo_loguisoft',
-              'ars_loguisoft_en_mensaje', 'secreto:', 'ruta_de_usuario', 'reemplazo_no_aplicado', 'captura',
-              'infra:tailnet', 'cuit_valido', 'ars_en_linea_loguisoft')
+sys.path.insert(0, sys.argv[3])
+from reglas import PROHIBIDOS  # la misma lista que usa control_pr.py en el CI
 malos = sorted({(h['tipo'], h['valor']) for h in now['hallazgos'] if h['tipo'].startswith(PROHIBIDOS)
                 and not (h['tipo'].startswith('secreto:') and key(h) in {key(x) for x in ok['hallazgos']})})
 if malos:

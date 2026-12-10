@@ -68,6 +68,23 @@ script lo controla. Hace esto, y cualquier paso que falle corta con `FRENAR` y n
    "Lo que sigue" en el informe.
 5. **Al terminar**, se borran el clon privado y `mapa.json`, que tiene los valores reales.
 
+**Control en cada PR del privado (Agus, 10/12).** El 09/12 la sincronización frenó por 6 falsos positivos del PR de la
+demo (#88) que ya estaban mergeados: hosts de Tailscale inventados en tests, nombres de variables con forma de
+contraseña y dos contraseñas ficticias. Para que un hallazgo se corrija en la rama y no en el historial:
+- **CI:** el job `control-publicacion` corre `scripts/publicar/control_pr.py` sobre lo que agrega cada PR (líneas
+  nuevas, binarios nuevos y mensajes de commit) con las reglas que no usan valores reales (`reglas.py`, compartidas
+  con `control.py`). Un tipo de los que nunca se aprueban, o un `secreto:`, hace fallar el CI; los demás tipos salen
+  como aviso, porque la sincronización va a frenar hasta que Agus los apruebe. Los valores ficticios que ya están
+  aprobados se listan en `reglas.py` (`FICTICIOS_APROBADOS`), porque el CI no tiene la clave del control.
+- **Solo en la sincronización:** las reglas que necesitan los valores reales (`mapa.json`: datos quitados, nombres
+  reemplazados, montos y dirección) y la comparación con el control aprobado por id.
+- **Lo que ya entró al historial** se saca con `reemplazos/indice.json` y `reemplazo_blob`: una sola versión de un
+  archivo se reemplaza por la versión corregida que ya está en el privado. Solo para versiones posteriores a lo
+  publicado: se comprueba antes que el archivo no existía con ese valor en lo publicado, y la continuidad de
+  `sincronizar.sh` garantiza que lo publicado no cambia de hash. Así se sacaron los 6 del #88 (`8d27580`).
+- Para verificar un PR así antes del merge, `ORIGEN_RAMA=<rama> sincronizar.sh <carpeta>` (sin `--subir`, que lo
+  rechaza) reescribe esa rama y corre el control completo.
+
 **En el repo público:** una regla (ruleset) sobre `main` que bloquee el force push y el borrado, para que no dependa
 solo del script. GitHub no permite rulesets en un repo privado con el plan gratuito, así que se crea inmediatamente
 después de hacerlo público, en la misma corrida (Agus, 04/12).
