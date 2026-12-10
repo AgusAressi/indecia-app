@@ -6,5 +6,25 @@
  "docs/12-criterios-aceptacion.md": {
   "original": "c2b4f4473162b65d9b6b21a87fe369cad1931ff5",
   "reemplazo": "docs-12.md"
+ },
+ "apps/api/src/demo/guards.ts": {
+  "original": "3bec3e60626dbb8b8420463cf558f0a291ae93b0",
+  "reemplazo_blob": "96bd7d963ee9bd70589cf021b18137ef9f75a09b",
+  "nota": "D-150 (Agus, 10/12): falso positivo del control en 8d27580 (PR #88); se reemplaza por la versión corregida (PR del control en el CI)"
+ },
+ "apps/api/test/demo-guards.test.ts": {
+  "original": "95accee4c68329f5be8795c784d2f5370874e30f",
+  "reemplazo_blob": "68e06c5b4e048869ad9584afa206611e2cfada9a",
+  "nota": "D-150 (Agus, 10/12): falso positivo del control en 8d27580 (PR #88); se reemplaza por la versión corregida (PR del control en el CI)"
+ },
+ "apps/api/test/database-key.test.ts": {
+  "original": "fee5b4a19ebf1ec1e43c59296567aaa7f60cbf8a",
+  "reemplazo_blob": "13101741bba17db9a4e4f020488e186c209689f0",
+  "nota": "D-150 (Agus, 10/12): falso positivo del control en 8d27580 (PR #88); se reemplaza por la versión corregida (PR del control en el CI)"
+ },
+ "apps/api/test/demo-lock.test.ts": {
+  "original": "a36c9a17d184fb4a90ca32acf5efe83b4158cedf",
+  "reemplazo_blob": "7361403f85ed149c6b1da6dca97f087fac85f8b9",
+  "nota": "D-150 (Agus, 10/12): falso positivo del control en 8d27580 (PR #88); se reemplaza por la versión corregida (PR del control en el CI)"
  }
 }

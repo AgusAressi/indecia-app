@@ -2,6 +2,8 @@
 # Reescritura completa de `main` del repo privado para el repo público indecia-app (D-150).
 # Uso: reescribir.sh <carpeta_de_trabajo>
 # Clona `main` desde GitHub, arma el mapa y reescribe. Siempre desde cero: la misma `main` da los mismos hashes.
+# ORIGEN_RAMA=<rama> reescribe esa rama del privado en lugar de `main`, solo para verificar un PR antes del merge
+# (D-150, Agus 10/12); `sincronizar.sh --subir` no la acepta.
 set -euo pipefail
 W="$(mkdir -p "$1" && cd "$1" && pwd)"; HERE="$(cd "$(dirname "$0")" && pwd)"
 # La carpeta de trabajo va a tener el clon privado y mapa.json (con los valores reales): nunca dentro de un repo
@@ -16,7 +18,9 @@ rm -rf "$W/privado" "$W/publico" "$W/cache"
 mkdir -p "$W/cache"
 # Nombres a reemplazar: archivo local fuera del repo (D-150). Sin él, preparar_mapa.py frena.
 export NOMBRES_JSON="${NOMBRES_JSON:-$HOME/.indecia-publicar/nombres.json}"
-git clone -q --single-branch -b main --no-tags https://github.com/AgusAressi/Indecia.git "$W/privado"
+ORIGEN_RAMA="${ORIGEN_RAMA:-main}"
+git clone -q --single-branch -b "$ORIGEN_RAMA" --no-tags https://github.com/AgusAressi/Indecia.git "$W/privado"
+[ "$ORIGEN_RAMA" = main ] || git -C "$W/privado" branch -q -m "$ORIGEN_RAMA" main
 python "$HERE/preparar_mapa.py" "$W/privado" "$W/mapa.json"
 git clone -q --no-local --single-branch -b main --no-tags "$W/privado" "$W/publico"
 cd "$W/publico"

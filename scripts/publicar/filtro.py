@@ -2,8 +2,13 @@
 
 Qué hace, en este orden, con cada archivo afectado:
 1. Saca toda carpeta `capturas*` (las capturas viejas podían tener datos reales).
-2. Reemplazos de archivo completo (`reemplazos/indice.json`): docs con importes que pasan a ficticios. Si el archivo
-   tiene una versión que no es la original conocida, FRENA (hay que hacer un reemplazo nuevo y aprobarlo).
+2. Reemplazos de archivo completo (`reemplazos/indice.json`), de dos clases:
+   - `reemplazo` (archivo en `reemplazos/`): docs con importes que pasan a ficticios. Si el archivo tiene una versión
+     que no es la original conocida, FRENA (hay que hacer un reemplazo nuevo y aprobarlo).
+   - `reemplazo_blob` (D-150, Agus 10/12): una sola versión (`original`) se cambia por otra versión del mismo archivo
+     que ya está en el repo privado (la corregida en una rama). Las demás versiones siguen el camino normal. Sirve para
+     sacar del historial un falso positivo del control que ya se mergeó, sin tocar lo publicado: solo se usa para
+     versiones que aparecen después de lo publicado (lo controla la continuidad de `sincronizar.sh`).
 3. En los archivos que corrigió 65e0c2e: cada línea vieja por la nueva de ese commit y, después, cada token viejo
    que quede por su par de la misma línea.
 4. Rutas de usuario de la PC de desarrollo -> `<usuario>`.
@@ -86,7 +91,14 @@ def new_blob(path, sha):
     cache = os.path.join(CACHE, sha + '-' + path.replace('/', '~'))
     if os.path.exists(cache):
         return open(cache).read()
-    if path in overrides:
+    if path in overrides and 'reemplazo_blob' in overrides[path]:
+        rule = overrides[path]
+        replaced = sha == rule['original']
+        text = git('cat-file', 'blob', rule['reemplazo_blob'] if replaced else sha).decode('utf-8')
+        new = transform(path, text)
+        # La versión reemplazada siempre cambia de blob; las demás, solo si `transform` cambió algo.
+        result = sha if not replaced and new == text else git('hash-object', '-w', '--stdin', data=new.encode('utf-8')).decode().strip()
+    elif path in overrides:
         rule = overrides[path]
         if sha != rule['original']:
             sys.exit(f'FRENAR: {path} tiene una versión nueva ({sha[:8]}); hace falta un reemplazo ficticio aprobado.')

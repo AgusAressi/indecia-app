@@ -5,6 +5,16 @@ on:
 permissions:
   contents: read
 jobs:
+  # D-150 (Agus, 10/12): la parte del control de publicación que no usa valores reales, sobre lo que agrega el PR.
+  # Un hallazgo se corrige en la rama, no en el historial del repo público.
+  control-publicacion:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/publicar/control_pr.py "origin/${{ github.base_ref }}"
   validate:
     runs-on: ubuntu-latest
     services:
