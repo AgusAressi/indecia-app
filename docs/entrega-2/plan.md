@@ -9,7 +9,7 @@
 | Paso | Qué | Fecha | Estado |
 |---|---|---|---|
 | 1 | Repo público `indecia-app` con el historial reescrito, sin datos reales | 03/12 | **Publicado el 04/12**, con la regla de `main` activa (ver el informe). Última sincronización: `390b21f` (09/12). Se sincroniza hasta la entrega (21/12) y ahí se etiqueta `entrega-2` |
-| 2 | Demo pública con datos ficticios, desplegada desde el repo público | 04/12 | **Plan aprobado el 09/12** (Railway Hobby, D-152 y D-153). Código en el PR de la demo; falta que Agus cree Railway |
+| 2 | Demo pública con datos ficticios, desplegada desde el repo público | 04/12 | **Plan aprobado el 09/12** (Railway Hobby, D-152 y D-153). **Desplegada el 22/12** en la prueba gratuita de Railway (ver "Despliegue real (22/12)") |
 | 3 | Promoción sugerida con IA para lotes que vencen pronto (RF-VTO-07) | 04/12 | Falta el plan corto; pasa por `seguridad` |
 | 4 | Evidencia en `docs/entrega-2/evidencia/` (capturas y logs de la demo) | 05/12 | Pendiente |
 
@@ -131,6 +131,35 @@ crea cuentas ni ingresa datos de pago.
 - un límite de uso por usuario en la sugerencia con IA;
 - el reinicio nocturno restaura también las contraseñas de los usuarios de prueba, y la portada avisa que la demo se
   reinicia todas las noches.
+
+### Despliegue real (22/12)
+Las tarjetas de Agus no pudieron pagar el plan Hobby, así que la demo quedó en la **prueba gratuita de Railway** (Trial)
+de una cuenta nueva (Agus, 22/12). Lo de esta sección manda sobre lo anterior del paso 2 donde no coincide.
+- **Plan:** Trial, **30 días o US$5 de crédito**, lo que pase primero (desde el 22/12). No hay suscripción, tope de
+  US$20 ni alerta de US$12. Agus pidió que ande **un par de días, hasta la corrección**: la condición de que el enlace
+  ande hasta el 31/01/2027 ya no se cumple y, si hiciera falta más tiempo, se decide antes de que venza el crédito.
+- **Nombres en Railway:** el proyecto se llama `indecia-app`, el servicio de la app `indecia-app` y el de la base
+  `MySQL` (con mayúsculas), así que la referencia es `DATABASE_URL=${{MySQL.MYSQL_URL}}`. La región quedó en EU West.
+- **`reinicio` se configuró a mano**, en *Settings*, porque Railway ya no deja activar *Config as Code* en servicios
+  nuevos y `railway.json` se aplica solo a todo servicio del repo (por eso el primer intento arrancó la app y se cayó
+  por `PUBLIC_ORIGIN`). Valores: *Custom Start Command* `npm run demo:reset`, *Cron Schedule* `0 6 * * *`, sin
+  healthcheck y *Restart Policy* `Never` (con cron, Railway no reinicia). `railway.reinicio.json` queda sin uso.
+- **Primer reinicio:** corrido a mano con *Run now* el 22/12; terminó bien (COMPLETED) en unos 7 minutos.
+- **Verificado en el navegador (22/12):** con el Superadmin, Inicio, Productos (16 productos `DEMO-…`), Ventas
+  (3 ventas, una fiada), Usuarios (los tres de prueba) y el bloqueo: "Cerrar sesiones" responde "En la demo no se
+  pueden modificar usuarios."; con el Administrador, Cuentas con saldos y "Contraseñas de vendedoras"; sin errores
+  en la consola. Falta: la Vendedora y el aviso de la portada de login (los prueba Agus).
+- **Resultado de "A verificar en el primer despliegue":** `NPM_CONFIG_INCLUDE=dev`, `WEB_DIST`, `MYSQL_URL` por la red
+  privada y las migraciones previas al despliegue andan (la app compila, migra, sirve la web y entra). Queda sin
+  comprobar el salto de `X-Forwarded-For`.
+- **`railway.json` deja de funcionar el 01/01/2027** (aviso de Railway: *Config as Code is deprecated*; los archivos
+  existentes andan hasta esa fecha). Si la demo sigue después del 31/12, antes de esa fecha Agus carga a mano en
+  *Settings* del servicio `indecia-app`: *Custom Build Command* `npm run db:generate && npm run build`,
+  *Pre-deploy Command* `npm run db:deploy -w @indecia/api`, *Custom Start Command* `node apps/api/dist/server.js`,
+  *Healthcheck Path* `/health` y *Restart Policy* `On Failure` con 3 reintentos (los mismos valores de `railway.json`).
+  Después se puede borrar `railway.json` (y `railway.reinicio.json`) por un PR.
+- **Al terminar:** Agus borra el proyecto de Railway (no hay suscripción que cancelar). El aviso de respaldos de
+  Inicio (D-146) se ve en la demo; sigue como decisión pendiente de Agus.
 
 ### Costo (precios del 04/12)
 | Concepto | USD | ARS aprox. (techo) |
