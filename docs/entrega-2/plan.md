@@ -156,12 +156,18 @@ de una cuenta nueva (Agus, 22/12). Lo de esta sección manda sobre lo anterior d
   existentes andan hasta esa fecha). Si la demo sigue después del 31/12, antes de esa fecha Agus carga a mano en
   *Settings* del servicio `indecia-app`: *Custom Build Command* `npm run db:generate && npm run build`,
   *Pre-deploy Command* `npm run db:deploy -w @indecia/api`, *Custom Start Command* `node apps/api/dist/server.js`,
-  *Healthcheck Path* `/health` y *Restart Policy* `On Failure` con 3 reintentos (los mismos valores de `railway.json`).
-  Después se puede borrar `railway.json` (y `railway.reinicio.json`) por un PR.
+  *Healthcheck Path* `/health` y *Restart Policy* `On Failure` con 3 reintentos, con *Builder* Railpack (los mismos
+  valores de `railway.json`). En `reinicio`, *Custom Build Command* `npm run db:generate` (el de
+  `railway.reinicio.json`): hoy compila con el de `railway.json`, y sin ese archivo Railpack usaría su build por
+  defecto, que puede no generar el cliente de Prisma. Antes de esa fecha conviene mirar en *Settings* de `reinicio`
+  qué campos dicen que vienen del archivo (pre-deploy, healthcheck) y anotarlo acá. Después se puede borrar
+  `railway.json` (y `railway.reinicio.json`) por un PR.
 - **Al terminar:** Agus borra el proyecto de Railway (no hay suscripción que cancelar). El aviso de respaldos de
   Inicio (D-146) se ve en la demo; sigue como decisión pendiente de Agus.
 
 ### Costo (precios del 04/12)
+
+*Reemplazado en lo que no coincida por "Despliegue real (22/12)": se planeó para Railway Hobby.*
 | Concepto | USD | ARS aprox. (techo) |
 |---|---|---|
 | Railway Hobby: suscripción de US$5 con US$5 de uso incluidos; uso estimado de la app y MySQL | ~8 a 12 por mes | ~$19.900 a $29.800 por mes |
@@ -174,6 +180,8 @@ confirmado que los dos proveedores estén en la lista de ARCA ni la alícuota de
 31/01/2027 son dos meses de Railway, entre US$16 y US$24.
 
 ### Cómo queda
+
+*Reemplazado en lo que no coincida por "Despliegue real (22/12)": se planeó para Railway Hobby.*
 - **Servicios del proyecto `indecia-demo` en Railway** (región US East, la más cercana):
   - `mysql`: la plantilla de MySQL de Railway;
   - `app`: la API y la web compiladas, desde `AgusAressi/indecia-app`, rama `main`;
@@ -265,10 +273,14 @@ local. **Son nuevas:** `TRUST_PROXY_HOPS`, `DEMO_MODE`, `DEMO_DATABASE_NAME`, `D
 5. Paso 3 (función con IA) por otro PR; al mergearlo y sincronizarlo, Railway vuelve a desplegar.
 
 ### Al terminar la demo
+
+*Reemplazado en lo que no coincida por "Despliegue real (22/12)": se planeó para Railway Hobby.*
 El **01/02/2027** Agus borra el proyecto de Railway y la clave de Anthropic (o el workspace) y **cancela la
 suscripción Hobby de Railway**, para que no se cobre otro mes. Si la nota todavía no está, se decide antes si se extiende.
 
 ### Lista para Agus (Railway y Anthropic, en orden)
+
+*Reemplazado en lo que no coincida por "Despliegue real (22/12)": se planeó para Railway Hobby.*
 **Railway**
 1. Crear la cuenta en railway.com con GitHub (la de `AgusAressi`).
 2. Suscribirse al plan **Hobby** y cargar la tarjeta.
