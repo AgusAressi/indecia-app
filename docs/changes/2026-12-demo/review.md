@@ -63,3 +63,8 @@
 - Visto en el navegador: el Inicio del Superadmin muestra el aviso de que no hay respaldos (D-146), que en la demo no
   aplica. Se deja así salvo que Agus prefiera ocultarlo en `DEMO_MODE`.
 - Sumar `indecia_demo_test_dev` a la lista de bases del MySQL de prueba del `CLAUDE.md` (lo decide Agus).
+
+## Despliegue (22/12)
+Desplegada en la prueba gratuita de Railway. `reinicio` quedó configurado a mano en *Settings* porque Railway ya no
+deja activar *Config as Code* en servicios nuevos; `railway.json` deja de funcionar el 01/01/2027. Detalle y
+verificación en `docs/entrega-2/plan.md`, "Despliegue real (22/12)".
