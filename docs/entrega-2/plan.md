@@ -4,14 +4,14 @@
 > que estén terminadas la demo y la función con IA (ver "Pendientes", cambiado el 04/12). Cada paso tiene un plan corto y el ok de Agus antes de crear algo con costo o de publicar.
 >
 > **Cambio de fecha (Agus, 04/12):** la Entrega 2 cierra el **martes 22/12/2026 a las 23:59** y se entrega el
-> **21/12**. Las fechas de la tabla eran objetivos para el 08/12.
+> **22/12** (antes, 21/12). Las fechas de la tabla eran objetivos para el 08/12.
 
 | Paso | Qué | Fecha | Estado |
 |---|---|---|---|
-| 1 | Repo público `indecia-app` con el historial reescrito, sin datos reales | 03/12 | **Publicado el 04/12**, con la regla de `main` activa (ver el informe). Última sincronización: `390b21f` (09/12). Se sincroniza hasta la entrega (21/12) y ahí se etiqueta `entrega-2` |
+| 1 | Repo público `indecia-app` con el historial reescrito, sin datos reales | 03/12 | **Publicado el 04/12**, con la regla de `main` activa (ver el informe). Última sincronización: `390b21f` (09/12). Se sincroniza hasta la entrega (22/12) y ahí se etiqueta `entrega-2` |
 | 2 | Demo pública con datos ficticios, desplegada desde el repo público | 04/12 | **Plan aprobado el 09/12** (Railway Hobby, D-152 y D-153). **Desplegada el 22/12** en la prueba gratuita de Railway (ver "Despliegue real (22/12)") |
 | 3 | Promoción sugerida con IA para lotes que vencen pronto (RF-VTO-07) | 04/12 | **No entra en la entrega del 22/12** (Agus: no apurarla sin revisión completa). Todavía no hay código: falta el plan corto y pasa por `seguridad` |
-| 4 | Evidencia en `docs/entrega-2/evidencia/` (capturas y logs de la demo) | 05/12 | Pendiente |
+| 4 | Evidencia en `docs/entrega-2/evidencia/` (capturas y logs de la demo) | 05/12 | **Tomada el 22/12** con los tres usuarios (ver `evidencia/README.md`) |
 
 ## Paso 1 · repo público con el historial reescrito (D-150)
 
@@ -43,8 +43,8 @@
 - **Después del ok de Agus sobre el informe:** se crea `indecia-app` **privado** y se sube `main`. Agus lo mira, y
   solo con otro ok se hace público.
 
-### Sincronización hasta la entrega (21/12)
-**Al entregar (21/12, Agus, 09/12):** se etiqueta en el repo público el commit entregado como `entrega-2` y **se frena
+### Sincronización hasta la entrega (22/12)
+**Al entregar (22/12; regla de Agus del 09/12):** se etiqueta en el repo público el commit entregado como `entrega-2` y **se frena
 la sincronización hasta que haya nota**. La etiqueta se crea con un push común de esa sola etiqueta (`git push origin
 refs/tags/entrega-2`), sin tocar `main`. Es una etiqueta anotada (`git tag -a`) y la sube la sesión principal
 (pedido de Agus del 09/12). Mientras no haya nota no se corre `sincronizar.sh --subir`, así lo que ven
@@ -110,7 +110,7 @@ algo se cruza, la entrega tiene prioridad):
 **Orden (aprobado por Agus el 09/12):** QA-PROC, MIG-11, la dirección a configuración y el PR B de F3.7, siempre
 después de la demo y la función con IA.
 
-**Pendiente para después de la entrega (21/12):**
+**Pendiente para después de la entrega (22/12):**
 - los correos de prueba con dominios reales (`@gmail.com`, `@hotmail.com`, `@Hotmail.com.ar` y otros de los tests)
   pasan a `@example.com`, en el código (Agus, 04/12).
 
@@ -334,7 +334,7 @@ Agus aceptó los dos el 22/12. Van en el texto de la entrega.
 - **Tope de intentos de ingreso:** con 20 intentos fallidos de un usuario en 15 minutos, desde cualquier IP, ese
   usuario queda bloqueado 15 minutos, aun con la contraseña correcta (F3.8, decisión 6). Hace falta conocer el
   usuario, que va solo en el texto de la entrega. Alternativa: en `DEMO_MODE`, quitar el tope por usuario y dejar los
-  de IP.
+  de IP; hoy no sirve, porque en Railway los de IP no actúan (ver "A verificar en el primer despliegue").
 - **Cierre de caja:** cierra las sesiones de la vendedora y de quien cierra (F3.8, decisión 1). En la demo, la
   cuenta compartida desconecta a los demás profesores que estén como vendedora; pueden volver a entrar. Va en el
   texto de la entrega.
