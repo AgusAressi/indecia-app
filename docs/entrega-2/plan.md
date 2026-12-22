@@ -8,10 +8,10 @@
 
 | Paso | Qué | Fecha | Estado |
 |---|---|---|---|
-| 1 | Repo público `indecia-app` con el historial reescrito, sin datos reales | 03/12 | **Publicado el 04/12**, con la regla de `main` activa (ver el informe). Última sincronización: `763c3d5` (10/12). Se sincroniza hasta la entrega (22/12) y ahí se etiqueta `entrega-2` |
+| 1 | Repo público `indecia-app` con el historial reescrito, sin datos reales | 03/12 | **Publicado el 04/12**, con la regla de `main` activa (ver el informe). Lo entregado es el commit de la etiqueta `entrega-2`; la sincronización anterior fue `763c3d5` (10/12). Se sincroniza hasta la entrega (22/12) y ahí se etiqueta `entrega-2` |
 | 2 | Demo pública con datos ficticios, desplegada desde el repo público | 04/12 | **Plan aprobado el 09/12** (Railway Hobby, D-152 y D-153). **Desplegada el 22/12** en la prueba gratuita de Railway (ver "Despliegue real (22/12)") |
 | 3 | Promoción sugerida con IA para lotes que vencen pronto (RF-VTO-07) | 04/12 | **No entra en la entrega del 22/12** (Agus: no apurarla sin revisión completa). Todavía no hay código: falta el plan corto y pasa por `seguridad` |
-| 4 | Evidencia en `docs/entrega-2/evidencia/` (capturas y logs de la demo) | 05/12 | **Tomada el 22/12** con los tres usuarios (ver `evidencia/README.md`) |
+| 4 | Evidencia en `docs/entrega-2/evidencia/` (capturas y logs de la demo) | 05/12 | **Tomada el 22/12** con los tres usuarios (ver `evidencia/README.md`). Agus aprobó las 10 capturas el 22/12 |
 
 ## Paso 1 · repo público con el historial reescrito (D-150)
 

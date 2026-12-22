@@ -5,7 +5,17 @@
   "apps/web/public/brand/indecia-original.png dd309ca3ac37339ab094318beb50570eeecdf839",
   "scripts/publicar/__pycache__/control.cpython-311.pyc 9442938b6bd867130fb47b9384c767c80fa87a59",
   "scripts/publicar/__pycache__/filtro.cpython-311.pyc c220c9c6ce39768d7369fce41ef317a94706f976",
-  "scripts/publicar/__pycache__/preparar_mapa.cpython-311.pyc 8a58d36f804f5d05a117a8c9f4df914f0d06bbc7"
+  "scripts/publicar/__pycache__/preparar_mapa.cpython-311.pyc 8a58d36f804f5d05a117a8c9f4df914f0d06bbc7",
+  "docs/entrega-2/evidencia/01-login-aviso-demo.png 1c4d5d15c12637d7f71bd761fbd24dfb1e749dc5",
+  "docs/entrega-2/evidencia/02-venta-cobro.png d9809fbf845da936b4740b17c8170f482c485a99",
+  "docs/entrega-2/evidencia/03-venta-ticket.png bf85aae53151cef40c77fded371a7546b0b29f00",
+  "docs/entrega-2/evidencia/04-recepcion-lote-carga.png d1407505f7774c5021d247b547e37bacc1b074a3",
+  "docs/entrega-2/evidencia/05-recepcion-lote-confirmada.png 949fec995312b8b835e1b4f88765dfe3f2ef9657",
+  "docs/entrega-2/evidencia/06-vencimientos-tarea-del-dia.png 44ca5d04c4fc8b8162c8d5c40c147e6fe6d3948f",
+  "docs/entrega-2/evidencia/06b-vencimientos-lotes-producto.png ff5b342db9c78227b6563fcf26744e5a30772150",
+  "docs/entrega-2/evidencia/07-bloqueo-usuarios-demo.png 9382458217f18cd3b23cc975d56a259a0cbbbd87",
+  "docs/entrega-2/evidencia/08-ci-publico-verde.png ce6dfb2b1c0937aacf137b900cbf959bb54c1c0d",
+  "docs/entrega-2/evidencia/09-regla-main.png 9392c7aa8a224140e71b4294ee3a5c26e6903d9b"
  ],
  "autores": [
   "Agustin Aressi <106116168+AgusAressi@users.noreply.github.com>",
