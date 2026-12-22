@@ -1,0 +1,19 @@
+Prueba de X-Forwarded-For falso contra la demo (2026-12-22T17:47:36Z)
+Usuario inexistente; limite: 5 intentos por usuario + IP en 15 min. Cada pedido manda otra IP falsa.
+intento 1, X-Forwarded-For: 198.51.100.99 -> 401 {"message":"Usuario o contraseña incorrectos."}
+intento 2, X-Forwarded-For: 198.51.100.100 -> 401 {"message":"Usuario o contraseña incorrectos."}
+intento 3, X-Forwarded-For: 198.51.100.101 -> 401 {"message":"Usuario o contraseña incorrectos."}
+intento 4, X-Forwarded-For: 198.51.100.102 -> 401 {"message":"Usuario o contraseña incorrectos."}
+intento 5, X-Forwarded-For: 198.51.100.103 -> 401 {"message":"Usuario o contraseña incorrectos."}
+intento 6, X-Forwarded-For: 198.51.100.104 -> 401 {"message":"Usuario o contraseña incorrectos."}
+
+Control A (2026-12-22T17:48:04Z): 7 intentos sin X-Forwarded-For, otro usuario inexistente
+401 401 401 401 401 401 401
+Control B: 7 intentos con la misma IP falsa (198.51.100.99)
+401 401 401 401 401 401 401
+
+Lectura: con una IP falsa fija (control B), el tope de 5 por usuario + IP no salto en 7 intentos: la app no parece tomar
+la IP que manda el cliente, que es lo esperable por el codigo (app.ts). Sin encabezado (control A) tampoco salto: la IP
+que ve la app parece variar entre pedidos. El primer bloque, con seis IP falsas distintas, no distingue nada por si solo.
+Limites de la prueba: una sola red; no se miro la IP registrada; no se probaron los topes de 30 por IP ni de 20 por
+usuario, y ningun pedido dio 429. En la demo no se puede contar con los topes por IP.

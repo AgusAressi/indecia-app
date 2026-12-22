@@ -4,14 +4,14 @@
 > que estén terminadas la demo y la función con IA (ver "Pendientes", cambiado el 04/12). Cada paso tiene un plan corto y el ok de Agus antes de crear algo con costo o de publicar.
 >
 > **Cambio de fecha (Agus, 04/12):** la Entrega 2 cierra el **martes 22/12/2026 a las 23:59** y se entrega el
-> **21/12**. Las fechas de la tabla eran objetivos para el 08/12.
+> **22/12** (antes, 21/12). Las fechas de la tabla eran objetivos para el 08/12.
 
 | Paso | Qué | Fecha | Estado |
 |---|---|---|---|
-| 1 | Repo público `indecia-app` con el historial reescrito, sin datos reales | 03/12 | **Publicado el 04/12**, con la regla de `main` activa (ver el informe). Última sincronización: `390b21f` (09/12). Se sincroniza hasta la entrega (21/12) y ahí se etiqueta `entrega-2` |
+| 1 | Repo público `indecia-app` con el historial reescrito, sin datos reales | 03/12 | **Publicado el 04/12**, con la regla de `main` activa (ver el informe). Lo entregado es el commit de la etiqueta `entrega-2`; la sincronización anterior fue `763c3d5` (10/12). Se sincroniza hasta la entrega (22/12) y ahí se etiqueta `entrega-2` |
 | 2 | Demo pública con datos ficticios, desplegada desde el repo público | 04/12 | **Plan aprobado el 09/12** (Railway Hobby, D-152 y D-153). **Desplegada el 22/12** en la prueba gratuita de Railway (ver "Despliegue real (22/12)") |
-| 3 | Promoción sugerida con IA para lotes que vencen pronto (RF-VTO-07) | 04/12 | Falta el plan corto; pasa por `seguridad` |
-| 4 | Evidencia en `docs/entrega-2/evidencia/` (capturas y logs de la demo) | 05/12 | Pendiente |
+| 3 | Promoción sugerida con IA para lotes que vencen pronto (RF-VTO-07) | 04/12 | **No entra en la entrega del 22/12** (Agus: no apurarla sin revisión completa). Todavía no hay código: falta el plan corto y pasa por `seguridad` |
+| 4 | Evidencia en `docs/entrega-2/evidencia/` (capturas y logs de la demo) | 05/12 | **Tomada el 22/12** con los tres usuarios (ver `evidencia/README.md`). Agus aprobó las 10 capturas el 22/12 |
 
 ## Paso 1 · repo público con el historial reescrito (D-150)
 
@@ -43,8 +43,8 @@
 - **Después del ok de Agus sobre el informe:** se crea `indecia-app` **privado** y se sube `main`. Agus lo mira, y
   solo con otro ok se hace público.
 
-### Sincronización hasta la entrega (21/12)
-**Al entregar (21/12, Agus, 09/12):** se etiqueta en el repo público el commit entregado como `entrega-2` y **se frena
+### Sincronización hasta la entrega (22/12)
+**Al entregar (22/12; regla de Agus del 09/12):** se etiqueta en el repo público el commit entregado como `entrega-2` y **se frena
 la sincronización hasta que haya nota**. La etiqueta se crea con un push común de esa sola etiqueta (`git push origin
 refs/tags/entrega-2`), sin tocar `main`. Es una etiqueta anotada (`git tag -a`) y la sube la sesión principal
 (pedido de Agus del 09/12). Mientras no haya nota no se corre `sincronizar.sh --subir`, así lo que ven
@@ -110,7 +110,7 @@ algo se cruza, la entrega tiene prioridad):
 **Orden (aprobado por Agus el 09/12):** QA-PROC, MIG-11, la dirección a configuración y el PR B de F3.7, siempre
 después de la demo y la función con IA.
 
-**Pendiente para después de la entrega (21/12):**
+**Pendiente para después de la entrega (22/12):**
 - los correos de prueba con dominios reales (`@gmail.com`, `@hotmail.com`, `@Hotmail.com.ar` y otros de los tests)
   pasan a `@example.com`, en el código (Agus, 04/12).
 
@@ -148,10 +148,17 @@ de una cuenta nueva (Agus, 22/12). Lo de esta sección manda sobre lo anterior d
 - **Verificado en el navegador (22/12):** con el Superadmin, Inicio, Productos (16 productos `DEMO-…`), Ventas
   (3 ventas, una fiada), Usuarios (los tres de prueba) y el bloqueo: "Cerrar sesiones" responde "En la demo no se
   pueden modificar usuarios."; con el Administrador, Cuentas con saldos y "Contraseñas de vendedoras"; sin errores
-  en la consola. Falta: la Vendedora y el aviso de la portada de login (los prueba Agus).
+  en la consola. La Vendedora y el aviso de la portada, verificados el 22/12
+  (capturas 01 a 05 de `evidencia/`).
 - **Resultado de "A verificar en el primer despliegue":** `NPM_CONFIG_INCLUDE=dev`, `WEB_DIST`, `MYSQL_URL` por la red
-  privada y las migraciones previas al despliegue andan (la app compila, migra, sirve la web y entra). Queda sin
-  comprobar el salto de `X-Forwarded-For`.
+  privada y las migraciones previas al despliegue andan (la app compila, migra, sirve la web y entra). El salto de
+  `X-Forwarded-For` se probó el 22/12 desde una sola red (`evidencia/x-forwarded-for.txt`): con una IP falsa fija, el
+  tope de 5 no saltó en 7 intentos, así que la app no parece tomar la IP que manda el cliente. Sin encabezado tampoco
+  saltó: la IP que ve la app parece variar entre pedidos. En la demo no se puede contar con los topes por IP; si las IP
+  del proxy son pocas, el de 30 podría ser compartido y bloquear a varios a la vez. **Sin hacer:** mirar la IP
+  auditada, probar desde otra red y probar los topes de 30 por IP y 20 por usuario. `TRUST_PROXY_HOPS` queda en 1.
+- **Healthcheck:** `/health` lo contesta la web (200 con el HTML), no la API; el de la API es `/api/health`, que
+  responde bien. No frena la demo: se corrige con un PR después de la entrega.
 - **`railway.json` deja de funcionar el 01/01/2027** (aviso de Railway: *Config as Code is deprecated*; los archivos
   existentes andan hasta esa fecha). Si la demo sigue después del 31/12, antes de esa fecha Agus carga a mano en
   *Settings* del servicio `indecia-app`: *Custom Build Command* `npm run db:generate && npm run build`,
@@ -313,6 +320,7 @@ Agus, no en la de la cooperativa (Agus, 09/12).
    sellada si Railway lo ofrece, sin guardarla en otro lado.
 
 ### A verificar en el primer despliegue
+La lista es la previa al despliegue; el resultado está en "Despliegue real (22/12)".
 - que Railway instale las dependencias de desarrollo con `NPM_CONFIG_INCLUDE=dev` y que `WEB_DIST` sea la carpeta
   correcta;
 - que `MYSQL_URL` de la plantilla no traiga parámetros (`?…`), porque `createDatabase` los rechaza, y que la conexión
@@ -324,11 +332,12 @@ Agus, no en la de la cooperativa (Agus, 09/12).
 
 Si algo de esto falla, se corrige con un PR chico y se vuelve a desplegar; ninguna de estas cosas toca datos reales.
 
-### Riesgos aceptados de la demo (a confirmar por Agus)
+### Riesgos aceptados de la demo (Agus, 22/12)
+Agus aceptó los dos el 22/12. Van en el texto de la entrega.
 - **Tope de intentos de ingreso:** con 20 intentos fallidos de un usuario en 15 minutos, desde cualquier IP, ese
   usuario queda bloqueado 15 minutos, aun con la contraseña correcta (F3.8, decisión 6). Hace falta conocer el
   usuario, que va solo en el texto de la entrega. Alternativa: en `DEMO_MODE`, quitar el tope por usuario y dejar los
-  de IP.
+  de IP; hoy no sirve, porque en Railway los de IP no son confiables (ver "Despliegue real (22/12)").
 - **Cierre de caja:** cierra las sesiones de la vendedora y de quien cierra (F3.8, decisión 1). En la demo, la
   cuenta compartida desconecta a los demás profesores que estén como vendedora; pueden volver a entrar. Va en el
   texto de la entrega.

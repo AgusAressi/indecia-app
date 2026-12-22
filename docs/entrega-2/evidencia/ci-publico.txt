@@ -1,0 +1,16 @@
+CI del repo público indecia-app
+url: https://github.com/AgusAressi/indecia-app/actions/runs/48557619841
+commit: 763c3d52bb0da3374a9e74d898cc0ccc4e850fba
+rama: main (push)
+fecha: 2026-12-10T13:33:33Z
+resultado: success
+
+jobs:
+- migration-integration: success
+- validate: success
+- shared-shift-integration: success
+- demo-reset-integration: success
+- abm-integration: success
+- procurement-integration: success
+- customers-integration: success
+- control-publicacion: skipped
